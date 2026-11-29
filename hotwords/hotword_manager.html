@@ -1,0 +1,4937 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>热词表剪枝工具 · Live Interpreter</title>
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--panel2:#1e222b;--line:#2a2f3a;--text:#e8ebf2;--dim:#8b93a7;--accent:#6ea8fe;--good:#4ade80;--warn:#fbbf24;--bad:#f87171;--chip:#2b3550}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif}
+header{position:sticky;top:0;z-index:10;background:#12151bd9;backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:12px 18px}
+h1{font-size:17px;margin:0 0 4px}
+.sub{color:var(--dim);font-size:12px}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+button{background:#232937;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer;font:inherit}
+button:hover{border-color:var(--accent)}
+button.primary{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+button.ghost{background:transparent}
+button:disabled{opacity:.45;cursor:not-allowed}
+input[type=search]{background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding:7px 10px;color:var(--text);min-width:220px}
+.counts{margin-left:auto;color:var(--dim);font-size:12px;white-space:nowrap}
+.counts b{color:var(--text);font-size:14px}
+main{padding:14px 18px 60px;max-width:1500px;margin:0 auto}
+.notice{background:#1a2538;border:1px solid #2d4770;border-radius:10px;padding:10px 14px;color:#cfe0ff;font-size:12.5px;margin-bottom:12px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 14px}
+.tab{padding:7px 12px;border:1px solid var(--line);border-radius:999px;cursor:pointer;background:#161a22;color:var(--dim)}
+.tab.active{background:var(--chip);color:#dfe9ff;border-color:#3b5b8f}
+.section{margin:18px 0 26px}
+.section-head{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:10px}
+.section-head h2{font-size:15px;margin:0}
+.section-head .meta{color:var(--dim);font-size:12px}
+.cat{border:1px solid var(--line);border-radius:12px;background:var(--panel);margin:10px 0;overflow:hidden}
+.cat-head{display:flex;align-items:center;gap:10px;padding:9px 12px;background:var(--panel2);border-bottom:1px solid var(--line)}
+.cat-head h3{font-size:13.5px;margin:0;color:#cddcff}
+.cat-body{padding:8px 12px}
+.entity{border:1px solid #262c38;border-radius:10px;margin:8px 0;background:#141821}
+.entity-head{display:flex;align-items:center;gap:8px;padding:7px 10px;cursor:pointer;border-bottom:1px solid #202634}
+.entity-head .name{font-weight:600}
+.entity-head .n{color:var(--dim);font-size:12px}
+.entity-head .spacer{flex:1}
+.entity-body{padding:6px 10px 8px}
+details.entity[open] .entity-body{display:block}
+.row{display:flex;align-items:flex-start;gap:9px;padding:4px 2px;border-radius:6px}
+.row:hover{background:#1a1f2a}
+.row label{display:flex;gap:9px;cursor:pointer;flex:1;min-width:0}
+.term{font-family:ui-monospace,Consolas,monospace;color:#e9eefb;overflow-wrap:anywhere}
+.arrow{color:var(--dim);padding:0 4px}
+.target{color:#9fd0ff}
+.badge{font-size:10.5px;color:var(--dim);border:1px solid #303746;border-radius:999px;padding:0 6px;margin-left:6px;white-space:nowrap}
+.line{color:#5d667a;font-size:11px;min-width:34px;text-align:right}
+input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px;margin-top:2px}
+.hidden{display:none!important}
+summary{cursor:pointer}
+.matrix-wrap{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:10px 12px;overflow:auto}
+.matrix-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.matrix-bar .spacer{flex:1}
+.chk{cursor:pointer;color:var(--dim);font-size:12px;display:flex;gap:5px;align-items:center}
+table.matrix{border-collapse:collapse;width:100%;min-width:980px;font-size:12px}
+table.matrix th,table.matrix td{border:1px solid #262c38;padding:4px 6px;text-align:left;vertical-align:middle}
+table.matrix thead th{background:#1b2130;position:sticky;top:0;z-index:2}
+table.matrix .member-row td{background:#1d2637;color:#dfe9ff;padding:6px 8px}
+table.matrix .member-head{cursor:pointer;display:flex;gap:6px;align-items:center}
+table.matrix .matrix-name{white-space:nowrap;background:#151a24;min-width:190px}
+table.matrix .base{color:#e9eefb;font-family:ui-monospace,Consolas,monospace}
+table.matrix .kind{color:#7f8aa3;font-size:10.5px;border:1px solid #303746;border-radius:999px;padding:0 5px;margin-left:4px}
+table.matrix .matrix-cell{white-space:nowrap;min-width:86px}
+table.matrix .matrix-cell label{cursor:pointer;display:flex;gap:5px;align-items:center}
+table.matrix .cell-existing{color:#9fd0ff;overflow:hidden;text-overflow:ellipsis;max-width:130px;display:inline-block;vertical-align:middle}
+table.matrix .cell-virtual{color:#5d667a}
+table.matrix .virtual input:checked + .cell-virtual{color:#fbbf24}
+table.matrix .colhead{cursor:pointer}
+table.matrix .colhint{color:#5d667a;font-size:10px;font-weight:400}
+.honorific-groups{margin-top:18px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:10px 12px}
+.hgroup{border:1px solid #262c38;border-radius:10px;margin:8px 0;background:#141821}
+.hgroup-head{display:flex;gap:10px;align-items:center;padding:7px 10px;background:#1b2130;border-bottom:1px solid #202634}
+.hgroup-head .spacer{flex:1}
+.hgroup-body{padding:5px 10px 7px}
+.out{margin-top:14px;background:#0b0d11;border:1px solid var(--line);border-radius:10px;padding:10px}
+textarea{width:100%;min-height:160px;background:#080a0e;color:#dbe6ff;border:1px solid var(--line);border-radius:8px;padding:8px;font:12px/1.5 ui-monospace,Consolas,monospace;resize:vertical}
+footer{color:var(--dim);font-size:12px;margin-top:30px}
+kbd{background:#222836;border:1px solid #343c4c;border-radius:4px;padding:0 5px;font-size:11px}
+</style>
+</head>
+<body>
+<header>
+  <h1>热词表剪枝工具 <span class="sub" id="sourceLabel"></span></h1>
+  <div class="sub">勾选 = 保留；取消勾选 = 删除。支持整组/整类一键切换，最后导出成热词 txt（启动器里选“外部热词表”）。</div>
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="搜索原文 / 译名 / 分组…">
+    <button onclick="selectAll(true)">全选</button>
+    <button onclick="selectAll(false)">全不选</button>
+    <button onclick="preset('core5')">只保留 5 位成员</button>
+    <button onclick="preset('mewtype')">只保留梦限大</button>
+    <button onclick="preset('default')">恢复初始</button>
+    <button class="ghost" onclick="toggleAllDetails(true)">展开全部</button>
+    <button class="ghost" onclick="toggleAllDetails(false)">收起全部</button>
+    <div class="counts">保留 <b id="kept">0</b> / 总 <b id="total">0</b> · 已删除 <b id="removed">0</b> · 新增组合 <b id="vkept">0</b></div>
+  </div>
+  <div class="toolbar" style="margin-top:6px">
+    <button class="primary" onclick="exportFile()">下载剪枝后的热词表</button>
+    <button onclick="copyText()">复制文本</button>
+    <button onclick="downloadRemoved()">下载删除清单</button>
+    <button onclick="resetLocal()">清除本地保存</button>
+  </div>
+</header>
+<main>
+  <div class="notice">
+    <b>说明：</b>这个页面显示的是 <code>yumemita_bangdream_strict.txt</code> 的源条目；启动器里的三个分组（梦限大/邦多利其他/家庭）是 <code>hotword_groups.py</code> 按 target 动态过滤出来的。
+    在这里剪枝并导出后，可在启动器里把它选成“外部热词表”（外部表会整体生效，不再走内置分组过滤）。
+    <br><b>「敬称组合（实时）」页签：</b>展开 名字写法 × 敬称 的所有潜在组合；运行时不自动拼接，现有组合是词表里显式写好的，矩阵用来检查、删除或新增这些组合（空白格点选 = 新增 ASR-only）。
+    <span id="dynHint"></span>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div id="sections"></div>
+
+  <div class="out">
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px">
+      <b>导出预览</b><span class="sub" id="previewMeta"></span>
+    </div>
+    <textarea id="preview" readonly placeholder="点击“下载/复制”前，这里会显示将写入 txt 的内容"></textarea>
+  </div>
+  <footer>提示：这里只改“选中哪些条目”，不会自动改 git/源文件；把导出的 txt 放到任意路径，在启动器里选择它即可。勾选状态会自动存浏览器 localStorage。</footer>
+</main>
+<script>
+const DATA = {
+"generated_at": "2026-11-28 00:31",
+"source": "D:\\livetran\\live-interpreter\\hotwords\\yumemita_bangdream_strict.txt",
+"total": 184,
+"by_section": {
+"hotwords": 84,
+"aliases": 64,
+"asr": 6,
+"asr-warm": 8,
+"forbidden": 22
+},
+"header_comments": [
+"# Live Interpreter hotwords — proposed 0.4.3 default"
+],
+"sections": [
+{
+"name": "hotwords",
+"header": "[hotwords]",
+"comments": [
+"# 热词（识别+翻译）：同时进 ASR 词表和翻译术语表；适合人名、乐队名、固定译名。"
+],
+"entries": [
+{
+"id": "hotwords-0",
+"section": "hotwords",
+"source": "ムゲンダイミュータイプ",
+"target": "梦限大MewType",
+"raw": "ムゲンダイミュータイプ => 梦限大MewType",
+"marker": "",
+"line": 5,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "hotwords-1",
+"section": "hotwords",
+"source": "むげんだいみゅーたいぷ",
+"target": "梦限大MewType",
+"raw": "むげんだいみゅーたいぷ => 梦限大MewType",
+"marker": "",
+"line": 6,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "hotwords-2",
+"section": "hotwords",
+"source": "仲町あられ",
+"target": "仲町阿拉蕾",
+"raw": "仲町あられ => 仲町阿拉蕾",
+"marker": "",
+"line": 7,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "hotwords-3",
+"section": "hotwords",
+"source": "あられ",
+"target": "阿拉蕾",
+"raw": "あられ => 阿拉蕾",
+"marker": "",
+"line": 8,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "hotwords-4",
+"section": "hotwords",
+"source": "アラレ",
+"target": "阿拉蕾",
+"raw": "アラレ => 阿拉蕾",
+"marker": "",
+"line": 9,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "hotwords-5",
+"section": "hotwords",
+"source": "あられちゃん",
+"target": "阿拉蕾酱",
+"raw": "あられちゃん => 阿拉蕾酱",
+"marker": "",
+"line": 10,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "hotwords-6",
+"section": "hotwords",
+"source": "Arale",
+"target": "阿拉蕾",
+"raw": "Arale => 阿拉蕾",
+"marker": "",
+"line": 11,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "hotwords-7",
+"section": "hotwords",
+"source": "arl",
+"target": "阿拉蕾",
+"raw": "arl => 阿拉蕾",
+"marker": "",
+"line": 12,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "hotwords-8",
+"section": "hotwords",
+"source": "宮永ののか",
+"target": "宫永野乃花",
+"raw": "宮永ののか => 宫永野乃花",
+"marker": "",
+"line": 13,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "hotwords-9",
+"section": "hotwords",
+"source": "ののか",
+"target": "野乃花",
+"raw": "ののか => 野乃花",
+"marker": "",
+"line": 14,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "hotwords-10",
+"section": "hotwords",
+"source": "ののちゃん",
+"target": "野乃酱",
+"raw": "ののちゃん => 野乃酱",
+"marker": "",
+"line": 15,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "hotwords-11",
+"section": "hotwords",
+"source": "Nonoka",
+"target": "野乃花",
+"raw": "Nonoka => 野乃花",
+"marker": "",
+"line": 16,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "hotwords-12",
+"section": "hotwords",
+"source": "峰月律",
+"target": "峰月律",
+"raw": "峰月律 => 峰月律",
+"marker": "",
+"line": 17,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "hotwords-13",
+"section": "hotwords",
+"source": "りっちゃん",
+"target": "律酱",
+"raw": "りっちゃん => 律酱",
+"marker": "",
+"line": 18,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "hotwords-14",
+"section": "hotwords",
+"source": "Ritsu",
+"target": "律",
+"raw": "Ritsu => 律",
+"marker": "",
+"line": 19,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "hotwords-15",
+"section": "hotwords",
+"source": "リッシー",
+"target": "律",
+"raw": "リッシー => 律",
+"marker": "",
+"line": 20,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "hotwords-16",
+"section": "hotwords",
+"source": "藤都子",
+"target": "藤都子",
+"raw": "藤都子 => 藤都子",
+"marker": "",
+"line": 21,
+"group": "mewtype",
+"category": "core",
+"entity": "藤都子（都子）"
+},
+{
+"id": "hotwords-17",
+"section": "hotwords",
+"source": "みやこ",
+"target": "都子",
+"raw": "みやこ => 都子",
+"marker": "",
+"line": 22,
+"group": "mewtype",
+"category": "core",
+"entity": "藤都子（都子）"
+},
+{
+"id": "hotwords-18",
+"section": "hotwords",
+"source": "みゃーこ",
+"target": "都子",
+"raw": "みゃーこ => 都子",
+"marker": "",
+"line": 23,
+"group": "mewtype",
+"category": "core",
+"entity": "藤都子（都子）"
+},
+{
+"id": "hotwords-19",
+"section": "hotwords",
+"source": "Miyako",
+"target": "都子",
+"raw": "Miyako => 都子",
+"marker": "",
+"line": 24,
+"group": "mewtype",
+"category": "core",
+"entity": "藤都子（都子）"
+},
+{
+"id": "hotwords-20",
+"section": "hotwords",
+"source": "千石ユノ",
+"target": "千石由乃",
+"raw": "千石ユノ => 千石由乃",
+"marker": "",
+"line": 25,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-21",
+"section": "hotwords",
+"source": "ゆの",
+"target": "由乃",
+"raw": "ゆの => 由乃",
+"marker": "",
+"line": 26,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-22",
+"section": "hotwords",
+"source": "ユノ",
+"target": "由乃",
+"raw": "ユノ => 由乃",
+"marker": "",
+"line": 27,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-23",
+"section": "hotwords",
+"source": "ゆのち",
+"target": "由乃亲",
+"raw": "ゆのち => 由乃亲",
+"marker": "",
+"line": 28,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-24",
+"section": "hotwords",
+"source": "ゆのっち",
+"target": "由乃亲",
+"raw": "ゆのっち => 由乃亲",
+"marker": "",
+"line": 29,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-25",
+"section": "hotwords",
+"source": "ユノち",
+"target": "由乃亲",
+"raw": "ユノち => 由乃亲",
+"marker": "",
+"line": 30,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-26",
+"section": "hotwords",
+"source": "ユノっち",
+"target": "由乃亲",
+"raw": "ユノっち => 由乃亲",
+"marker": "",
+"line": 31,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-27",
+"section": "hotwords",
+"source": "ユノちゃん",
+"target": "由乃酱",
+"raw": "ユノちゃん => 由乃酱",
+"marker": "",
+"line": 32,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-28",
+"section": "hotwords",
+"source": "Yuno",
+"target": "由乃",
+"raw": "Yuno => 由乃",
+"marker": "",
+"line": 33,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-29",
+"section": "hotwords",
+"source": "ゆのちゃん",
+"target": "由乃酱",
+"raw": "ゆのちゃん => 由乃酱",
+"marker": "",
+"line": 34,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-30",
+"section": "hotwords",
+"source": "夢限大みゅーたいぷ",
+"target": "梦限大MewType",
+"raw": "夢限大みゅーたいぷ => 梦限大MewType",
+"marker": "",
+"line": 35,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "hotwords-31",
+"section": "hotwords",
+"source": "夢限大",
+"target": "梦限大",
+"raw": "夢限大 => 梦限大",
+"marker": "",
+"line": 36,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "hotwords-32",
+"section": "hotwords",
+"source": "バンドリ",
+"target": "BanG Dream!",
+"raw": "バンドリ => BanG Dream!",
+"marker": "",
+"line": 37,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "BanG Dream!"
+},
+{
+"id": "hotwords-33",
+"section": "hotwords",
+"source": "BanG Dream!",
+"target": "BanG Dream!",
+"raw": "BanG Dream! => BanG Dream!",
+"marker": "",
+"line": 38,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "BanG Dream!"
+},
+{
+"id": "hotwords-34",
+"section": "hotwords",
+"source": "Poppin'Party",
+"target": "Poppin'Party",
+"raw": "Poppin'Party => Poppin'Party",
+"marker": "",
+"line": 39,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "Poppin'Party"
+},
+{
+"id": "hotwords-35",
+"section": "hotwords",
+"source": "Afterglow",
+"target": "Afterglow",
+"raw": "Afterglow => Afterglow",
+"marker": "",
+"line": 40,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "Afterglow"
+},
+{
+"id": "hotwords-36",
+"section": "hotwords",
+"source": "Pastel*Palettes",
+"target": "Pastel*Palettes",
+"raw": "Pastel*Palettes => Pastel*Palettes",
+"marker": "",
+"line": 41,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "Pastel*Palettes"
+},
+{
+"id": "hotwords-37",
+"section": "hotwords",
+"source": "Roselia",
+"target": "Roselia",
+"raw": "Roselia => Roselia",
+"marker": "",
+"line": 42,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "Roselia"
+},
+{
+"id": "hotwords-38",
+"section": "hotwords",
+"source": "Hello, Happy World!",
+"target": "Hello, Happy World!",
+"raw": "Hello, Happy World! => Hello, Happy World!",
+"marker": "",
+"line": 43,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "Hello, Happy World!"
+},
+{
+"id": "hotwords-39",
+"section": "hotwords",
+"source": "Morfonica",
+"target": "Morfonica",
+"raw": "Morfonica => Morfonica",
+"marker": "",
+"line": 44,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "Morfonica"
+},
+{
+"id": "hotwords-40",
+"section": "hotwords",
+"source": "RAISE A SUILEN",
+"target": "RAISE A SUILEN",
+"raw": "RAISE A SUILEN => RAISE A SUILEN",
+"marker": "",
+"line": 45,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "RAISE A SUILEN"
+},
+{
+"id": "hotwords-41",
+"section": "hotwords",
+"source": "一家Dumb Rock!",
+"target": "一家Dumb Rock!",
+"raw": "一家Dumb Rock! => 一家Dumb Rock!",
+"marker": "",
+"line": 46,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "一家Dumb Rock!"
+},
+{
+"id": "hotwords-42",
+"section": "hotwords",
+"source": "millsage",
+"target": "millsage",
+"raw": "millsage => millsage",
+"marker": "",
+"line": 47,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "millsage"
+},
+{
+"id": "hotwords-43",
+"section": "hotwords",
+"source": "武士道",
+"target": "武士道",
+"raw": "武士道 => 武士道",
+"marker": "",
+"line": 48,
+"group": "bangdream",
+"category": "company",
+"entity": "公司 / 员工"
+},
+{
+"id": "hotwords-44",
+"section": "hotwords",
+"source": "ブシロード",
+"target": "武士道",
+"raw": "ブシロード => 武士道",
+"marker": "",
+"line": 49,
+"group": "bangdream",
+"category": "company",
+"entity": "公司 / 员工"
+},
+{
+"id": "hotwords-45",
+"section": "hotwords",
+"source": "Bushiroad",
+"target": "武士道",
+"raw": "Bushiroad => 武士道",
+"marker": "",
+"line": 50,
+"group": "bangdream",
+"category": "company",
+"entity": "公司 / 员工"
+},
+{
+"id": "hotwords-46",
+"section": "hotwords",
+"source": "bushiroad",
+"target": "武士道",
+"raw": "bushiroad => 武士道",
+"marker": "",
+"line": 51,
+"group": "bangdream",
+"category": "company",
+"entity": "公司 / 员工"
+},
+{
+"id": "hotwords-47",
+"section": "hotwords",
+"source": "木谷高明",
+"target": "木谷高明",
+"raw": "木谷高明 => 木谷高明",
+"marker": "",
+"line": 52,
+"group": "bangdream",
+"category": "company",
+"entity": "公司 / 员工"
+},
+{
+"id": "hotwords-48",
+"section": "hotwords",
+"source": "ミュータイプ",
+"target": "MewType",
+"raw": "ミュータイプ => MewType",
+"marker": "",
+"line": 53,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "MewType"
+},
+{
+"id": "hotwords-49",
+"section": "hotwords",
+"source": "みゅーたいぷ",
+"target": "MewType",
+"raw": "みゅーたいぷ => MewType",
+"marker": "",
+"line": 54,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "MewType"
+},
+{
+"id": "hotwords-50",
+"section": "hotwords",
+"source": "MewType",
+"target": "MewType",
+"raw": "MewType => MewType",
+"marker": "",
+"line": 55,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "MewType"
+},
+{
+"id": "hotwords-51",
+"section": "hotwords",
+"source": "MyGO",
+"target": "MyGO",
+"raw": "MyGO => MyGO",
+"marker": "",
+"line": 56,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "MyGO"
+},
+{
+"id": "hotwords-52",
+"section": "hotwords",
+"source": "マイゴー",
+"target": "MyGO",
+"raw": "マイゴー => MyGO",
+"marker": "",
+"line": 57,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "MyGO"
+},
+{
+"id": "hotwords-53",
+"section": "hotwords",
+"source": "Mujica",
+"target": "Mujica",
+"raw": "Mujica => Mujica",
+"marker": "",
+"line": 58,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "Mujica"
+},
+{
+"id": "hotwords-54",
+"section": "hotwords",
+"source": "AveMujica",
+"target": "Ave Mujica",
+"raw": "AveMujica => Ave Mujica",
+"marker": "",
+"line": 59,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "Ave Mujica"
+},
+{
+"id": "hotwords-55",
+"section": "hotwords",
+"source": "Ave Mujica",
+"target": "Ave Mujica",
+"raw": "Ave Mujica => Ave Mujica",
+"marker": "",
+"line": 60,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "Ave Mujica"
+},
+{
+"id": "hotwords-56",
+"section": "hotwords",
+"source": "アヴェムジカ",
+"target": "Ave Mujica",
+"raw": "アヴェムジカ => Ave Mujica",
+"marker": "",
+"line": 61,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "Ave Mujica"
+},
+{
+"id": "hotwords-57",
+"section": "hotwords",
+"source": "アベムジカ",
+"target": "Ave Mujica",
+"raw": "アベムジカ => Ave Mujica",
+"marker": "",
+"line": 62,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "Ave Mujica"
+},
+{
+"id": "hotwords-58",
+"section": "hotwords",
+"source": "ヴィオラ",
+"target": "薇欧拉",
+"raw": "ヴィオラ => 薇欧拉",
+"marker": "",
+"line": 63,
+"group": "mewtype",
+"category": "other",
+"entity": "薇欧拉"
+},
+{
+"id": "hotwords-59",
+"section": "hotwords",
+"source": "ビオラ",
+"target": "薇欧拉",
+"raw": "ビオラ => 薇欧拉",
+"marker": "",
+"line": 64,
+"group": "mewtype",
+"category": "other",
+"entity": "薇欧拉"
+},
+{
+"id": "hotwords-60",
+"section": "hotwords",
+"source": "Viola",
+"target": "薇欧拉",
+"raw": "Viola => 薇欧拉",
+"marker": "",
+"line": 65,
+"group": "mewtype",
+"category": "other",
+"entity": "薇欧拉"
+},
+{
+"id": "hotwords-61",
+"section": "hotwords",
+"source": "豊川祥子",
+"target": "祥子",
+"raw": "豊川祥子 => 祥子",
+"marker": "",
+"line": 66,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "祥子"
+},
+{
+"id": "hotwords-62",
+"section": "hotwords",
+"source": "若葉睦",
+"target": "睦子米",
+"raw": "若葉睦 => 睦子米",
+"marker": "",
+"line": 67,
+"group": "mewtype",
+"category": "other",
+"entity": "睦子米"
+},
+{
+"id": "hotwords-63",
+"section": "hotwords",
+"source": "三角初華",
+"target": "初华",
+"raw": "三角初華 => 初华",
+"marker": "",
+"line": 68,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "初华"
+},
+{
+"id": "hotwords-64",
+"section": "hotwords",
+"source": "八幡海鈴",
+"target": "海铃",
+"raw": "八幡海鈴 => 海铃",
+"marker": "",
+"line": 69,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "海铃"
+},
+{
+"id": "hotwords-65",
+"section": "hotwords",
+"source": "祐天寺にゃむ",
+"target": "喵梦",
+"raw": "祐天寺にゃむ => 喵梦",
+"marker": "",
+"line": 70,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "喵梦"
+},
+{
+"id": "hotwords-66",
+"section": "hotwords",
+"source": "高松燈",
+"target": "灯",
+"raw": "高松燈 => 灯",
+"marker": "",
+"line": 71,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "灯"
+},
+{
+"id": "hotwords-67",
+"section": "hotwords",
+"source": "椎名立希",
+"target": "立希",
+"raw": "椎名立希 => 立希",
+"marker": "",
+"line": 72,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "立希"
+},
+{
+"id": "hotwords-68",
+"section": "hotwords",
+"source": "長崎そよ",
+"target": "素世",
+"raw": "長崎そよ => 素世",
+"marker": "",
+"line": 73,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "素世"
+},
+{
+"id": "hotwords-69",
+"section": "hotwords",
+"source": "千早愛音",
+"target": "爱音",
+"raw": "千早愛音 => 爱音",
+"marker": "",
+"line": 74,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "爱音"
+},
+{
+"id": "hotwords-70",
+"section": "hotwords",
+"source": "要楽奈",
+"target": "乐奈",
+"raw": "要楽奈 => 乐奈",
+"marker": "",
+"line": 75,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "乐奈"
+},
+{
+"id": "hotwords-71",
+"section": "hotwords",
+"source": "たきちゃん",
+"target": "立希酱",
+"raw": "たきちゃん => 立希酱",
+"marker": "",
+"line": 76,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "立希酱"
+},
+{
+"id": "hotwords-72",
+"section": "hotwords",
+"source": "そよちゃん",
+"target": "素世酱",
+"raw": "そよちゃん => 素世酱",
+"marker": "",
+"line": 77,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "素世酱"
+},
+{
+"id": "hotwords-73",
+"section": "hotwords",
+"source": "さきこちゃん",
+"target": "祥子酱",
+"raw": "さきこちゃん => 祥子酱",
+"marker": "",
+"line": 78,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "祥子酱"
+},
+{
+"id": "hotwords-74",
+"section": "hotwords",
+"source": "うみりちゃん",
+"target": "海铃酱",
+"raw": "うみりちゃん => 海铃酱",
+"marker": "",
+"line": 79,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "海铃酱"
+},
+{
+"id": "hotwords-75",
+"section": "hotwords",
+"source": "むつみちゃん",
+"target": "睦子米酱",
+"raw": "むつみちゃん => 睦子米酱",
+"marker": "",
+"line": 80,
+"group": "mewtype",
+"category": "other",
+"entity": "睦子米酱"
+},
+{
+"id": "hotwords-76",
+"section": "hotwords",
+"source": "ういかちゃん",
+"target": "初华酱",
+"raw": "ういかちゃん => 初华酱",
+"marker": "",
+"line": 81,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "初华酱"
+},
+{
+"id": "hotwords-77",
+"section": "hotwords",
+"source": "にゃむちゃん",
+"target": "喵梦酱",
+"raw": "にゃむちゃん => 喵梦酱",
+"marker": "",
+"line": 82,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "喵梦酱"
+},
+{
+"id": "hotwords-78",
+"section": "hotwords",
+"source": "ともりちゃん",
+"target": "灯酱",
+"raw": "ともりちゃん => 灯酱",
+"marker": "",
+"line": 83,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "灯酱"
+},
+{
+"id": "hotwords-79",
+"section": "hotwords",
+"source": "あのんちゃん",
+"target": "爱音酱",
+"raw": "あのんちゃん => 爱音酱",
+"marker": "",
+"line": 84,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "爱音酱"
+},
+{
+"id": "hotwords-80",
+"section": "hotwords",
+"source": "らなちゃん",
+"target": "乐奈酱",
+"raw": "らなちゃん => 乐奈酱",
+"marker": "",
+"line": 85,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "乐奈酱"
+},
+{
+"id": "hotwords-81",
+"section": "hotwords",
+"source": "千石ゆの",
+"target": "千石由乃",
+"raw": "千石ゆの => 千石由乃",
+"marker": "",
+"line": 86,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-82",
+"section": "hotwords",
+"source": "千石ユーノ",
+"target": "千石由乃",
+"raw": "千石ユーノ => 千石由乃",
+"marker": "",
+"line": 87,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "hotwords-83",
+"section": "hotwords",
+"source": "千石由乃",
+"target": "千石由乃",
+"raw": "千石由乃 => 千石由乃",
+"marker": "",
+"line": 88,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+}
+]
+},
+{
+"name": "aliases",
+"header": "[aliases]",
+"comments": [
+"# 别名（只改译文）：只在翻译阶段替换成目标写法，不送 ASR；适合 ASR 常见错写、异体写法。"
+],
+"entries": [
+{
+"id": "aliases-0",
+"section": "aliases",
+"source": "峰つき率",
+"target": "峰月律",
+"raw": "峰つき率 => 峰月律",
+"marker": "",
+"line": 91,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "aliases-1",
+"section": "aliases",
+"source": "峰つき律",
+"target": "峰月律",
+"raw": "峰つき律 => 峰月律",
+"marker": "",
+"line": 92,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "aliases-2",
+"section": "aliases",
+"source": "無限大名タイプ",
+"target": "梦限大MewType",
+"raw": "無限大名タイプ => 梦限大MewType",
+"marker": "",
+"line": 93,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "aliases-3",
+"section": "aliases",
+"source": "無限大名たいぷ",
+"target": "梦限大MewType",
+"raw": "無限大名たいぷ => 梦限大MewType",
+"marker": "",
+"line": 94,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "aliases-4",
+"section": "aliases",
+"source": "戦国",
+"target": "千石",
+"raw": "戦国 => 千石",
+"marker": "",
+"line": 95,
+"group": "mewtype",
+"category": "other",
+"entity": "千石"
+},
+{
+"id": "aliases-5",
+"section": "aliases",
+"source": "战国",
+"target": "千石",
+"raw": "战国 => 千石",
+"marker": "",
+"line": 96,
+"group": "mewtype",
+"category": "other",
+"entity": "千石"
+},
+{
+"id": "aliases-6",
+"section": "aliases",
+"source": "せんごく",
+"target": "千石",
+"raw": "せんごく => 千石",
+"marker": "",
+"line": 97,
+"group": "mewtype",
+"category": "other",
+"entity": "千石"
+},
+{
+"id": "aliases-7",
+"section": "aliases",
+"source": "せんごくゆの",
+"target": "千石由乃",
+"raw": "せんごくゆの => 千石由乃",
+"marker": "",
+"line": 98,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-8",
+"section": "aliases",
+"source": "戦国ユノ",
+"target": "千石由乃",
+"raw": "戦国ユノ => 千石由乃",
+"marker": "",
+"line": 99,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-9",
+"section": "aliases",
+"source": "戦国ゆの",
+"target": "千石由乃",
+"raw": "戦国ゆの => 千石由乃",
+"marker": "",
+"line": 100,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-10",
+"section": "aliases",
+"source": "戦国ユーノ",
+"target": "千石由乃",
+"raw": "戦国ユーノ => 千石由乃",
+"marker": "",
+"line": 101,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-11",
+"section": "aliases",
+"source": "戦国由乃",
+"target": "千石由乃",
+"raw": "戦国由乃 => 千石由乃",
+"marker": "",
+"line": 102,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-12",
+"section": "aliases",
+"source": "無限大みゆタイプ",
+"target": "梦限大",
+"raw": "無限大みゆタイプ => 梦限大",
+"marker": "",
+"line": 103,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-13",
+"section": "aliases",
+"source": "無限大みゆたいぷ",
+"target": "梦限大",
+"raw": "無限大みゆたいぷ => 梦限大",
+"marker": "",
+"line": 104,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-14",
+"section": "aliases",
+"source": "パパノ",
+"target": "爸爸永",
+"raw": "パパノ => 爸爸永",
+"marker": "",
+"line": 106,
+"group": "family",
+"category": "family",
+"entity": "家庭成员"
+},
+{
+"id": "aliases-15",
+"section": "aliases",
+"source": "ママノ",
+"target": "妈妈永",
+"raw": "ママノ => 妈妈永",
+"marker": "",
+"line": 107,
+"group": "family",
+"category": "family",
+"entity": "家庭成员"
+},
+{
+"id": "aliases-16",
+"section": "aliases",
+"source": "拉卡町奥露蕾",
+"target": "仲町阿拉蕾",
+"raw": "拉卡町奥露蕾 => 仲町阿拉蕾",
+"marker": "",
+"line": 108,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "aliases-17",
+"section": "aliases",
+"source": "拉卡马奇奥尔雷",
+"target": "仲町阿拉蕾",
+"raw": "拉卡马奇奥尔雷 => 仲町阿拉蕾",
+"marker": "",
+"line": 109,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "aliases-18",
+"section": "aliases",
+"source": "拉卡马奇奥卢雷",
+"target": "仲町阿拉蕾",
+"raw": "拉卡马奇奥卢雷 => 仲町阿拉蕾",
+"marker": "",
+"line": 110,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "aliases-19",
+"section": "aliases",
+"source": "中町あろる",
+"target": "仲町阿拉蕾",
+"raw": "中町あろる => 仲町阿拉蕾",
+"marker": "",
+"line": 111,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "aliases-20",
+"section": "aliases",
+"source": "仲町奥露蕾",
+"target": "仲町阿拉蕾",
+"raw": "仲町奥露蕾 => 仲町阿拉蕾",
+"marker": "",
+"line": 112,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "aliases-21",
+"section": "aliases",
+"source": "中町奥露蕾",
+"target": "仲町阿拉蕾",
+"raw": "中町奥露蕾 => 仲町阿拉蕾",
+"marker": "",
+"line": 113,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "aliases-22",
+"section": "aliases",
+"source": "みやこののか",
+"target": "宫永野乃花",
+"raw": "みやこののか => 宫永野乃花",
+"marker": "",
+"line": 114,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "aliases-23",
+"section": "aliases",
+"source": "宮永アノノカ",
+"target": "宫永野乃花",
+"raw": "宮永アノノカ => 宫永野乃花",
+"marker": "",
+"line": 115,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "aliases-24",
+"section": "aliases",
+"source": "みやながあノのか",
+"target": "宫永野乃花",
+"raw": "みやながあノのか => 宫永野乃花",
+"marker": "",
+"line": 116,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "aliases-25",
+"section": "aliases",
+"source": "宮永ののカ",
+"target": "宫永野乃花",
+"raw": "宮永ののカ => 宫永野乃花",
+"marker": "",
+"line": 117,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "aliases-26",
+"section": "aliases",
+"source": "野乃香",
+"target": "野乃花",
+"raw": "野乃香 => 野乃花",
+"marker": "",
+"line": 118,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "aliases-27",
+"section": "aliases",
+"source": "野乃美",
+"target": "野乃花",
+"raw": "野乃美 => 野乃花",
+"marker": "",
+"line": 119,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "aliases-28",
+"section": "aliases",
+"source": "乃乃花",
+"target": "野乃花",
+"raw": "乃乃花 => 野乃花",
+"marker": "",
+"line": 120,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "aliases-29",
+"section": "aliases",
+"source": "乃乃香",
+"target": "野乃花",
+"raw": "乃乃香 => 野乃花",
+"marker": "",
+"line": 121,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "aliases-30",
+"section": "aliases",
+"source": "莉津",
+"target": "峰月律",
+"raw": "莉津 => 峰月律",
+"marker": "",
+"line": 122,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "aliases-31",
+"section": "aliases",
+"source": "理津",
+"target": "峰月律",
+"raw": "理津 => 峰月律",
+"marker": "",
+"line": 123,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "aliases-32",
+"section": "aliases",
+"source": "梨津",
+"target": "峰月律",
+"raw": "梨津 => 峰月律",
+"marker": "",
+"line": 124,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "aliases-33",
+"section": "aliases",
+"source": "美代子",
+"target": "都子",
+"raw": "美代子 => 都子",
+"marker": "",
+"line": 125,
+"group": "mewtype",
+"category": "core",
+"entity": "藤都子（都子）"
+},
+{
+"id": "aliases-34",
+"section": "aliases",
+"source": "美夜子",
+"target": "都子",
+"raw": "美夜子 => 都子",
+"marker": "",
+"line": 126,
+"group": "mewtype",
+"category": "core",
+"entity": "藤都子（都子）"
+},
+{
+"id": "aliases-35",
+"section": "aliases",
+"source": "宮子",
+"target": "都子",
+"raw": "宮子 => 都子",
+"marker": "",
+"line": 127,
+"group": "mewtype",
+"category": "core",
+"entity": "藤都子（都子）"
+},
+{
+"id": "aliases-36",
+"section": "aliases",
+"source": "宫子",
+"target": "都子",
+"raw": "宫子 => 都子",
+"marker": "",
+"line": 128,
+"group": "mewtype",
+"category": "core",
+"entity": "藤都子（都子）"
+},
+{
+"id": "aliases-37",
+"section": "aliases",
+"source": "藤宮子",
+"target": "藤都子",
+"raw": "藤宮子 => 藤都子",
+"marker": "",
+"line": 129,
+"group": "mewtype",
+"category": "core",
+"entity": "藤都子（都子）"
+},
+{
+"id": "aliases-38",
+"section": "aliases",
+"source": "藤宫子",
+"target": "藤都子",
+"raw": "藤宫子 => 藤都子",
+"marker": "",
+"line": 130,
+"group": "mewtype",
+"category": "core",
+"entity": "藤都子（都子）"
+},
+{
+"id": "aliases-39",
+"section": "aliases",
+"source": "战国由乃",
+"target": "千石由乃",
+"raw": "战国由乃 => 千石由乃",
+"marker": "",
+"line": 131,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-40",
+"section": "aliases",
+"source": "千石优乃",
+"target": "千石由乃",
+"raw": "千石优乃 => 千石由乃",
+"marker": "",
+"line": 132,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-41",
+"section": "aliases",
+"source": "YUNO",
+"target": "由乃",
+"raw": "YUNO => 由乃",
+"marker": "",
+"line": 133,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-42",
+"section": "aliases",
+"source": "优乃",
+"target": "由乃",
+"raw": "优乃 => 由乃",
+"marker": "",
+"line": 134,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-43",
+"section": "aliases",
+"source": "悠乃",
+"target": "由乃",
+"raw": "悠乃 => 由乃",
+"marker": "",
+"line": 135,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-44",
+"section": "aliases",
+"source": "柚乃",
+"target": "由乃",
+"raw": "柚乃 => 由乃",
+"marker": "",
+"line": 136,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-45",
+"section": "aliases",
+"source": "結乃",
+"target": "由乃",
+"raw": "結乃 => 由乃",
+"marker": "",
+"line": 137,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-46",
+"section": "aliases",
+"source": "结乃",
+"target": "由乃",
+"raw": "结乃 => 由乃",
+"marker": "",
+"line": 138,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-47",
+"section": "aliases",
+"source": "梦乃",
+"target": "由乃",
+"raw": "梦乃 => 由乃",
+"marker": "",
+"line": 139,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "aliases-48",
+"section": "aliases",
+"source": "ラカマチオルレ",
+"target": "仲町阿拉蕾",
+"raw": "ラカマチオルレ => 仲町阿拉蕾",
+"marker": "",
+"line": 140,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "aliases-49",
+"section": "aliases",
+"source": "無限大宮タイプ",
+"target": "梦限大",
+"raw": "無限大宮タイプ => 梦限大",
+"marker": "",
+"line": 141,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-50",
+"section": "aliases",
+"source": "無限大みゅーたいぷ",
+"target": "梦限大MewType",
+"raw": "無限大みゅーたいぷ => 梦限大MewType",
+"marker": "",
+"line": 142,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "aliases-51",
+"section": "aliases",
+"source": "無限大ミュータイプ",
+"target": "梦限大",
+"raw": "無限大ミュータイプ => 梦限大",
+"marker": "",
+"line": 143,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-52",
+"section": "aliases",
+"source": "無限大みゅータイプ",
+"target": "梦限大",
+"raw": "無限大みゅータイプ => 梦限大",
+"marker": "",
+"line": 144,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-53",
+"section": "aliases",
+"source": "無限大ミータイプ",
+"target": "梦限大",
+"raw": "無限大ミータイプ => 梦限大",
+"marker": "",
+"line": 145,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-54",
+"section": "aliases",
+"source": "無限大宮うたいぷ",
+"target": "梦限大",
+"raw": "無限大宮うたいぷ => 梦限大",
+"marker": "",
+"line": 146,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-55",
+"section": "aliases",
+"source": "無限大みゅうたいぷ",
+"target": "梦限大MewType",
+"raw": "無限大みゅうたいぷ => 梦限大MewType",
+"marker": "",
+"line": 147,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "aliases-56",
+"section": "aliases",
+"source": "ムゲンダイミュウタイプ",
+"target": "梦限大",
+"raw": "ムゲンダイミュウタイプ => 梦限大",
+"marker": "",
+"line": 148,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-57",
+"section": "aliases",
+"source": "ムゲンダイみゅーたいぷ",
+"target": "梦限大MewType",
+"raw": "ムゲンダイみゅーたいぷ => 梦限大MewType",
+"marker": "",
+"line": 149,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "aliases-58",
+"section": "aliases",
+"source": "夢限大宮タイプ",
+"target": "梦限大",
+"raw": "夢限大宮タイプ => 梦限大",
+"marker": "",
+"line": 150,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-59",
+"section": "aliases",
+"source": "夢限大ミュータイプ",
+"target": "梦限大",
+"raw": "夢限大ミュータイプ => 梦限大",
+"marker": "",
+"line": 151,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-60",
+"section": "aliases",
+"source": "夢限大みゅータイプ",
+"target": "梦限大",
+"raw": "夢限大みゅータイプ => 梦限大",
+"marker": "",
+"line": 152,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-61",
+"section": "aliases",
+"source": "MyGO!!!!!",
+"target": "MyGO",
+"raw": "MyGO!!!!! => MyGO",
+"marker": "",
+"line": 153,
+"group": "bangdream",
+"category": "bangdream_band",
+"entity": "MyGO"
+},
+{
+"id": "aliases-62",
+"section": "aliases",
+"source": "ゆめ∞みた",
+"target": "梦限大",
+"raw": "ゆめ∞みた => 梦限大",
+"marker": "",
+"line": 154,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "aliases-63",
+"section": "aliases",
+"source": "ゆめ∞みたー",
+"target": "梦限大",
+"raw": "ゆめ∞みたー => 梦限大",
+"marker": "",
+"line": 155,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+}
+]
+},
+{
+"name": "asr",
+"header": "[asr]",
+"comments": [
+"# 仅识别（ASR-only）：只进 ASR 词表，不强制翻译；适合敬称、全名读音。"
+],
+"entries": [
+{
+"id": "asr-0",
+"section": "asr",
+"source": "なかまちあられ",
+"target": "",
+"raw": "なかまちあられ",
+"marker": "",
+"line": 159,
+"group": "mewtype",
+"category": "core",
+"entity": "仲町あられ（阿拉蕾）"
+},
+{
+"id": "asr-1",
+"section": "asr",
+"source": "みやながののか",
+"target": "",
+"raw": "みやながののか",
+"marker": "",
+"line": 160,
+"group": "mewtype",
+"category": "core",
+"entity": "宮永ののか（野乃花）"
+},
+{
+"id": "asr-2",
+"section": "asr",
+"source": "みねつきりつ",
+"target": "",
+"raw": "みねつきりつ",
+"marker": "",
+"line": 161,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "asr-3",
+"section": "asr",
+"source": "ふじみやこ",
+"target": "",
+"raw": "ふじみやこ",
+"marker": "",
+"line": 162,
+"group": "mewtype",
+"category": "core",
+"entity": "藤都子（都子）"
+},
+{
+"id": "asr-4",
+"section": "asr",
+"source": "せんごくゆの",
+"target": "",
+"raw": "せんごくゆの",
+"marker": "",
+"line": 163,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "asr-5",
+"section": "asr",
+"source": "きたにこうめい",
+"target": "",
+"raw": "きたにこうめい",
+"marker": "",
+"line": 164,
+"group": "bangdream",
+"category": "company",
+"entity": "公司 / 员工"
+}
+]
+},
+{
+"name": "asr-warm",
+"header": "[asr-warm]",
+"comments": [
+"# 弱提示（低权重）：低权重识别提示，只帮 ASR 听出来，不保证译名。"
+],
+"entries": [
+{
+"id": "asr-warm-0",
+"section": "asr-warm",
+"source": "ママまち",
+"target": "",
+"raw": "ママまち",
+"marker": "",
+"line": 168,
+"group": "family",
+"category": "family",
+"entity": "家庭成员"
+},
+{
+"id": "asr-warm-1",
+"section": "asr-warm",
+"source": "パパまち",
+"target": "",
+"raw": "パパまち",
+"marker": "",
+"line": 169,
+"group": "family",
+"category": "family",
+"entity": "家庭成员"
+},
+{
+"id": "asr-warm-2",
+"section": "asr-warm",
+"source": "弟まち",
+"target": "",
+"raw": "弟まち",
+"marker": "",
+"line": 170,
+"group": "family",
+"category": "family",
+"entity": "家庭成员"
+},
+{
+"id": "asr-warm-3",
+"section": "asr-warm",
+"source": "ぽんちゃん",
+"target": "",
+"raw": "ぽんちゃん",
+"marker": "",
+"line": 171,
+"group": "family",
+"category": "family",
+"entity": "家庭成员"
+},
+{
+"id": "asr-warm-4",
+"section": "asr-warm",
+"source": "パパの",
+"target": "",
+"raw": "パパの",
+"marker": "",
+"line": 172,
+"group": "family",
+"category": "family",
+"entity": "家庭成员"
+},
+{
+"id": "asr-warm-5",
+"section": "asr-warm",
+"source": "ママの",
+"target": "",
+"raw": "ママの",
+"marker": "",
+"line": 173,
+"group": "family",
+"category": "family",
+"entity": "家庭成员"
+},
+{
+"id": "asr-warm-6",
+"section": "asr-warm",
+"source": "パパノ",
+"target": "",
+"raw": "パパノ",
+"marker": "",
+"line": 174,
+"group": "family",
+"category": "family",
+"entity": "家庭成员"
+},
+{
+"id": "asr-warm-7",
+"section": "asr-warm",
+"source": "ママノ",
+"target": "",
+"raw": "ママノ",
+"marker": "",
+"line": 175,
+"group": "family",
+"category": "family",
+"entity": "家庭成员"
+}
+]
+},
+{
+"name": "forbidden",
+"header": "[forbidden]",
+"comments": [
+"# 禁转（输出改写）：译文里出现左边就改成右边；适合纠正固定错译。"
+],
+"entries": [
+{
+"id": "forbidden-0",
+"section": "forbidden",
+"source": "戦国",
+"target": "千石",
+"raw": "戦国 => 千石",
+"marker": "",
+"line": 179,
+"group": "mewtype",
+"category": "other",
+"entity": "千石"
+},
+{
+"id": "forbidden-1",
+"section": "forbidden",
+"source": "战国",
+"target": "千石",
+"raw": "战国 => 千石",
+"marker": "",
+"line": 180,
+"group": "mewtype",
+"category": "other",
+"entity": "千石"
+},
+{
+"id": "forbidden-2",
+"section": "forbidden",
+"source": "莉津",
+"target": "峰月律",
+"raw": "莉津 => 峰月律",
+"marker": "",
+"line": 181,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "forbidden-3",
+"section": "forbidden",
+"source": "理津",
+"target": "峰月律",
+"raw": "理津 => 峰月律",
+"marker": "",
+"line": 182,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "forbidden-4",
+"section": "forbidden",
+"source": "梨津",
+"target": "峰月律",
+"raw": "梨津 => 峰月律",
+"marker": "",
+"line": 183,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "forbidden-5",
+"section": "forbidden",
+"source": "峰附率",
+"target": "峰月律",
+"raw": "峰附率 => 峰月律",
+"marker": "",
+"line": 184,
+"group": "mewtype",
+"category": "core",
+"entity": "峰月律（律）"
+},
+{
+"id": "forbidden-6",
+"section": "forbidden",
+"source": "由乃民",
+"target": "由乃",
+"raw": "由乃民 => 由乃",
+"marker": "",
+"line": 185,
+"group": "mewtype",
+"category": "core",
+"entity": "千石ユノ（由乃）"
+},
+{
+"id": "forbidden-7",
+"section": "forbidden",
+"source": "无限大宫型",
+"target": "梦限大",
+"raw": "无限大宫型 => 梦限大",
+"marker": "",
+"line": 186,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "forbidden-8",
+"section": "forbidden",
+"source": "无限大宫类型",
+"target": "梦限大",
+"raw": "无限大宫类型 => 梦限大",
+"marker": "",
+"line": 187,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "forbidden-9",
+"section": "forbidden",
+"source": "无限大宮タイプ",
+"target": "梦限大",
+"raw": "无限大宮タイプ => 梦限大",
+"marker": "",
+"line": 188,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "forbidden-10",
+"section": "forbidden",
+"source": "无限大ミュータイプ",
+"target": "梦限大",
+"raw": "无限大ミュータイプ => 梦限大",
+"marker": "",
+"line": 189,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "forbidden-11",
+"section": "forbidden",
+"source": "无限大MewType",
+"target": "梦限大MewType",
+"raw": "无限大MewType => 梦限大MewType",
+"marker": "",
+"line": 190,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "forbidden-12",
+"section": "forbidden",
+"source": "无限大mewtype",
+"target": "梦限大MewType",
+"raw": "无限大mewtype => 梦限大MewType",
+"marker": "",
+"line": 191,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "forbidden-13",
+"section": "forbidden",
+"source": "无限大地",
+"target": "梦限大",
+"raw": "无限大地 => 梦限大",
+"marker": "",
+"line": 192,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "forbidden-14",
+"section": "forbidden",
+"source": "无限制大宫型",
+"target": "梦限大",
+"raw": "无限制大宫型 => 梦限大",
+"marker": "",
+"line": 193,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "forbidden-15",
+"section": "forbidden",
+"source": "无限制宫型",
+"target": "梦限大",
+"raw": "无限制宫型 => 梦限大",
+"marker": "",
+"line": 194,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大"
+},
+{
+"id": "forbidden-16",
+"section": "forbidden",
+"source": "无限大Mewtype",
+"target": "梦限大MewType",
+"raw": "无限大Mewtype => 梦限大MewType",
+"marker": "",
+"line": 195,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "forbidden-17",
+"section": "forbidden",
+"source": "无限大みゅーたいぷ",
+"target": "梦限大MewType",
+"raw": "无限大みゅーたいぷ => 梦限大MewType",
+"marker": "",
+"line": 196,
+"group": "mewtype",
+"category": "mewtype",
+"entity": "梦限大MewType"
+},
+{
+"id": "forbidden-18",
+"section": "forbidden",
+"source": "小夜",
+"target": "素世",
+"raw": "小夜 => 素世",
+"marker": "",
+"line": 197,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "素世"
+},
+{
+"id": "forbidden-19",
+"section": "forbidden",
+"source": "小夜酱",
+"target": "素世酱",
+"raw": "小夜酱 => 素世酱",
+"marker": "",
+"line": 198,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "素世酱"
+},
+{
+"id": "forbidden-20",
+"section": "forbidden",
+"source": "小泷",
+"target": "立希",
+"raw": "小泷 => 立希",
+"marker": "",
+"line": 199,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "立希"
+},
+{
+"id": "forbidden-21",
+"section": "forbidden",
+"source": "小泷酱",
+"target": "立希酱",
+"raw": "小泷酱 => 立希酱",
+"marker": "",
+"line": 200,
+"group": "bangdream",
+"category": "bangdream_char",
+"entity": "立希酱"
+}
+]
+}
+],
+"categories": [
+{
+"id": "core",
+"label": "梦限大 5 位成员",
+"count": 81
+},
+{
+"id": "mewtype",
+"label": "梦限大 / 组合 / 企划",
+"count": 38
+},
+{
+"id": "bangdream_char",
+"label": "邦多利其他角色",
+"count": 22
+},
+{
+"id": "bangdream_band",
+"label": "邦多利其他乐队",
+"count": 17
+},
+{
+"id": "company",
+"label": "公司 / 员工",
+"count": 6
+},
+{
+"id": "family",
+"label": "家庭成员",
+"count": 10
+},
+{
+"id": "other",
+"label": "其他",
+"count": 10
+}
+],
+"honorifics": [
+"ちゃん",
+"さん",
+"くん",
+"様",
+"さま",
+"ちん",
+"たん",
+"氏",
+"っち"
+],
+"matrix": [
+{
+"member": "あられ",
+"label": "仲町あられ（阿拉蕾）",
+"bases": [
+{
+"base": "あられ",
+"kind": "短名",
+"cells": [
+{
+"source": "あられちゃん",
+"honorific": "ちゃん",
+"entry_ids": [
+"hotwords-5"
+],
+"target": "阿拉蕾酱",
+"section": "hotwords"
+},
+{
+"source": "あられさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:あられさん"
+},
+{
+"source": "あられくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:あられくん"
+},
+{
+"source": "あられ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:あられ様"
+},
+{
+"source": "あられさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:あられさま"
+},
+{
+"source": "あられちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:あられちん"
+},
+{
+"source": "あられたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:あられたん"
+},
+{
+"source": "あられ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:あられ氏"
+},
+{
+"source": "あられっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:あられっち"
+}
+]
+},
+{
+"base": "アラレ",
+"kind": "短名",
+"cells": [
+{
+"source": "アラレちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:アラレちゃん"
+},
+{
+"source": "アラレさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:アラレさん"
+},
+{
+"source": "アラレくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:アラレくん"
+},
+{
+"source": "アラレ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:アラレ様"
+},
+{
+"source": "アラレさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:アラレさま"
+},
+{
+"source": "アラレちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:アラレちん"
+},
+{
+"source": "アラレたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:アラレたん"
+},
+{
+"source": "アラレ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:アラレ氏"
+},
+{
+"source": "アラレっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:アラレっち"
+}
+]
+},
+{
+"base": "なかまちあられ",
+"kind": "全名读音",
+"cells": [
+{
+"source": "なかまちあられちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:なかまちあられちゃん"
+},
+{
+"source": "なかまちあられさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:なかまちあられさん"
+},
+{
+"source": "なかまちあられくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:なかまちあられくん"
+},
+{
+"source": "なかまちあられ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:なかまちあられ様"
+},
+{
+"source": "なかまちあられさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:なかまちあられさま"
+},
+{
+"source": "なかまちあられちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:なかまちあられちん"
+},
+{
+"source": "なかまちあられたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:なかまちあられたん"
+},
+{
+"source": "なかまちあられ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:なかまちあられ氏"
+},
+{
+"source": "なかまちあられっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:なかまちあられっち"
+}
+]
+},
+{
+"base": "仲町あられ",
+"kind": "全名",
+"cells": [
+{
+"source": "仲町あられちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:仲町あられちゃん"
+},
+{
+"source": "仲町あられさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:仲町あられさん"
+},
+{
+"source": "仲町あられくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:仲町あられくん"
+},
+{
+"source": "仲町あられ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:仲町あられ様"
+},
+{
+"source": "仲町あられさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:仲町あられさま"
+},
+{
+"source": "仲町あられちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:仲町あられちん"
+},
+{
+"source": "仲町あられたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:仲町あられたん"
+},
+{
+"source": "仲町あられ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:仲町あられ氏"
+},
+{
+"source": "仲町あられっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:仲町あられっち"
+}
+]
+}
+]
+},
+{
+"member": "ののか",
+"label": "宮永ののか（野乃花）",
+"bases": [
+{
+"base": "ののか",
+"kind": "短名",
+"cells": [
+{
+"source": "ののかちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののかちゃん"
+},
+{
+"source": "ののかさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののかさん"
+},
+{
+"source": "ののかくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののかくん"
+},
+{
+"source": "ののか様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののか様"
+},
+{
+"source": "ののかさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののかさま"
+},
+{
+"source": "ののかちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののかちん"
+},
+{
+"source": "ののかたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののかたん"
+},
+{
+"source": "ののか氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののか氏"
+},
+{
+"source": "ののかっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののかっち"
+}
+]
+},
+{
+"base": "ノノカ",
+"kind": "短名",
+"cells": [
+{
+"source": "ノノカちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ノノカちゃん"
+},
+{
+"source": "ノノカさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ノノカさん"
+},
+{
+"source": "ノノカくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ノノカくん"
+},
+{
+"source": "ノノカ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ノノカ様"
+},
+{
+"source": "ノノカさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ノノカさま"
+},
+{
+"source": "ノノカちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ノノカちん"
+},
+{
+"source": "ノノカたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ノノカたん"
+},
+{
+"source": "ノノカ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ノノカ氏"
+},
+{
+"source": "ノノカっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ノノカっち"
+}
+]
+},
+{
+"base": "のの",
+"kind": "昵称词干",
+"cells": [
+{
+"source": "ののちゃん",
+"honorific": "ちゃん",
+"entry_ids": [
+"hotwords-10"
+],
+"target": "野乃酱",
+"section": "hotwords"
+},
+{
+"source": "ののさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののさん"
+},
+{
+"source": "ののくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののくん"
+},
+{
+"source": "のの様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:のの様"
+},
+{
+"source": "ののさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののさま"
+},
+{
+"source": "ののちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののちん"
+},
+{
+"source": "ののたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののたん"
+},
+{
+"source": "のの氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:のの氏"
+},
+{
+"source": "ののっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ののっち"
+}
+]
+},
+{
+"base": "みやながののか",
+"kind": "全名读音",
+"cells": [
+{
+"source": "みやながののかちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやながののかちゃん"
+},
+{
+"source": "みやながののかさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやながののかさん"
+},
+{
+"source": "みやながののかくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやながののかくん"
+},
+{
+"source": "みやながののか様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやながののか様"
+},
+{
+"source": "みやながののかさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやながののかさま"
+},
+{
+"source": "みやながののかちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやながののかちん"
+},
+{
+"source": "みやながののかたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやながののかたん"
+},
+{
+"source": "みやながののか氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやながののか氏"
+},
+{
+"source": "みやながののかっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやながののかっち"
+}
+]
+},
+{
+"base": "宮永ののか",
+"kind": "全名",
+"cells": [
+{
+"source": "宮永ののかちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:宮永ののかちゃん"
+},
+{
+"source": "宮永ののかさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:宮永ののかさん"
+},
+{
+"source": "宮永ののかくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:宮永ののかくん"
+},
+{
+"source": "宮永ののか様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:宮永ののか様"
+},
+{
+"source": "宮永ののかさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:宮永ののかさま"
+},
+{
+"source": "宮永ののかちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:宮永ののかちん"
+},
+{
+"source": "宮永ののかたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:宮永ののかたん"
+},
+{
+"source": "宮永ののか氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:宮永ののか氏"
+},
+{
+"source": "宮永ののかっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:宮永ののかっち"
+}
+]
+}
+]
+},
+{
+"member": "律",
+"label": "峰月律（律）",
+"bases": [
+{
+"base": "りつ",
+"kind": "短名",
+"cells": [
+{
+"source": "りつちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りつちゃん"
+},
+{
+"source": "りつさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りつさん"
+},
+{
+"source": "りつくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りつくん"
+},
+{
+"source": "りつ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りつ様"
+},
+{
+"source": "りつさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りつさま"
+},
+{
+"source": "りつちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りつちん"
+},
+{
+"source": "りつたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りつたん"
+},
+{
+"source": "りつ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りつ氏"
+},
+{
+"source": "りつっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りつっち"
+}
+]
+},
+{
+"base": "リツ",
+"kind": "短名",
+"cells": [
+{
+"source": "リツちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:リツちゃん"
+},
+{
+"source": "リツさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:リツさん"
+},
+{
+"source": "リツくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:リツくん"
+},
+{
+"source": "リツ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:リツ様"
+},
+{
+"source": "リツさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:リツさま"
+},
+{
+"source": "リツちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:リツちん"
+},
+{
+"source": "リツたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:リツたん"
+},
+{
+"source": "リツ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:リツ氏"
+},
+{
+"source": "リツっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:リツっち"
+}
+]
+},
+{
+"base": "りっ",
+"kind": "昵称词干",
+"cells": [
+{
+"source": "りっちゃん",
+"honorific": "ちゃん",
+"entry_ids": [
+"hotwords-13"
+],
+"target": "律酱",
+"section": "hotwords"
+},
+{
+"source": "りっさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りっさん"
+},
+{
+"source": "りっくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りっくん"
+},
+{
+"source": "りっ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りっ様"
+},
+{
+"source": "りっさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りっさま"
+},
+{
+"source": "りっちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りっちん"
+},
+{
+"source": "りったん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りったん"
+},
+{
+"source": "りっ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りっ氏"
+},
+{
+"source": "りっっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:りっっち"
+}
+]
+},
+{
+"base": "みねつきりつ",
+"kind": "全名读音",
+"cells": [
+{
+"source": "みねつきりつちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みねつきりつちゃん"
+},
+{
+"source": "みねつきりつさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みねつきりつさん"
+},
+{
+"source": "みねつきりつくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みねつきりつくん"
+},
+{
+"source": "みねつきりつ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みねつきりつ様"
+},
+{
+"source": "みねつきりつさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みねつきりつさま"
+},
+{
+"source": "みねつきりつちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みねつきりつちん"
+},
+{
+"source": "みねつきりつたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みねつきりつたん"
+},
+{
+"source": "みねつきりつ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みねつきりつ氏"
+},
+{
+"source": "みねつきりつっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みねつきりつっち"
+}
+]
+},
+{
+"base": "峰月律",
+"kind": "全名",
+"cells": [
+{
+"source": "峰月律ちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:峰月律ちゃん"
+},
+{
+"source": "峰月律さん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:峰月律さん"
+},
+{
+"source": "峰月律くん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:峰月律くん"
+},
+{
+"source": "峰月律様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:峰月律様"
+},
+{
+"source": "峰月律さま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:峰月律さま"
+},
+{
+"source": "峰月律ちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:峰月律ちん"
+},
+{
+"source": "峰月律たん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:峰月律たん"
+},
+{
+"source": "峰月律氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:峰月律氏"
+},
+{
+"source": "峰月律っち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:峰月律っち"
+}
+]
+}
+]
+},
+{
+"member": "都子",
+"label": "藤都子（都子）",
+"bases": [
+{
+"base": "みやこ",
+"kind": "短名",
+"cells": [
+{
+"source": "みやこちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやこちゃん"
+},
+{
+"source": "みやこさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやこさん"
+},
+{
+"source": "みやこくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやこくん"
+},
+{
+"source": "みやこ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやこ様"
+},
+{
+"source": "みやこさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやこさま"
+},
+{
+"source": "みやこちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやこちん"
+},
+{
+"source": "みやこたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやこたん"
+},
+{
+"source": "みやこ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやこ氏"
+},
+{
+"source": "みやこっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みやこっち"
+}
+]
+},
+{
+"base": "ミヤコ",
+"kind": "短名",
+"cells": [
+{
+"source": "ミヤコちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ミヤコちゃん"
+},
+{
+"source": "ミヤコさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ミヤコさん"
+},
+{
+"source": "ミヤコくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ミヤコくん"
+},
+{
+"source": "ミヤコ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ミヤコ様"
+},
+{
+"source": "ミヤコさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ミヤコさま"
+},
+{
+"source": "ミヤコちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ミヤコちん"
+},
+{
+"source": "ミヤコたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ミヤコたん"
+},
+{
+"source": "ミヤコ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ミヤコ氏"
+},
+{
+"source": "ミヤコっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ミヤコっち"
+}
+]
+},
+{
+"base": "みゃーこ",
+"kind": "昵称",
+"cells": [
+{
+"source": "みゃーこちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みゃーこちゃん"
+},
+{
+"source": "みゃーこさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みゃーこさん"
+},
+{
+"source": "みゃーこくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みゃーこくん"
+},
+{
+"source": "みゃーこ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みゃーこ様"
+},
+{
+"source": "みゃーこさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みゃーこさま"
+},
+{
+"source": "みゃーこちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みゃーこちん"
+},
+{
+"source": "みゃーこたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みゃーこたん"
+},
+{
+"source": "みゃーこ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みゃーこ氏"
+},
+{
+"source": "みゃーこっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:みゃーこっち"
+}
+]
+},
+{
+"base": "ふじみやこ",
+"kind": "全名读音",
+"cells": [
+{
+"source": "ふじみやこちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ふじみやこちゃん"
+},
+{
+"source": "ふじみやこさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ふじみやこさん"
+},
+{
+"source": "ふじみやこくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ふじみやこくん"
+},
+{
+"source": "ふじみやこ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ふじみやこ様"
+},
+{
+"source": "ふじみやこさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ふじみやこさま"
+},
+{
+"source": "ふじみやこちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ふじみやこちん"
+},
+{
+"source": "ふじみやこたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ふじみやこたん"
+},
+{
+"source": "ふじみやこ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ふじみやこ氏"
+},
+{
+"source": "ふじみやこっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ふじみやこっち"
+}
+]
+},
+{
+"base": "藤都子",
+"kind": "全名",
+"cells": [
+{
+"source": "藤都子ちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:藤都子ちゃん"
+},
+{
+"source": "藤都子さん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:藤都子さん"
+},
+{
+"source": "藤都子くん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:藤都子くん"
+},
+{
+"source": "藤都子様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:藤都子様"
+},
+{
+"source": "藤都子さま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:藤都子さま"
+},
+{
+"source": "藤都子ちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:藤都子ちん"
+},
+{
+"source": "藤都子たん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:藤都子たん"
+},
+{
+"source": "藤都子氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:藤都子氏"
+},
+{
+"source": "藤都子っち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:藤都子っち"
+}
+]
+}
+]
+},
+{
+"member": "由乃",
+"label": "千石ユノ（由乃）",
+"bases": [
+{
+"base": "ゆの",
+"kind": "短名",
+"cells": [
+{
+"source": "ゆのちゃん",
+"honorific": "ちゃん",
+"entry_ids": [
+"hotwords-29"
+],
+"target": "由乃酱",
+"section": "hotwords"
+},
+{
+"source": "ゆのさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのさん"
+},
+{
+"source": "ゆのくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのくん"
+},
+{
+"source": "ゆの様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆの様"
+},
+{
+"source": "ゆのさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのさま"
+},
+{
+"source": "ゆのちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのちん"
+},
+{
+"source": "ゆのたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのたん"
+},
+{
+"source": "ゆの氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆの氏"
+},
+{
+"source": "ゆのっち",
+"honorific": "っち",
+"entry_ids": [
+"hotwords-24"
+],
+"target": "由乃亲",
+"section": "hotwords"
+}
+]
+},
+{
+"base": "ユノ",
+"kind": "短名",
+"cells": [
+{
+"source": "ユノちゃん",
+"honorific": "ちゃん",
+"entry_ids": [
+"hotwords-27"
+],
+"target": "由乃酱",
+"section": "hotwords"
+},
+{
+"source": "ユノさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノさん"
+},
+{
+"source": "ユノくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノくん"
+},
+{
+"source": "ユノ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノ様"
+},
+{
+"source": "ユノさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノさま"
+},
+{
+"source": "ユノちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノちん"
+},
+{
+"source": "ユノたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノたん"
+},
+{
+"source": "ユノ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノ氏"
+},
+{
+"source": "ユノっち",
+"honorific": "っち",
+"entry_ids": [
+"hotwords-26"
+],
+"target": "由乃亲",
+"section": "hotwords"
+}
+]
+},
+{
+"base": "ゆのち",
+"kind": "昵称",
+"cells": [
+{
+"source": "ゆのちちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのちちゃん"
+},
+{
+"source": "ゆのちさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのちさん"
+},
+{
+"source": "ゆのちくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのちくん"
+},
+{
+"source": "ゆのち様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのち様"
+},
+{
+"source": "ゆのちさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのちさま"
+},
+{
+"source": "ゆのちちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのちちん"
+},
+{
+"source": "ゆのちたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのちたん"
+},
+{
+"source": "ゆのち氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのち氏"
+},
+{
+"source": "ゆのちっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ゆのちっち"
+}
+]
+},
+{
+"base": "ユノち",
+"kind": "昵称",
+"cells": [
+{
+"source": "ユノちちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノちちゃん"
+},
+{
+"source": "ユノちさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノちさん"
+},
+{
+"source": "ユノちくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノちくん"
+},
+{
+"source": "ユノち様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノち様"
+},
+{
+"source": "ユノちさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノちさま"
+},
+{
+"source": "ユノちちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノちちん"
+},
+{
+"source": "ユノちたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノちたん"
+},
+{
+"source": "ユノち氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノち氏"
+},
+{
+"source": "ユノちっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:ユノちっち"
+}
+]
+},
+{
+"base": "せんごくゆの",
+"kind": "全名读音",
+"cells": [
+{
+"source": "せんごくゆのちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:せんごくゆのちゃん"
+},
+{
+"source": "せんごくゆのさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:せんごくゆのさん"
+},
+{
+"source": "せんごくゆのくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:せんごくゆのくん"
+},
+{
+"source": "せんごくゆの様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:せんごくゆの様"
+},
+{
+"source": "せんごくゆのさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:せんごくゆのさま"
+},
+{
+"source": "せんごくゆのちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:せんごくゆのちん"
+},
+{
+"source": "せんごくゆのたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:せんごくゆのたん"
+},
+{
+"source": "せんごくゆの氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:せんごくゆの氏"
+},
+{
+"source": "せんごくゆのっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:せんごくゆのっち"
+}
+]
+},
+{
+"base": "千石ユノ",
+"kind": "全名",
+"cells": [
+{
+"source": "千石ユノちゃん",
+"honorific": "ちゃん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:千石ユノちゃん"
+},
+{
+"source": "千石ユノさん",
+"honorific": "さん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:千石ユノさん"
+},
+{
+"source": "千石ユノくん",
+"honorific": "くん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:千石ユノくん"
+},
+{
+"source": "千石ユノ様",
+"honorific": "様",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:千石ユノ様"
+},
+{
+"source": "千石ユノさま",
+"honorific": "さま",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:千石ユノさま"
+},
+{
+"source": "千石ユノちん",
+"honorific": "ちん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:千石ユノちん"
+},
+{
+"source": "千石ユノたん",
+"honorific": "たん",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:千石ユノたん"
+},
+{
+"source": "千石ユノ氏",
+"honorific": "氏",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:千石ユノ氏"
+},
+{
+"source": "千石ユノっち",
+"honorific": "っち",
+"entry_ids": [],
+"target": "",
+"section": "",
+"virtual_id": "virtual:千石ユノっち"
+}
+]
+}
+]
+}
+],
+"honorific_groups": [
+{
+"honorific": "ちゃん",
+"entries": [
+{
+"id": "hotwords-5",
+"source": "あられちゃん",
+"target": "阿拉蕾酱",
+"section": "hotwords",
+"line": 10
+},
+{
+"id": "hotwords-10",
+"source": "ののちゃん",
+"target": "野乃酱",
+"section": "hotwords",
+"line": 15
+},
+{
+"id": "hotwords-13",
+"source": "りっちゃん",
+"target": "律酱",
+"section": "hotwords",
+"line": 18
+},
+{
+"id": "hotwords-27",
+"source": "ユノちゃん",
+"target": "由乃酱",
+"section": "hotwords",
+"line": 32
+},
+{
+"id": "hotwords-29",
+"source": "ゆのちゃん",
+"target": "由乃酱",
+"section": "hotwords",
+"line": 34
+},
+{
+"id": "hotwords-71",
+"source": "たきちゃん",
+"target": "立希酱",
+"section": "hotwords",
+"line": 76
+},
+{
+"id": "hotwords-72",
+"source": "そよちゃん",
+"target": "素世酱",
+"section": "hotwords",
+"line": 77
+},
+{
+"id": "hotwords-73",
+"source": "さきこちゃん",
+"target": "祥子酱",
+"section": "hotwords",
+"line": 78
+},
+{
+"id": "hotwords-74",
+"source": "うみりちゃん",
+"target": "海铃酱",
+"section": "hotwords",
+"line": 79
+},
+{
+"id": "hotwords-75",
+"source": "むつみちゃん",
+"target": "睦子米酱",
+"section": "hotwords",
+"line": 80
+},
+{
+"id": "hotwords-76",
+"source": "ういかちゃん",
+"target": "初华酱",
+"section": "hotwords",
+"line": 81
+},
+{
+"id": "hotwords-77",
+"source": "にゃむちゃん",
+"target": "喵梦酱",
+"section": "hotwords",
+"line": 82
+},
+{
+"id": "hotwords-78",
+"source": "ともりちゃん",
+"target": "灯酱",
+"section": "hotwords",
+"line": 83
+},
+{
+"id": "hotwords-79",
+"source": "あのんちゃん",
+"target": "爱音酱",
+"section": "hotwords",
+"line": 84
+},
+{
+"id": "hotwords-80",
+"source": "らなちゃん",
+"target": "乐奈酱",
+"section": "hotwords",
+"line": 85
+},
+{
+"id": "asr-warm-3",
+"source": "ぽんちゃん",
+"target": "",
+"section": "asr-warm",
+"line": 171
+}
+]
+},
+{
+"honorific": "っち",
+"entries": [
+{
+"id": "hotwords-24",
+"source": "ゆのっち",
+"target": "由乃亲",
+"section": "hotwords",
+"line": 29
+},
+{
+"id": "hotwords-26",
+"source": "ユノっち",
+"target": "由乃亲",
+"section": "hotwords",
+"line": 31
+}
+]
+}
+]
+};
+const STORAGE_KEY = "liveInterpreterHotwordManager:v1";
+const allEntries = DATA.sections.flatMap(s => s.entries);
+const byId = new Map(allEntries.map(e => [e.id, e]));
+const initialKept = new Set(allEntries.map(e => e.id));
+const virtualSources = new Map();
+DATA.matrix.forEach(member => member.bases.forEach(row => row.cells.forEach(cell => {
+  if (!cell.entry_ids.length && cell.virtual_id) virtualSources.set(cell.virtual_id, cell.source);
+})));
+const validIds = new Set([...byId.keys(), ...virtualSources.keys()]);
+let kept = new Set(initialKept);
+let activeTab = (location.hash === "#matrix") ? "matrix" : "all";
+let search = "";
+let showMissing = true;
+
+function loadLocal() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved && saved.source === DATA.source && Array.isArray(saved.kept)) {
+      const valid = saved.kept.filter(id => validIds.has(id));
+      if (valid.length || saved.kept.length === 0) kept = new Set(valid);
+    }
+  } catch (e) {}
+}
+function saveLocal() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({source: DATA.source, kept: [...kept]})); } catch (e) {}
+}
+function resetLocal() { localStorage.removeItem(STORAGE_KEY); kept = new Set(initialKept); render(); }
+function fmtSource(target) { return target ? target : "（仅 ASR）"; }
+function matches(e) {
+  if (!search) return true;
+  const hay = (e.source + " " + e.target + " " + e.entity + " " + e.category + " " + e.group).toLowerCase();
+  return hay.includes(search);
+}
+function visibleEntries(section) {
+  return section.entries.filter(e => (activeTab === "all" || e.category === activeTab) && matches(e));
+}
+function triState(ids) {
+  if (!ids.length) return false;
+  const n = ids.filter(id => kept.has(id)).length;
+  if (n === 0) return false;
+  if (n === ids.length) return true;
+  return "mixed";
+}
+function setIds(ids, value) {
+  ids.forEach(id => value ? kept.add(id) : kept.delete(id));
+  saveLocal(); render();
+}
+function render() {
+  const keptFile = [...kept].filter(id => byId.has(id)).length;
+  const keptVirtual = [...kept].filter(id => virtualSources.has(id)).length;
+  document.getElementById("total").textContent = allEntries.length;
+  document.getElementById("kept").textContent = keptFile;
+  document.getElementById("removed").textContent = allEntries.length - keptFile;
+  document.getElementById("vkept").textContent = keptVirtual;
+  document.getElementById("sourceLabel").textContent = "· " + DATA.source + " · 生成于 " + DATA.generated_at;
+  document.getElementById("dynHint").textContent = "当前 " + allEntries.length + " 条源条目（" + Object.entries(DATA.by_section).map(([k,v]) => k+":"+v).join(" / ") + "）。";
+  const tabs = document.getElementById("tabs");
+  tabs.innerHTML = "";
+  const mkTab = (id, label) => {
+    const b = document.createElement("button");
+    b.className = "tab" + (activeTab === id ? " active" : "");
+    b.textContent = label;
+    b.onclick = () => { activeTab = id; location.hash = id === "matrix" ? "#matrix" : ""; render(); };
+    tabs.appendChild(b);
+  };
+  mkTab("all", "全部");
+  DATA.categories.forEach(c => mkTab(c.id, c.label + "（" + c.count + "）"));
+  mkTab("matrix", "敬称组合（实时）");
+  const root = document.getElementById("sections");
+  root.innerHTML = "";
+  if (activeTab === "matrix") { renderMatrix(root); updatePreview(); return; }
+  const sectionLabels = {hotwords:"热词（识别 + 翻译）", aliases:"别名（只改译文）", asr:"仅识别（ASR）", "asr-warm":"弱提示（ASR 低权重）", forbidden:"禁转/输出改写", "asr-replace":"ASR 替换"};
+  DATA.sections.forEach(section => {
+    const entries = visibleEntries(section);
+    if (!entries.length) return;
+    const wrap = document.createElement("div"); wrap.className = "section";
+    const ids = entries.map(e => e.id);
+    const st = triState(ids);
+    const head = document.createElement("div"); head.className = "section-head";
+    head.innerHTML = `<input type="checkbox" ${st === true ? "checked" : ""}><h2>${sectionLabels[section.name] || section.name}</h2><span class="meta">${entries.length} 条</span>`;
+    const cb = head.querySelector("input"); cb.indeterminate = st === "mixed";
+    cb.onchange = () => setIds(ids, cb.checked);
+    wrap.appendChild(head);
+    const cats = {};
+    entries.forEach(e => (cats[e.category] ||= []).push(e));
+    DATA.categories.forEach(cat => {
+      const catEntries = cats[cat.id]; if (!catEntries || !catEntries.length) return;
+      const catDiv = document.createElement("div"); catDiv.className = "cat";
+      const catIds = catEntries.map(e => e.id);
+      const cst = triState(catIds);
+      const catHead = document.createElement("div"); catHead.className = "cat-head";
+      catHead.innerHTML = `<input type="checkbox" ${cst === true ? "checked" : ""}><h3>${cat.label}</h3><span class="meta">${catEntries.length} 条</span><span class="spacer"></span><button class="ghost" data-act="only" title="全局：只保留这一类的条目">仅保留本类（全局）</button>`;
+      const ccb = catHead.querySelector("input"); ccb.indeterminate = cst === "mixed";
+      ccb.onchange = () => setIds(catIds, ccb.checked);
+      catHead.querySelector("[data-act=only]").onclick = () => { kept = new Set(catIds); saveLocal(); render(); };
+      catDiv.appendChild(catHead);
+      const body = document.createElement("div"); body.className = "cat-body";
+      const entities = {};
+      catEntries.forEach(e => (entities[e.entity] ||= []).push(e));
+      Object.keys(entities).sort().forEach(entityName => {
+        const items = entities[entityName];
+        const entIds = items.map(e => e.id);
+        const est = triState(entIds);
+        const det = document.createElement("details"); det.className = "entity"; det.open = items.length <= 18 || entityName.includes("成员");
+        const eHead = document.createElement("summary"); eHead.className = "entity-head";
+        eHead.innerHTML = `<input type="checkbox" ${est === true ? "checked" : ""}><span class="name">${entityName}</span><span class="n">${items.length} 条</span><span class="spacer"></span>`;
+        const ecb = eHead.querySelector("input"); ecb.indeterminate = est === "mixed";
+        ecb.onclick = (ev) => { ev.stopPropagation(); setIds(entIds, ecb.checked); };
+        det.appendChild(eHead);
+        const eBody = document.createElement("div"); eBody.className = "entity-body";
+        items.forEach(e => {
+          const row = document.createElement("div"); row.className = "row";
+          const checked = kept.has(e.id);
+          const target = e.target ? `<span class="arrow">⇒</span><span class="target">${escapeHtml(e.target)}</span>` : `<span class="badge">仅 ASR</span>`;
+          row.innerHTML = `<input type="checkbox" ${checked ? "checked" : ""} data-id="${e.id}">` +
+            `<label><span class="line">${e.line}</span><span class="term">${escapeHtml(e.source)}</span>${target}` +
+            `<span class="badge">${({mewtype:"梦限大",bangdream:"邦多利",family:"家庭"}[e.group] || e.group)}</span></label>`;
+          const cb = row.querySelector("input");
+          cb.onchange = () => { cb.checked ? kept.add(e.id) : kept.delete(e.id); saveLocal(); renderCountersOnly(); };
+          eBody.appendChild(row);
+        });
+        det.appendChild(eBody); body.appendChild(det);
+      });
+      catDiv.appendChild(body); wrap.appendChild(catDiv);
+    });
+    root.appendChild(wrap);
+  });
+  updatePreview();
+}
+function matrixCellExistingIds(cell) { return (cell.entry_ids || []).slice(); }
+function matrixCellAllIds(cell) {
+  const ids = matrixCellExistingIds(cell);
+  if (cell.virtual_id) ids.push(cell.virtual_id);
+  return ids;
+}
+function matrixMemberIds(member) {
+  const ids = [];
+  member.bases.forEach(row => row.cells.forEach(cell => ids.push(...matrixCellExistingIds(cell))));
+  return ids;
+}
+function matrixMemberAllIds(member) {
+  const ids = [];
+  member.bases.forEach(row => row.cells.forEach(cell => ids.push(...matrixCellAllIds(cell))));
+  return ids;
+}
+function matrixRowIds(row) {
+  const ids = [];
+  row.cells.forEach(cell => ids.push(...matrixCellExistingIds(cell)));
+  return ids;
+}
+function matrixRowAllIds(row) {
+  const ids = [];
+  row.cells.forEach(cell => ids.push(...matrixCellAllIds(cell)));
+  return ids;
+}
+function matrixColumnIds(column) {
+  const ids = [];
+  DATA.matrix.forEach(member => member.bases.forEach(row => ids.push(...matrixCellExistingIds(row.cells[column]))));
+  return ids;
+}
+function matrixColumnAllIds(column) {
+  const ids = [];
+  DATA.matrix.forEach(member => member.bases.forEach(row => ids.push(...matrixCellAllIds(row.cells[column]))));
+  return ids;
+}
+function groupToggle(existingIds, allIds, checked) {
+  if (checked) setIds(existingIds, true);
+  else setIds(allIds, false);
+}
+function renderMatrix(root) {
+  const wrap = document.createElement("div"); wrap.className = "matrix-wrap";
+  const existingCount = DATA.matrix.reduce((n, m) => n + m.bases.reduce((k, r) => k + r.cells.filter(c => c.entry_ids && c.entry_ids.length).length, 0), 0);
+  const missingCount = DATA.matrix.reduce((n, m) => n + m.bases.reduce((k, r) => k + r.cells.filter(c => !c.entry_ids || !c.entry_ids.length).length, 0), 0);
+  const existingIds = [];
+  DATA.matrix.forEach(m => m.bases.forEach(r => r.cells.forEach(c => { if (c.entry_ids && c.entry_ids.length) existingIds.push(...c.entry_ids); })));
+  const virtualIds = [...virtualSources.keys()];
+  const keptExisting = existingIds.filter(id => kept.has(id)).length;
+  const keptVirtual = virtualIds.filter(id => kept.has(id)).length;
+  const bar = document.createElement("div"); bar.className = "matrix-bar";
+  bar.innerHTML = `<b>敬称组合矩阵（实时）</b>
+    <span class="sub">矩阵只覆盖 5 位成员；其他角色/其他现有敬称在下方“按敬称分组”。当前文件里有 <b>${existingCount}</b> 个敬称组合，保留 <b>${keptExisting}</b>；缺失 <b>${missingCount}</b> 个，已加入 <b>${keptVirtual}</b> 个 ASR 候选。</span>
+    <span class="spacer"></span>
+    <label class="chk"><input type="checkbox" id="showMissing" ${showMissing ? "checked" : ""}> 显示缺失组合</label>
+    <button class="ghost" id="mKeepExisting">勾选全部已有组合</button>
+    <button class="ghost" id="mDropExisting">清空全部已有组合</button>
+    <button class="ghost" id="mDropVirtual">清空新增组合</button>`;
+  wrap.appendChild(bar);
+  bar.querySelector("#showMissing").onchange = ev => { showMissing = ev.target.checked; render(); };
+  bar.querySelector("#mKeepExisting").onclick = () => setIds(existingIds, true);
+  bar.querySelector("#mDropExisting").onclick = () => setIds(existingIds, false);
+  bar.querySelector("#mDropVirtual").onclick = () => setIds(virtualIds, false);
+  const table = document.createElement("table"); table.className = "matrix";
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  const corner = document.createElement("th"); corner.textContent = "名字 / 敬称"; hr.appendChild(corner);
+  DATA.honorifics.forEach((honorific, column) => {
+    const th = document.createElement("th");
+    const ids = matrixColumnIds(column);
+    const allIds = matrixColumnAllIds(column);
+    const st = triState(ids);
+    th.innerHTML = `<label class="colhead"><input type="checkbox" ${st === true ? "checked" : ""}> ${honorific}</label><div class="colhint">整组 ${ids.length}</div>`;
+    const cb = th.querySelector("input"); cb.indeterminate = st === "mixed";
+    cb.onchange = () => groupToggle(ids, allIds, cb.checked);
+    hr.appendChild(th);
+  });
+  thead.appendChild(hr); table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  DATA.matrix.forEach(member => {
+    const ids = matrixMemberIds(member);
+    const allIds = matrixMemberAllIds(member);
+    const st = triState(ids);
+    const mr = document.createElement("tr"); mr.className = "member-row";
+    const td = document.createElement("td"); td.colSpan = DATA.honorifics.length + 1;
+    td.innerHTML = `<label class="member-head"><input type="checkbox" ${st === true ? "checked" : ""}> <b>${member.label}</b> <span class="sub">${member.bases.length} 种写法 × ${DATA.honorifics.length} 敬称</span></label>`;
+    const cb = td.querySelector("input"); cb.indeterminate = st === "mixed";
+    cb.onchange = () => groupToggle(ids, allIds, cb.checked);
+    mr.appendChild(td); tbody.appendChild(mr);
+    member.bases.forEach((row, rowIndex) => {
+      const rowIds = matrixRowIds(row);
+      const rowAllIds = matrixRowAllIds(row);
+      const rowState = triState(rowIds);
+      const tr = document.createElement("tr");
+      const nameCell = document.createElement("td"); nameCell.className = "matrix-name";
+      nameCell.innerHTML = `<label><input type="checkbox" ${rowState === true ? "checked" : ""}> <span class="base">${row.base}</span> <span class="kind">${row.kind}</span></label>`;
+      const rcb = nameCell.querySelector("input"); rcb.indeterminate = rowState === "mixed";
+      rcb.onchange = () => groupToggle(rowIds, rowAllIds, rcb.checked);
+      tr.appendChild(nameCell);
+      row.cells.forEach((cell, column) => {
+        const ids = matrixCellAllIds(cell);
+        const existing = ids.some(id => byId.has(id));
+        const checked = ids.length > 0 && ids.every(id => kept.has(id));
+        if (!existing && !showMissing && !checked) {
+          const empty = document.createElement("td"); empty.className = "matrix-cell hidden";
+          empty.textContent = ""; tr.appendChild(empty); return;
+        }
+        const tdCell = document.createElement("td");
+        tdCell.className = "matrix-cell " + (existing ? "existing" : "virtual");
+        const label = existing
+          ? `<span class="cell-existing">${escapeHtml(cell.target || "已有（ASR）")}</span>`
+          : `<span class="cell-virtual">＋ 新增 ASR</span>`;
+        tdCell.innerHTML = `<label title="${escapeHtml(cell.source)}"><input type="checkbox" ${checked ? "checked" : ""}> ${label}</label>`;
+        const ccb = tdCell.querySelector("input");
+        ccb.onchange = () => {
+          ids.forEach(id => ccb.checked ? kept.add(id) : kept.delete(id));
+          saveLocal(); renderCountersOnly();
+        };
+        tr.appendChild(tdCell);
+      });
+      tbody.appendChild(tr);
+    });
+  });
+  table.appendChild(tbody); wrap.appendChild(table);
+  const note = document.createElement("div"); note.className = "sub"; note.style.marginTop = "8px";
+  note.textContent = "矩阵 = 名字写法 × 敬称（ちゃん/さん/くん/…）。取消某列 = 整个敬称组都去掉；取消某行 = 这个名字的所有敬称组合都去掉；点空白格 = 新增该组合（导出为 ASR-only）。";
+  wrap.appendChild(note);
+  root.appendChild(wrap);
+  renderHonorificGroups(root);
+}
+function renderHonorificGroups(root) {
+  const groups = DATA.honorific_groups || [];
+  if (!groups.length) return;
+  const box = document.createElement("div"); box.className = "honorific-groups";
+  const head = document.createElement("div"); head.className = "matrix-bar";
+  head.innerHTML = `<b>当前文件里的敬称组合（按敬称分组，含其他角色）</b><span class="sub">共 ${groups.reduce((n, g) => n + g.entries.length, 0)} 条；取消某一组 = 整个敬称组都去掉。</span>`;
+  box.appendChild(head);
+  groups.forEach(group => {
+    const ids = group.entries.map(e => e.id);
+    const st = triState(ids);
+    const card = document.createElement("div"); card.className = "hgroup";
+    const hhead = document.createElement("div"); hhead.className = "hgroup-head";
+    hhead.innerHTML = `<label><input type="checkbox" ${st === true ? "checked" : ""}> <b>${group.honorific}</b> <span class="sub">${ids.length} 条</span></label><span class="spacer"></span><button class="ghost">只保留本敬称组（全局）</button>`;
+    const cb = hhead.querySelector("input"); cb.indeterminate = st === "mixed";
+    cb.onchange = () => setIds(ids, cb.checked);
+    hhead.querySelector("button").onclick = () => { kept = new Set(ids); saveLocal(); render(); };
+    card.appendChild(hhead);
+    const body = document.createElement("div"); body.className = "hgroup-body";
+    group.entries.forEach(e => {
+      const row = document.createElement("div"); row.className = "row";
+      const target = e.target ? `<span class="arrow">⇒</span><span class="target">${escapeHtml(e.target)}</span>` : `<span class="badge">仅 ASR</span>`;
+      row.innerHTML = `<input type="checkbox" ${kept.has(e.id) ? "checked" : ""}><label><span class="line">${e.line}</span><span class="term">${escapeHtml(e.source)}</span>${target}<span class="badge">${e.section}</span></label>`;
+      const rcb = row.querySelector("input");
+      rcb.onchange = () => { rcb.checked ? kept.add(e.id) : kept.delete(e.id); saveLocal(); renderCountersOnly(); };
+      body.appendChild(row);
+    });
+    card.appendChild(body); box.appendChild(card);
+  });
+  root.appendChild(box);
+}
+function renderCountersOnly() {
+  const keptFile = [...kept].filter(id => byId.has(id)).length;
+  const keptVirtual = [...kept].filter(id => virtualSources.has(id)).length;
+  document.getElementById("kept").textContent = keptFile;
+  document.getElementById("removed").textContent = allEntries.length - keptFile;
+  document.getElementById("vkept").textContent = keptVirtual;
+  updatePreview();
+  // refresh parent checkboxes by re-rendering (cheap enough) on next tick
+  clearTimeout(window.__rerenderTimer); window.__rerenderTimer = setTimeout(render, 30);
+}
+function selectAll(value) { kept = value ? new Set(allEntries.map(e => e.id)) : new Set(); saveLocal(); render(); }
+function preset(kind) {
+  if (kind === "core5") {
+    kept = new Set(allEntries.filter(e => e.category === "core").map(e => e.id));
+  } else if (kind === "mewtype") {
+    kept = new Set(allEntries.filter(e => e.category === "core" || e.category === "mewtype").map(e => e.id));
+  } else if (kind === "default") {
+    kept = new Set(initialKept);
+  }
+  saveLocal(); render();
+}
+function toggleAllDetails(open) { document.querySelectorAll("details.entity").forEach(d => d.open = open); }
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function buildExport() {
+  const lines = ["# Live Interpreter hotwords — pruned by hotword_manager.html " + DATA.generated_at, ""];
+  DATA.sections.forEach(section => {
+    const keptEntries = section.entries.filter(e => kept.has(e.id));
+    if (!keptEntries.length) return;
+    lines.push(section.header);
+    section.comments.forEach(c => { if (!c.includes("proposed") && !c.includes("default")) lines.push(c); });
+    keptEntries.forEach(e => lines.push(e.raw));
+    lines.push("");
+  });
+  const virtualKept = [...kept].filter(id => virtualSources.has(id))
+    .map(id => virtualSources.get(id)).sort();
+  if (virtualKept.length) {
+    lines.push("[asr]");
+    lines.push("# added by hotword_manager.html: honorific combinations (ASR-only)");
+    virtualKept.forEach(source => lines.push(source));
+    lines.push("");
+  }
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+function updatePreview() {
+  const text = buildExport();
+  const keptFile = [...kept].filter(id => byId.has(id)).length;
+  const keptVirtual = [...kept].filter(id => virtualSources.has(id)).length;
+  document.getElementById("preview").value = text;
+  document.getElementById("previewMeta").textContent = "· " + keptFile + " 条保留 / " + (allEntries.length - keptFile) + " 条删除 · 新增组合 " + keptVirtual;
+  window.__lastExport = text;
+}
+function exportFile() {
+  const blob = new Blob([buildExport()], {type: "text/plain;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "yumemita_hotwords_pruned.txt";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+async function copyText() {
+  const text = buildExport();
+  try { await navigator.clipboard.writeText(text); alert("已复制到剪贴板"); }
+  catch (e) { const ta = document.getElementById("preview"); ta.select(); document.execCommand("copy"); alert("已尝试复制"); }
+}
+function downloadRemoved() {
+  const removed = allEntries.filter(e => !kept.has(e.id));
+  const text = removed.map(e => e.source + (e.target ? " => " + e.target : "")).join("\n");
+  const blob = new Blob([text], {type: "text/plain;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "yumemita_hotwords_removed.txt";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+document.getElementById("search").addEventListener("input", ev => { search = ev.target.value.trim().toLowerCase(); render(); });
+window.addEventListener("hashchange", () => { activeTab = (location.hash === "#matrix") ? "matrix" : "all"; render(); });
+loadLocal(); render();
+</script>
+</body>
+</html>

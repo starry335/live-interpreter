@@ -1,0 +1,266 @@
+"""Shared subtitle colour palette and outline geometry.
+
+The GUI stores the human-readable label; the overlay accepts either the label
+or a plain ``#RRGGBB`` colour.  Keeping this in one module avoids the launcher
+and the overlay drifting apart when a member colour changes.
+"""
+from __future__ import annotations
+
+import math
+from typing import Iterable, List, Tuple
+
+# Order is intentional: default first, then the member order requested in the UI.
+OVERLAY_COLOR_OPTIONS: Tuple[Tuple[str, str], ...] = (
+    ("默认（白色）", "#FFFFFF"),
+    ("阿拉蕾", "#FFEE55"),
+    ("藤都子", "#9977CC"),
+    ("野乃花", "#FFBBCC"),
+    ("由乃", "#EE5577"),
+    ("律", "#4477CC"),
+)
+DEFAULT_LABEL = OVERLAY_COLOR_OPTIONS[0][0]
+DEFAULT_COLOR = OVERLAY_COLOR_OPTIONS[0][1]
+DARK_RIM = "#08080C"
+
+# Only fonts shipped with Windows 10/11; no font files need to be installed.
+OVERLAY_FONT_OPTIONS: Tuple[Tuple[str, str], ...] = (
+    ("微软雅黑（推荐）", "Microsoft YaHei"),
+    ("黑体（原方案）", "SimHei"),
+)
+DEFAULT_FONT_LABEL = OVERLAY_FONT_OPTIONS[0][0]
+DEFAULT_FONT = OVERLAY_FONT_OPTIONS[0][1]
+FONT_BY_LABEL = {label: family for label, family in OVERLAY_FONT_OPTIONS}
+FONT_LABEL_BY_FAMILY = {family: label for label, family in OVERLAY_FONT_OPTIONS}
+FONT_KEYS = {
+    "yahei": "Microsoft YaHei",
+    "microsoft yahei": "Microsoft YaHei",
+    "jhenghei": "Microsoft YaHei",
+    "microsoft jhenghei": "Microsoft YaHei",
+    "simhei": "SimHei",
+    "黑体": "SimHei",
+}
+
+# The gradient is the "梦限大" pink→azure band colour, last in the colour list.
+# The pair is the official 梦限大MewType combination colour: #FF7788 + #0AAAF0.
+# It is sampled top-to-bottom inside every subtitle line, so a longer sentence
+# never shifts the colour endpoints (that horizontal version flickered).
+GRADIENT_LABEL = "梦限大（渐变）"
+TEXT_STYLE_OPTIONS: Tuple[Tuple[str, str], ...] = (
+    ("白字黑边", "solid"),
+    (GRADIENT_LABEL, "gradient"),
+)
+DEFAULT_TEXT_STYLE_LABEL = TEXT_STYLE_OPTIONS[0][0]
+GRADIENT_START = "#FF7788"
+GRADIENT_END = "#0AAAF0"
+# Colour ramp of the band gradient, relative to the glyph box (0 = top of the
+# letters, 1 = bottom).  Measured off the reference artwork: the pink holds
+# through the upper third, the turn-over sits at the middle, and azure only
+# arrives at the bottom edge.  A plain two-stop ramp put too much blue in the
+# upper half.
+GRADIENT_STOPS: Tuple[Tuple[float, str], ...] = (
+    (0.00, GRADIENT_START),
+    (0.30, GRADIENT_START),
+    (0.50, "#BB7DA3"),
+    (1.00, GRADIENT_END),
+)
+
+COLOR_BY_LABEL = {label: colour for label, colour in OVERLAY_COLOR_OPTIONS}
+LABEL_BY_COLOR = {colour: label for label, colour in OVERLAY_COLOR_OPTIONS}
+# Labels used by 0.4.3 before the emoji chips were removed.
+LEGACY_COLOR_BY_LABEL = {
+    "⬜ 默认（白色）": "#FFFFFF",
+    "🟨 阿拉蕾": "#FFEE55",
+    "🟪 藤都子": "#9977CC",
+    "🩷 野乃花": "#FFBBCC",
+    "🟥 由乃": "#EE5577",
+    "🟦 律": "#4477CC",
+}
+KEY_TO_COLOR = {
+    "default": "#FFFFFF",
+    "white": "#FFFFFF",
+    "arale": "#FFEE55",
+    "miyako": "#9977CC",
+    "nonoka": "#FFBBCC",
+    "yuno": "#EE5577",
+    "ritsu": "#4477CC",
+}
+
+
+def _normalise_hex(value: str) -> str | None:
+    text = value.strip()
+    if not text.startswith("#"):
+        return None
+    digits = text[1:]
+    if len(digits) == 3 and all(ch in "0123456789abcdefABCDEF" for ch in digits):
+        digits = "".join(ch * 2 for ch in digits)
+    if len(digits) != 6 or any(ch not in "0123456789abcdefABCDEF" for ch in digits):
+        return None
+    return "#" + digits.upper()
+
+
+def normalize(value: object) -> str:
+    """Return a ``#RRGGBB`` colour for a label, key, or hex string."""
+    if not isinstance(value, str) or not value.strip():
+        return DEFAULT_COLOR
+    text = value.strip()
+    if text in COLOR_BY_LABEL:
+        return COLOR_BY_LABEL[text]
+    if text in LEGACY_COLOR_BY_LABEL:
+        return LEGACY_COLOR_BY_LABEL[text]
+    lowered = text.lower()
+    if lowered in KEY_TO_COLOR:
+        return KEY_TO_COLOR[lowered]
+    hex_value = _normalise_hex(text)
+    return hex_value if hex_value else DEFAULT_COLOR
+
+
+def label_for(value: object) -> str:
+    return LABEL_BY_COLOR.get(normalize(value), DEFAULT_LABEL)
+
+
+def color_label(value: object) -> str:
+    """Canonical GUI label for a saved label, legacy emoji label, or colour."""
+    if not isinstance(value, str) or not value.strip():
+        return DEFAULT_LABEL
+    text = value.strip()
+    if text in COLOR_BY_LABEL:
+        return text
+    if text in LEGACY_COLOR_BY_LABEL:
+        return LABEL_BY_COLOR[LEGACY_COLOR_BY_LABEL[text]]
+    for label, _ in OVERLAY_COLOR_OPTIONS:
+        if label == text:
+            return label
+    return label_for(text)
+
+
+def normalize_font(value: object) -> str:
+    """Return a Windows font family for a label, key, or family name."""
+    if not isinstance(value, str) or not value.strip():
+        return DEFAULT_FONT
+    text = value.strip()
+    if text in FONT_BY_LABEL:
+        return FONT_BY_LABEL[text]
+    if text in FONT_LABEL_BY_FAMILY:
+        return text
+    lowered = text.lower()
+    if lowered in FONT_KEYS:
+        return FONT_KEYS[lowered]
+    for family in FONT_LABEL_BY_FAMILY:
+        if family.lower() == lowered:
+            return family
+    return DEFAULT_FONT
+
+
+def font_label_for(value: object) -> str:
+    return FONT_LABEL_BY_FAMILY.get(normalize_font(value), DEFAULT_FONT_LABEL)
+
+
+def color_style(value: object) -> str:
+    colour = normalize(value)
+    if colour == "#FFFFFF":
+        return "default"
+    return "light" if colour in {"#FFEE55", "#FFBBCC"} else "normal"
+
+
+def text_style_value(value: object) -> str:
+    text = str(value or "").strip()
+    labels = {label: key for label, key in TEXT_STYLE_OPTIONS}
+    keys = {key for _, key in TEXT_STYLE_OPTIONS}
+    if text in labels:
+        return labels[text]
+    return text if text in keys else "solid"
+
+
+def text_style_label(value: object) -> str:
+    key = text_style_value(value)
+    return next(label for label, candidate in TEXT_STYLE_OPTIONS if candidate == key)
+
+
+def outline_color(value: object) -> str:
+    colour = normalize(value)
+    return DARK_RIM if color_style(colour) in {"light", "default"} else colour
+
+
+HISTORY_DIM = 0.62
+
+
+def fill_color(value: object, history: bool = False) -> str:
+    """Glyph fill of a line: the member colour for light members, else white.
+
+    Past lines keep the same hue but a darker shade (white becomes grey), so
+    "old" and "new" are told apart by colour as well as by weight.
+    """
+    colour = normalize(value)
+    fill = colour if color_style(colour) == "light" else "#FFFFFF"
+    return dim_color(fill, HISTORY_DIM) if history else fill
+
+
+def _mix(first: str, last: str, ratio: float) -> str:
+    values = []
+    for offset in (1, 3, 5):
+        start = int(first[offset:offset + 2], 16)
+        end = int(last[offset:offset + 2], 16)
+        values.append(round(start + (end - start) * ratio))
+    return "#" + "".join(f"{value:02X}" for value in values)
+
+
+def gradient_color(progress: float) -> str:
+    """Colour of the band ramp at ``progress`` (0 = top, 1 = bottom)."""
+    ratio = max(0.0, min(1.0, float(progress)))
+    previous_position, previous_colour = GRADIENT_STOPS[0]
+    for position, colour in GRADIENT_STOPS[1:]:
+        if ratio <= position:
+            span = position - previous_position
+            local = 0.0 if span <= 0 else (ratio - previous_position) / span
+            return _mix(previous_colour, colour, local)
+        previous_position, previous_colour = position, colour
+    return GRADIENT_STOPS[-1][1]
+
+
+def dim_color(value: object, factor: float = 0.58) -> str:
+    colour = normalize(value)
+    factor = max(0.0, min(1.0, float(factor)))
+    red = int(int(colour[1:3], 16) * factor)
+    green = int(int(colour[3:5], 16) * factor)
+    blue = int(int(colour[5:7], 16) * factor)
+    return f"#{red:02X}{green:02X}{blue:02X}"
+
+
+def outline_widths(font_size: float) -> Tuple[float, float]:
+    """Visible theme outline and dark rim widths, in pixels.
+
+    Derived from the chosen 02 sample: 2px theme + 1px rim at 38px, with
+    minimums so the 15px default still has a visible edge.
+    """
+    size = max(1.0, float(font_size))
+    theme = max(1.0, size * 0.0526)
+    rim = max(0.5, size * 0.0263)
+    return theme, rim
+
+
+def ring_offsets(radius: float, points: int = 16) -> List[Tuple[float, float]]:
+    """Points on a circle; used to approximate a rounded outline in Tk/GDI+."""
+    radius = max(0.0, float(radius))
+    if radius <= 0.0:
+        return [(0.0, 0.0)]
+    count = max(8, int(points))
+    return [
+        (radius * math.cos(2.0 * math.pi * index / count),
+         radius * math.sin(2.0 * math.pi * index / count))
+        for index in range(count)
+    ]
+
+
+def hex_to_rgb(colour: str) -> Tuple[int, int, int]:
+    value = normalize(colour)
+    return (int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16))
+
+
+def hex_to_argb(colour: str, alpha: int = 255) -> int:
+    red, green, blue = hex_to_rgb(colour)
+    return ((alpha & 0xFF) << 24) | (red << 16) | (green << 8) | blue
+
+
+def iter_options() -> Iterable[Tuple[str, str]]:
+    return OVERLAY_COLOR_OPTIONS
+

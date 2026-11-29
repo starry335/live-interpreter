@@ -4,9 +4,17 @@ from __future__ import annotations
 import ctypes as C
 from ctypes import wintypes as W
 
+import overlay_style
+import subtitle_lines
+import subtitle_view
+
 
 class RectF(C.Structure):
     _fields_ = [("x", C.c_float), ("y", C.c_float), ("width", C.c_float), ("height", C.c_float)]
+
+
+class PointF(C.Structure):
+    _fields_ = [("x", C.c_float), ("y", C.c_float)]
 
 
 class BitmapHeader(C.Structure):
@@ -62,8 +70,19 @@ def make_capturable(root) -> int:
 
 
 class AlphaSurface:
-    def __init__(self, width: int, height: int, family: str, font_size: int):
+    def __init__(self, width: int, height: int, family: str, font_size: int, color: str = "#FFFFFF",
+                 gradient: bool = False, rows: int = 4, min_font_size: int = 28):
         self.width, self.height = width, height
+        self.gradient_mode = bool(gradient)
+        self.rows = max(1, int(rows))
+        self.min_font_size = max(15, int(min_font_size))
+        self._fonts = {}
+        self.theme_width, self.rim_width = overlay_style.outline_widths(font_size)
+        self.theme_color = overlay_style.normalize(color)
+        self.mode = overlay_style.color_style(self.theme_color)
+        self.outline_color = overlay_style.outline_color(self.theme_color)
+        self.text_size = float(font_size)
+        self.source_size = float(max(13, font_size * 0.65))
         self.user, self.gdi = native_functions()
         self.gp = C.WinDLL("gdiplus")
         ptr = C.c_void_p
@@ -76,12 +95,30 @@ class AlphaSurface:
             "GdipGetGenericFontFamilySansSerif": [output],
             "GdipCreateFont": [ptr, C.c_float, C.c_int, C.c_int, output],
             "GdipCreateSolidFill": [W.DWORD, output],
+            "GdipCreateLineBrush": [C.POINTER(PointF), C.POINTER(PointF), W.DWORD, W.DWORD,
+                                    C.c_int, output],
+            "GdipSetLinePresetBlend": [ptr, C.POINTER(W.DWORD), C.POINTER(C.c_float), C.c_int],
+            "GdipDeleteBrush": [ptr],
+            "GdipGetPathWorldBounds": [ptr, C.POINTER(RectF), ptr, ptr],
             "GdipCreateStringFormat": [C.c_int, W.WORD, output],
             "GdipSetTextRenderingHint": [ptr, C.c_int],
+            "GdipSetSmoothingMode": [ptr, C.c_int],
             "GdipGraphicsClear": [ptr, W.DWORD],
             "GdipDrawString": [ptr, W.LPCWSTR, C.c_int, ptr, C.POINTER(RectF), ptr, ptr],
             "GdipMeasureString": [ptr, W.LPCWSTR, C.c_int, ptr, C.POINTER(RectF), ptr,
                                   C.POINTER(RectF), C.POINTER(C.c_int), C.POINTER(C.c_int)],
+            "GdipCreatePath": [C.c_int, output],
+            "GdipDeletePath": [ptr],
+            "GdipAddPathString": [ptr, W.LPCWSTR, C.c_int, ptr, C.c_int, C.c_float,
+                                  C.POINTER(RectF), ptr],
+            "GdipWidenPath": [ptr, ptr, ptr, C.c_float],
+            "GdipFillPath": [ptr, ptr, ptr],
+            "GdipDrawPath": [ptr, ptr, ptr],
+            "GdipCreatePen1": [W.DWORD, C.c_float, C.c_int, output],
+            "GdipDeletePen": [ptr],
+            "GdipSetPenLineJoin": [ptr, C.c_int],
+            "GdipSetPenStartCap": [ptr, C.c_int],
+            "GdipSetPenEndCap": [ptr, C.c_int],
             "GdipFlush": [ptr, C.c_int],
         }
         for name, arguments in signatures.items():
@@ -103,16 +140,41 @@ class AlphaSurface:
             self.image = self.create("GdipCreateBitmapFromScan0", "GdipDisposeImage", width, height, width * 4, 0xE200B, self.bits)
             self.graphics = self.create("GdipGetImageGraphicsContext", "GdipDeleteGraphics", self.image)
             self.call("GdipSetTextRenderingHint", self.graphics, 4)  # Grayscale antialias; ClearType is unsuitable for alpha.
+            self.call("GdipSetSmoothingMode", self.graphics, 4)  # Smooth path outlines.
             self.family = ptr()
             if self.gp.GdipCreateFontFamilyFromName(family, None, C.byref(self.family)):
                 self.call("GdipGetGenericFontFamilySansSerif", C.byref(self.family))
             self.resources.append(("GdipDeleteFontFamily", self.family))
             self.font = self.create("GdipCreateFont", "GdipDeleteFont", self.family, float(font_size), 1, 2)
+            self._fonts[int(font_size)] = self.font
             self.source_font = self.create("GdipCreateFont", "GdipDeleteFont", self.family, float(max(13, font_size * 0.65)), 0, 2)
             self.white = self.create("GdipCreateSolidFill", "GdipDeleteBrush", 0xFFFFFFFF)
             self.gray = self.create("GdipCreateSolidFill", "GdipDeleteBrush", 0xFFD0D0D0)
             self.black = self.create("GdipCreateSolidFill", "GdipDeleteBrush", 0xFF000000)
+            self.outline = self.create("GdipCreateSolidFill", "GdipDeleteBrush",
+                                       overlay_style.hex_to_argb(self.outline_color))
+            self.shadow = self.create("GdipCreateSolidFill", "GdipDeleteBrush", 0x55000000)
+            self.rim = self.create("GdipCreateSolidFill", "GdipDeleteBrush",
+                                   overlay_style.hex_to_argb(overlay_style.DARK_RIM))
+            self.theme = self.create("GdipCreateSolidFill", "GdipDeleteBrush",
+                                     overlay_style.hex_to_argb(self.theme_color))
+            self.history = self.create("GdipCreateSolidFill", "GdipDeleteBrush",
+                                       overlay_style.hex_to_argb(
+                                           overlay_style.fill_color(self.theme_color, history=True)))
+            self.dim = self.create("GdipCreateSolidFill", "GdipDeleteBrush",
+                                   overlay_style.hex_to_argb(overlay_style.dim_color(self.theme_color)))
             self.format = self.create("GdipCreateStringFormat", "GdipDeleteStringFormat", 0, 0)
+            self.rim_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000,
+                                       (self.theme_width + self.rim_width) * 2, 2)
+            self.theme_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000,
+                                         self.theme_width * 2, 2)
+            self.black_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000, 4.0, 2)
+            self.shadow_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000,
+                                          (self.theme_width + self.rim_width) * 2, 2)
+            for pen in (self.rim_pen, self.theme_pen, self.black_pen, self.shadow_pen):
+                self.call("GdipSetPenLineJoin", pen, 2)
+                self.call("GdipSetPenStartCap", pen, 2)
+                self.call("GdipSetPenEndCap", pen, 2)
         except Exception:
             self.close()
             raise
@@ -135,35 +197,241 @@ class AlphaSurface:
                   C.byref(bounds), C.byref(fitted), C.byref(lines))
         return bounds.height
 
-    def fit(self, text, font, width, height):
-        paragraphs = text.splitlines()
-        while paragraphs and self.measure("\n".join(paragraphs), font, width) > height:
-            if len(paragraphs) > 1:
-                paragraphs.pop(0)
-            elif len(paragraphs[0]) > 1:
-                paragraphs[0] = paragraphs[0][max(1, len(paragraphs[0]) // 10):]
-            else:
-                paragraphs.clear()
-        result = "\n".join(paragraphs)
-        return result, self.measure(result, font, width) if result else 0
+    def font_for_size(self, size: int):
+        key = int(size)
+        font = self._fonts.get(key)
+        if font is None:
+            font = self.create("GdipCreateFont", "GdipDeleteFont", self.family,
+                               float(key), 1, 2)
+            self._fonts[key] = font
+        return font
 
-    def draw(self, text: str, source: str = ""):
+    def measure_width(self, text, font):
+        bounds, fitted, lines = RectF(), C.c_int(), C.c_int()
+        self.call("GdipMeasureString", self.graphics, text, -1, font,
+                  C.byref(RectF(0, 0, 1_000_000, 1_000_000)), self.format,
+                  C.byref(bounds), C.byref(fitted), C.byref(lines))
+        return bounds.width
+
+    def wrap(self, text, font, width):
+        """Split the text into visual lines that fit ``width``.
+
+        The surface owns the layout: every visual line is its own path, drawn at
+        its own y.  Letting GDI+ wrap a paragraph inside a rectangle instead
+        would make the whole paragraph one path, so one gradient would be spread
+        over several visual lines (first line pink, second already blue).
+        """
+        lines = []
+        for paragraph in text.splitlines():
+            paragraph = paragraph.strip()
+            if not paragraph:
+                continue
+            current = ""
+            for character in paragraph:
+                if not current:
+                    current = character
+                elif self.measure_width(current + character, font) > width:
+                    lines.append(current)
+                    current = character
+                else:
+                    current += character
+            if current:
+                lines.append(current)
+        return lines
+
+    def _line_gradient(self, top: float, height: float, dim: bool = False):
+        """Ramp brush spanning exactly [top, top + height] of the surface.
+
+        GDI+ only offers tiling for a line-gradient brush, so anything reaching
+        outside this segment would repeat the ramp and show a hard pink step in
+        the middle of a glyph.  Every caller therefore passes the measured glyph
+        box (plus a margin), which the filled path can never exceed.  ``dim``
+        uses the darker version of the same ramp for past lines.
+        """
+        point1 = PointF(20, top)
+        point2 = PointF(20, top + max(1.0, height))
+        stops = overlay_style.GRADIENT_STOPS
+        colours = []
+        for _, colour in stops:
+            if dim:
+                colour = overlay_style.dim_color(colour, overlay_style.HISTORY_DIM)
+            colours.append(overlay_style.hex_to_argb(colour))
+        brush = C.c_void_p()
+        self.call("GdipCreateLineBrush", C.byref(point1), C.byref(point2),
+                  colours[0], colours[-1], 0, C.byref(brush))
+        colours = (W.DWORD * len(stops))(*colours)
+        positions = (C.c_float * len(stops))(*[position for position, _ in stops])
+        self.call("GdipSetLinePresetBlend", brush, colours, positions, len(stops))
+        return brush
+
+    def _fill_gradient(self, value: str, y: float, width: float, block_height: float,
+                       style: int, size: float, dim: bool = False) -> None:
+        """Fill one line with the band ramp, pinned to that line's glyph box.
+
+        The box comes from the very path that gets filled, so the ramp always
+        covers every pixel of the line and can never repeat.  No font metrics,
+        no per-font constants, nothing to drift when the text changes.
+        """
+        path = self._make_path(value, y, width, block_height, style, size)
+        brush = None
+        try:
+            bounds = RectF()
+            try:
+                self.call("GdipGetPathWorldBounds", path, C.byref(bounds), None, None)
+            except Exception:
+                bounds = RectF()
+            if bounds.height > 1.0:
+                top, height = float(bounds.y), float(bounds.height)
+            else:  # Measurement unavailable: fall back to the line box.
+                top, height = y + block_height * 0.12, max(1.0, block_height * 0.76)
+            margin = max(0.75, height * 0.02)
+            brush = self._line_gradient(top - margin, height + margin * 2, dim=dim)
+            self.call("GdipFillPath", self.graphics, brush, path)
+        finally:
+            if brush is not None:
+                self.call("GdipDeleteBrush", brush)
+            self.call("GdipDeletePath", path)
+
+    def _make_path(self, value: str, y: float, width: float, block_height: float,
+                   style: int, size: float, x: float = 20.0):
+        path = C.c_void_p()
+        self.call("GdipCreatePath", 0, C.byref(path))
+        try:
+            self.call("GdipAddPathString", path, value, -1, self.family, style, size,
+                      C.byref(RectF(x, y, width, block_height + 8)), self.format)
+        except Exception:
+            self.call("GdipDeletePath", path)
+            raise
+        return path
+
+    def _fill_widened(self, value: str, y: float, width: float, block_height: float,
+                      style: int, size: float, pen, brush, dx: float = 0.0, dy: float = 0.0) -> None:
+        path = self._make_path(value, y + dy, width, block_height, style, size, 20 + dx)
+        try:
+            self.call("GdipWidenPath", path, pen, None, 0.25)
+            self.call("GdipFillPath", self.graphics, brush, path)
+        finally:
+            self.call("GdipDeletePath", path)
+
+    def _fill_path(self, value: str, y: float, width: float, block_height: float,
+                   style: int, size: float, brush) -> None:
+        path = self._make_path(value, y, width, block_height, style, size)
+        try:
+            self.call("GdipFillPath", self.graphics, brush, path)
+        finally:
+            self.call("GdipDeletePath", path)
+
+    def draw(self, text: str = "", source: str = "", units=None):
         self.call("GdipGraphicsClear", self.graphics, 0)
         width, height = max(1, self.width - 40), max(1, self.height - 40)
-        source, source_height = self.fit(source, self.source_font, width, height * 0.3) if source else ("", 0)
-        gap = 12 if source else 0
-        text, text_height = self.fit(text, self.font, width, height - source_height - gap) if text else ("", 0)
+        text_unit = max(1.0, self.measure("国", self.font, width))
+        source_unit = max(1.0, self.measure("国", self.source_font, width))
+
+        source_lines = []
+        if source:
+            source_lines = self.wrap(source, self.source_font, width)
+            limit = int((height * 0.3) // source_unit)
+            if limit <= 0:
+                source_lines = []
+            else:
+                source_lines = source_lines[-limit:]
+        source_height = len(source_lines) * source_unit
+        gap = 12.0 if source_lines else 0.0
+        room = max(text_unit, height - source_height - gap)
+
+        if units is None:
+            # Legacy paragraph view (desktop-equivalent merged text).  Kept for
+            # compatibility and used by the current tests.
+            text_lines = []
+            if text:
+                text_lines = self.wrap(text, self.font, width)
+                limit = max(1, int(room // text_unit))
+                text_lines = text_lines[-limit:]
+                # Post-processing: a row with a single character is folded onto
+                # the newest row before anything is painted.
+                text_lines = subtitle_lines.merge_single_character_lines(text_lines)
+                if text_lines and self.measure_width(text_lines[-1], self.font) > width:
+                    # The carried characters made the newest row too wide: re-wrap
+                    # it at the same width and keep the newest rows.
+                    text_lines = (text_lines[:-1] + self.wrap(text_lines[-1], self.font, width))[-limit:]
+            rows = [{"text": line, "newest": index == len(text_lines) - 1,
+                     "truncated": False} for index, line in enumerate(text_lines)]
+        else:
+            # Sentence-unit view: whole units, bottom row = newest unit.
+            # Keep the font size fixed for the whole sentence block.  If we
+            # re-fit as the text grows, the already-frozen prefix visibly
+            # re-wraps and jumps; the block should instead scroll.
+            active_font = self.font
+            active_size = float(self.text_size)
+            text_unit = max(1.0, self.measure("国", active_font, width))
+            budget = min(self.rows, max(0, int(room // text_unit)))
+            blocks = subtitle_view.pack_lines(
+                units, lambda value: self.measure_width(value, active_font), width, budget,
+            ) if budget > 0 else []
+            rows = []
+            for index, block in enumerate(blocks):
+                newest = index == len(blocks) - 1
+                for line in block["lines"]:
+                    rows.append({"text": line, "newest": newest,
+                                 "truncated": bool(block.get("truncated"))})
+        text_height = len(rows) * text_unit
         y = self.height - 20 - text_height - source_height - gap
-        for value, font, brush, block_height in ((source, self.source_font, self.gray, source_height + gap),
-                                                 (text, self.font, self.white, text_height)):
-            if value:
-                for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
-                    self.call("GdipDrawString", self.graphics, value, -1, font,
-                              C.byref(RectF(20 + dx, y + dy, width, block_height + 8)), self.format, self.black)
-                self.call("GdipDrawString", self.graphics, value, -1, font,
-                          C.byref(RectF(20, y, width, block_height + 8)), self.format, brush)
-            y += block_height
+        for line in source_lines:
+            self._fill_widened(line, y, width, source_unit, 0, self.source_size,
+                               self.black_pen, self.black)
+            self._fill_path(line, y, width, source_unit, 0, self.source_size, self.gray)
+            y += source_unit
+        if source_lines:
+            y += gap
+        for row in rows:
+            if units is not None:
+                self._draw_text_line(row["text"], y, width, active_font,
+                                     text_unit, row["newest"], active_size)
+            else:
+                self._draw_text_line(row["text"], y, width, self.font,
+                                     text_unit, row["newest"], self.text_size)
+            y += text_unit
+        if units is not None:
+            heartbeat = int(units[-1].get("heartbeat") or 0) if units else 0
+            if heartbeat > 0:
+                last_row_y = (y - text_unit) if rows else (self.height - 20 - text_unit)
+                self._draw_heartbeat(heartbeat, last_row_y, width, text_unit)
         self.call("GdipFlush", self.graphics, 1)
+
+    def _draw_heartbeat(self, count: int, y: float, width: float,
+                        text_unit: float) -> None:
+        """Draw waiting dots in the right margin, never as a new wrapped row."""
+        text = "·" * max(1, min(int(count), 30))
+        dot_width = max(1.0, self.measure_width(text, self.source_font))
+        x = max(20.0, self.width - 20.0 - dot_width)
+        path = self._make_path(text, y, width, text_unit, 0, self.source_size, x)
+        try:
+            self.call("GdipFillPath", self.graphics, self.dim, path)
+        finally:
+            self.call("GdipDeletePath", path)
+
+    def _draw_text_line(self, line: str, y: float, width: float, font,
+                        text_unit: float, current: bool, size: float) -> None:
+        style = 1 if current else 0
+        self._fill_widened(line, y, width, text_unit, style, size,
+                           self.shadow_pen, self.shadow, dx=2, dy=3)
+        if self.mode in {"light", "default"}:
+            self._fill_widened(line, y, width, text_unit, style, size,
+                               self.rim_pen, self.rim)
+            # Past lines use a darker shade of the same fill (white turns grey,
+            # a member colour turns into its darker version); the newest line
+            # gets the full colour and bold weight.
+            fill = (self.theme if self.mode == "light" else self.white) if current else self.history
+        else:
+            self._fill_widened(line, y, width, text_unit, style, size,
+                               self.rim_pen, self.rim)
+            self._fill_widened(line, y, width, text_unit, style, size,
+                               self.theme_pen, self.outline)
+            fill = self.white if current else self.history
+        if self.gradient_mode:
+            self._fill_gradient(line, y, width, text_unit, style, size)
+        else:
+            self._fill_path(line, y, width, text_unit, style, size, fill)
 
     def present(self, hwnd: int, x: int, y: int):
         blend = Blend(0, 0, 255, 1)  # AC_SRC_ALPHA, not a color key or global opacity fade.
@@ -195,11 +463,24 @@ class AlphaSurface:
 
 def run_alpha_subtitle_window(args, state, stop_event):
     import tkinter as tk
-    from live_interpreter import compose_live_subtitles, load_overlay_geometry, save_overlay_geometry, run_subtitle_mainloop
+    from live_interpreter import (compose_live_units, load_overlay_geometry,
+                                  save_overlay_geometry, run_subtitle_mainloop,
+                                  widen_overlay_geometry)
 
     path = args.work_dir / "alpha_window.json"
     width, height, x, y = load_overlay_geometry(path, args.overlay_geometry)
     root = tk.Tk()
+    width_marker = args.work_dir / "alpha_width_20pct_v1"
+    if not width_marker.exists():
+        width, height, x, y = widen_overlay_geometry(
+            width, height, x, y,
+            scale=float(getattr(args, "overlay_width_scale", 1.2)),
+            screen_width=root.winfo_screenwidth())
+        save_overlay_geometry(path, (width, height, x, y))
+        try:
+            width_marker.write_text("1", encoding="utf-8")
+        except OSError:
+            pass
     root.title("Live Interpreter Subtitles")
     root.overrideredirect(True)
     root.attributes("-topmost", True)
@@ -208,6 +489,8 @@ def run_alpha_subtitle_window(args, state, stop_event):
     hwnd = make_capturable(root)
     surface, rendered = None, None
     drag = {}
+    rows = max(1, int(getattr(args, "overlay_rows", 4)))
+    hold_state = {"key": "", "until": 0.0}
 
     def close():
         save_overlay_geometry(path, (root.winfo_width(), root.winfo_height(), root.winfo_x(), root.winfo_y()))
@@ -220,18 +503,49 @@ def run_alpha_subtitle_window(args, state, stop_event):
             close()
             return
         snapshot = state.snapshot()
-        text, source = compose_live_subtitles(snapshot["events"], args.overlay_live_events,
-            args.overlay_live_max_events, args.overlay_hold_seconds, args.overlay_live_max_chars,
-            now=float(snapshot["monotonic_now"]))
-        source = source if args.overlay_show_source else ""
+        now = float(snapshot["monotonic_now"])
+        events = snapshot["events"]
+        units = compose_live_units(events, rows, args.overlay_hold_seconds,
+                                   args.overlay_live_max_chars, now=now,
+                                   merge_short_chars=int(getattr(
+                                       args, "overlay_merge_short_chars", 4)))
+        hold_ms = max(0, int(getattr(args, "overlay_final_hold_ms", 1200)))
+        finals = [unit for unit in units if bool(unit.get("final"))]
+        if hold_state["key"] and now < hold_state["until"]:
+            keep = []
+            found = False
+            for unit in units:
+                keep.append(unit)
+                if str(unit.get("key") or "") == hold_state["key"]:
+                    found = True
+                    break
+            if found:
+                units = keep
+        elif finals:
+            latest_final = finals[-1]
+            latest_key = str(latest_final.get("key") or "")
+            if latest_key != hold_state["key"]:
+                hold_state["key"] = latest_key
+                hold_state["until"] = now + hold_ms / 1000.0
+        elif hold_state["key"] and now >= hold_state["until"]:
+            hold_state["key"] = ""
+        # The 4-row scrolling view intentionally never echoes the Japanese
+        # source: pending sentences simply are not shown until their Chinese
+        # translation exists.  Keeping earlier Chinese lines on screen is less
+        # confusing than a Japanese line that later refreshes into Chinese.
+        source = ""
         size = (max(1, root.winfo_width()), max(1, root.winfo_height()))
-        key = (text, source, size)
+        key = (subtitle_view.unit_signature(units), source, size)
         if key != rendered:
             if surface is None or size != (surface.width, surface.height):
                 if surface:
                     surface.close()
-                surface = AlphaSurface(*size, args.overlay_font, max(15, args.overlay_font_size))
-            surface.draw(text, source)
+                surface = AlphaSurface(*size, args.overlay_font, max(15, args.overlay_font_size),
+                                       overlay_style.normalize(getattr(args, "overlay_color", "#FFFFFF")),
+                                       gradient=getattr(args, "overlay_style", "solid") == "gradient",
+                                       rows=rows,
+                                       min_font_size=int(getattr(args, "overlay_min_font_size", 28)))
+            surface.draw("", source, units=units)
             surface.present(hwnd, root.winfo_x(), root.winfo_y())
             rendered = key
         root.after(100, refresh)
@@ -251,3 +565,4 @@ def run_alpha_subtitle_window(args, state, stop_event):
     finally:
         if surface:
             surface.close()
+

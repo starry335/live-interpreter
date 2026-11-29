@@ -1,0 +1,24 @@
+import unittest
+
+from live_interpreter import widen_overlay_geometry
+
+
+class WidenGeometryTests(unittest.TestCase):
+    def test_widens_20_percent_and_keeps_center(self):
+        width, height, x, y = widen_overlay_geometry(980, 280, 409, 435,
+                                                     scale=1.2, screen_width=1920)
+        self.assertEqual(width, 1176)
+        self.assertEqual(height, 280)
+        self.assertEqual(x, 311)
+        self.assertEqual(y, 435)
+
+    def test_clamps_to_screen(self):
+        width, _, x, _ = widen_overlay_geometry(980, 280, 900, 0,
+                                               scale=1.2, screen_width=1920)
+        self.assertEqual(width, 1176)
+        self.assertGreaterEqual(x, 0)
+        self.assertLessEqual(x + width, 1920)
+
+
+if __name__ == "__main__":
+    unittest.main()
