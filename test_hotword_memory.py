@@ -11,7 +11,6 @@ import hotword_memory as memory
 import live_interpreter as live
 import live_interpreter_launcher as launcher
 import paraformer_mt_worker as mt
-import qwen_livetranslate_worker as qwen
 
 
 class HotwordMemoryTests(unittest.TestCase):
@@ -29,24 +28,18 @@ class HotwordMemoryTests(unittest.TestCase):
             self.assertEqual(memory.load_hotwords(path), {})
             self.assertEqual(memory.load_memory(path)["terms"], terms)
 
-    def test_native_qwen_hotwords_and_worker_routing(self):
+    def test_native_hotwords_and_paraformer_worker_routing(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "hotwords.json"
             memory.save_memory(path, {"enabled": True, "terms": {"山田リョウ": "山田凉"}})
-            for model, engine in ((qwen.MODEL, "qwen3.5-live"), (qwen.MODEL_38, "qwen3.8-live"),
-                                  (None, "paraformer-mt")):
-                if model:
-                    config = qwen.session_config(qwen.parse_args(["--model", model, "--hotwords-file", str(path)]))
-                    self.assertEqual(config["translation"]["corpus"]["phrases"]["山田リョウ"], "山田凉")
-                    self.assertEqual(config["translation"]["corpus"]["phrases"]["あられ"], "阿拉蕾")
-                args = live.parse_args(["--asr-engine", engine, "--work-dir", directory,
-                                        "--hotwords-file", str(path), "--aliyun-workspace-id", "test"])
-                stop = threading.Event()
-                with mock.patch.dict("os.environ", {"DASHSCOPE_API_KEY": "test"}), \
-                        mock.patch.object(live, "run_cloud_session", side_effect=lambda *args: stop.set()) as session:
-                    live.cloud_stream_loop(args, live.State(), stop, {}, {}, live.BrowserAudioInput())
-                command = session.call_args.args[6]
-                self.assertEqual(command[command.index("--hotwords-file") + 1], str(path))
+            args = live.parse_args(["--asr-engine", "paraformer-mt", "--work-dir", directory,
+                                    "--hotwords-file", str(path), "--aliyun-workspace-id", "test"])
+            stop = threading.Event()
+            with mock.patch.dict("os.environ", {"DASHSCOPE_API_KEY": "test"}), \
+                    mock.patch.object(live, "run_cloud_session", side_effect=lambda *args: stop.set()) as session:
+                live.cloud_stream_loop(args, live.State(), stop, {}, {}, live.BrowserAudioInput())
+            command = session.call_args.args[7]
+            self.assertEqual(command[command.index("--hotwords-file") + 1], str(path))
 
     def test_translation_sends_only_matching_terms_for_native_and_general_models(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -89,7 +82,10 @@ class HotwordMemoryTests(unittest.TestCase):
                         mock.patch.object(launcher, "ENV_PYTHON", Path(__file__)):
                     app = launcher.Launcher()
                     first_command = app.command()
-                    self.assertEqual(first_command[first_command.index("--hotwords") + 1], str(launcher.hotwords.builtin_path()))
+                    first_path = Path(first_command[first_command.index("--hotwords") + 1])
+                    self.assertEqual(first_path.name, "hotwords_selected.txt")
+                    self.assertTrue(first_path.exists())
+                    self.assertIn("仲町あられ", first_path.read_text(encoding="utf-8"))
                     self.assertFalse(path.exists())
                     app.show_hotword_memory()
                     widgets = list(descendants(app.hotword_window))
@@ -98,7 +94,10 @@ class HotwordMemoryTests(unittest.TestCase):
                     save = next(widget for widget in widgets if isinstance(widget, ttk.Button) and widget.cget("text") == "保存")
                     save.invoke()
                     self.assertEqual(memory.load_hotwords(path), {"山田リョウ": "山田凉"})
-                    for engine in ("qwen3.5-live", "qwen3.8-live", "paraformer-mt"):
+                    # Built-in groups take precedence while one is checked.
+                    self.assertIn("--hotwords", app.command())
+                    app.hotword_mewtype.set(False)
+                    for engine in ("paraformer-mt",):
                         app.asr_engine.set(engine)
                         command = app.command()
                         self.assertEqual(command[command.index("--hotwords-file") + 1], str(path))

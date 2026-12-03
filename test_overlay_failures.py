@@ -23,7 +23,7 @@ class OverlayFailureTests(unittest.TestCase):
             root = Tk()
             root.after(2000, root.destroy)
 
-            def check_window(*unused):
+            def check_window(*unused, **unused_kwargs):
                 self.assertTrue(root.attributes("-topmost"))
                 stopped.set()
 

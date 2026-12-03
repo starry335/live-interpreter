@@ -17,13 +17,14 @@ from live_interpreter import (
     BrowserAudioInput, State, cloud_retry_delay, cloud_stream_loop, handle_cloud_output,
     load_overlay_geometry, make_handler, parse_args, save_overlay_geometry,
 )
+import live_interpreter as live
 
 
 class CloudRecoveryTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node is needed to exercise the extension's subtitle filter")
     def test_updated_final_translation_is_not_hidden_as_expired(self):
         snapshots = []
-        for engine in ("Qwen3.5 LiveTranslate", "Qwen3.8 LiveTranslate"):
+        for engine in ("Paraformer",):
             state = State()
             state.set_status("waiting for Edge tab audio")
             for timestamp, text, final in ((100, "第一句", True), (130, "新的正确译文", False),
@@ -55,19 +56,40 @@ process.stdout.write(JSON.stringify(snapshots.map(snapshot => select(snapshot, 1
         for events in json.loads(result.stdout):
             self.assertEqual([item["translated"] for item in events], ["新的正确译文"])
 
-    def test_qwen38_routes_to_qwen_worker_with_model_and_visual_input(self):
+    def test_backup_is_disabled_for_a_public_paraformer_main(self):
         with tempfile.TemporaryDirectory() as directory:
-            args = parse_args(["--asr-engine", "qwen3.8-live", "--audio-device", "__edge_tab_audio__",
-                               "--visual-input", "--work-dir", directory, "--aliyun-workspace-id", "test"])
+            args = live.parse_args([
+                "--asr-engine", "paraformer-mt", "--audio-device", "__edge_tab_audio__",
+                "--work-dir", directory, "--aliyun-workspace-id", "",
+            ])
             stop = threading.Event()
             with mock.patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test"}), mock.patch(
-                "live_interpreter.run_cloud_session", side_effect=lambda *unused: stop.set()
+                "live_interpreter.run_cloud_session",
+                side_effect=lambda *unused: stop.set()
             ) as session:
                 cloud_stream_loop(args, State(), stop, {"proc": None}, {"proc": None}, BrowserAudioInput())
-            command = session.call_args.args[6]
-            self.assertEqual(command[command.index("--model") + 1], "qwen3.8-livetranslate-flash-realtime")
-            self.assertEqual(command[command.index("--visual-file") + 1], str(Path(directory) / "visual_frame.jpg"))
-            self.assertEqual(session.call_args.args[7], "Qwen3.8 LiveTranslate")
+            command = session.call_args.args[7]
+            self.assertIn("--no-asr-backup", command)
+            # Paraformer's worker does not implement the Qwen ASR chunk/name
+            # decision flags; forwarding them makes the backend fail at startup.
+            self.assertNotIn("--core-name-decision", command)
+            self.assertNotIn("--chunk-commit", command)
+            self.assertNotIn("--precision-hotwords", command)
+
+    def test_backup_is_enabled_for_a_workspace_paraformer_main(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = live.parse_args([
+                "--asr-engine", "paraformer-mt", "--audio-device", "__edge_tab_audio__",
+                "--work-dir", directory, "--aliyun-workspace-id", "ws-test",
+            ])
+            stop = threading.Event()
+            with mock.patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test"}), mock.patch(
+                "live_interpreter.run_cloud_session",
+                side_effect=lambda *unused: stop.set()
+            ) as session:
+                cloud_stream_loop(args, State(), stop, {"proc": None}, {"proc": None}, BrowserAudioInput())
+            command = session.call_args.args[7]
+            self.assertIn("--asr-backup", command)
 
     def test_backoff_is_capped(self):
         self.assertEqual([cloud_retry_delay(n) for n in range(1, 9)], [1, 2, 4, 8, 16, 30, 30, 30])

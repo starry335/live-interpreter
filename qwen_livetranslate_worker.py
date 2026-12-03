@@ -33,6 +33,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--target-language", default="zh")
     parser.add_argument("--silence-duration-ms", type=int, default=500)
     parser.add_argument("--workspace-id", default=os.environ.get("DASHSCOPE_WORKSPACE_ID", ""))
+    parser.add_argument("--public-endpoint", action="store_true",
+                        help="Use dashscope.aliyuncs.com without a workspace id.")
     parser.add_argument("--region", choices=sorted(REGION_HOSTS), default="beijing")
     parser.add_argument("--visual-file", default="")
     parser.add_argument("--hotwords", "--hotwords-file", dest="hotwords", default="", help="Hotword glossary file (.txt or JSON).")
@@ -93,13 +95,16 @@ def session_config(args: argparse.Namespace) -> Dict[str, object]:
 
 
 class ResultNormalizer:
-    def __init__(self) -> None:
+    def __init__(self, response_mode: bool = False) -> None:
         self.sequence = 0
         self.current_sentence = "0"
         self.response_sentences: Dict[str, str] = {}
         self.item_sentences: Dict[str, str] = {}
         self.source_text: Dict[str, str] = {}
         self.translation_text: Dict[str, str] = {}
+        self.times: Dict[str, Dict[str, Optional[float]]] = {}
+        self.response_mode = bool(response_mode)
+        self.current_response_sid = "0"
 
     def _new_sentence(self) -> str:
         self.sequence += 1
@@ -111,13 +116,38 @@ class ResultNormalizer:
             return self._new_sentence()
         return self.current_sentence
 
-    def handle(self, message: Dict[str, object]) -> List[Dict[str, object]]:
+    def handle(self, message: Dict[str, object],
+               begin_time: Optional[float] = None,
+               end_time: Optional[float] = None) -> List[Dict[str, object]]:
         event_type = str(message.get("type") or "")
-        if event_type == "input_audio_buffer.speech_started":
+        if self.response_mode and event_type == "response.created":
+            response = message.get("response") or {}
+            response_id = str(response.get("id") or "") if isinstance(response, dict) else ""
             sentence_id = self._new_sentence()
+            self.current_response_sid = sentence_id
+            if response_id:
+                self.response_sentences[response_id] = sentence_id
+            self.times[sentence_id] = {"begin": begin_time, "end": None}
+            return []
+        if self.response_mode and event_type == "response.done":
+            response = message.get("response") or {}
+            response_id = str(response.get("id") or "") if isinstance(response, dict) else ""
+            sentence_id = self.response_sentences.get(response_id, self.current_response_sid)
+            self.times.setdefault(sentence_id, {"begin": None, "end": None})["end"] = end_time
+            return []
+        if event_type == "input_audio_buffer.speech_started":
+            if self.response_mode:
+                # response.created is the display sentence boundary for 3.8.
+                return []
+            sentence_id = self._new_sentence()
+            self.times[sentence_id] = {"begin": begin_time, "end": None}
             item_id = str(message.get("item_id") or "")
             if item_id:
                 self.item_sentences[item_id] = sentence_id
+            return []
+        if event_type == "input_audio_buffer.speech_stopped":
+            sentence_id = self._current()
+            self.times.setdefault(sentence_id, {"begin": None, "end": None})["end"] = end_time
             return []
 
         if event_type == "conversation.item.created":
@@ -129,7 +159,8 @@ class ResultNormalizer:
 
         if event_type.startswith("conversation.item.input_audio_transcription."):
             item_id = str(message.get("item_id") or "")
-            sentence_id = self.item_sentences.setdefault(item_id, self._current())
+            sentence_id = (self.current_response_sid if self.response_mode
+                           else self.item_sentences.setdefault(item_id, self._current()))
             if event_type.endswith(".delta"):
                 text = self.source_text.get(item_id, "") + str(message.get("delta") or "")
                 self.source_text[item_id] = text
@@ -139,12 +170,15 @@ class ResultNormalizer:
                 self.source_text.pop(item_id, None)
             if not text:
                 return []
+            timing = self.times.get(sentence_id) or {}
             return [
                 {
                     "event": "result",
                     "sentence_id": sentence_id,
                     "source": text,
                     "source_final": event_type.endswith(".completed"),
+                    "begin_time": timing.get("begin"),
+                    "end_time": timing.get("end") if timing.get("end") is not None else end_time,
                 }
             ]
 
@@ -159,7 +193,10 @@ class ResultNormalizer:
         if event_type in {"response.text.text", "response.text.delta", "response.text.done"}:
             response_id = str(message.get("response_id") or "")
             item_id = str(message.get("item_id") or "")
-            sentence_id = self.item_sentences.get(item_id) or self.response_sentences.setdefault(response_id, self._current())
+            sentence_id = (self.response_sentences.get(response_id, self.current_response_sid)
+                           if self.response_mode else
+                           self.item_sentences.get(item_id) or
+                           self.response_sentences.setdefault(response_id, self._current()))
             text_key = item_id or response_id
             if event_type.endswith(".delta"):
                 text = self.translation_text.get(text_key, "") + str(message.get("delta") or "")
@@ -170,12 +207,15 @@ class ResultNormalizer:
                 self.translation_text.pop(text_key, None)
             if not text:
                 return []
+            timing = self.times.get(sentence_id) or {}
             return [
                 {
                     "event": "result",
                     "sentence_id": sentence_id,
                     "translation": text,
                     "translation_final": event_type == "response.text.done",
+                    "begin_time": timing.get("begin"),
+                    "end_time": timing.get("end") if timing.get("end") is not None else end_time,
                 }
             ]
         return []
@@ -202,18 +242,28 @@ class QwenLiveConnection:
         self.receiver: Optional[threading.Thread] = None
         self.visual_sender: Optional[threading.Thread] = None
         self.error = ""
-        self.normalizer = ResultNormalizer()
+        self.normalizer = ResultNormalizer(
+            response_mode=self.args.model == MODEL_38)
         self.hotword_config = getattr(args, "hotword_config", None)
         self.send_lock = threading.Lock()
         self.audio_started = threading.Event()
+        self.audio_seconds = 0.0
+        self.usage_input = 0
+        self.usage_output = 0
+        self.usage_audio = 0
+        self.requests = 0
 
     def open(self) -> None:
         config = session_config(self.args)
         workspace_id = self.args.workspace_id.strip()
-        if not workspace_id:
+        if not self.args.public_endpoint and not workspace_id:
             raise RuntimeError("Missing Alibaba Cloud Workspace ID.")
-        host = REGION_HOSTS[self.args.region]
-        url = f"wss://{workspace_id}.{host}/api-ws/v1/realtime?model={self.args.model}"
+        if self.args.public_endpoint:
+            host = "dashscope.aliyuncs.com"
+            url = f"wss://{host}/api-ws/v1/realtime?model={self.args.model}"
+        else:
+            host = REGION_HOSTS[self.args.region]
+            url = f"wss://{workspace_id}.{host}/api-ws/v1/realtime?model={self.args.model}"
         self.ws = self.websocket.create_connection(
             url,
             header=[
@@ -294,6 +344,11 @@ class QwenLiveConnection:
                 self.updated.set()
             elif event_type == "session.finished":
                 self.finished.set()
+                emit({"event": "usage_summary",
+                      "input_tokens": self.usage_input,
+                      "output_tokens": self.usage_output,
+                      "audio_tokens": self.usage_audio,
+                      "translation_requests": self.requests})
                 emit({"event": "finished"})
                 return
             elif event_type == "error":
@@ -306,7 +361,27 @@ class QwenLiveConnection:
                 self._fail(str(detail or "Qwen realtime request failed."), code)
                 return
             else:
-                for payload in self.normalizer.handle(message):
+                if event_type == "response.done":
+                    response = message.get("response") or {}
+                    usage = response.get("usage") or {}
+                    details = usage.get("input_tokens_details") or {}
+                    self.usage_input += int(usage.get("input_tokens") or 0)
+                    self.usage_output += int(usage.get("output_tokens") or 0)
+                    self.usage_audio += int(details.get("audio_tokens") or 0)
+                    self.requests += 1
+                begin_time = None
+                end_time = None
+                if event_type == "input_audio_buffer.speech_started":
+                    begin_time = self.audio_seconds
+                elif event_type == "response.created":
+                    begin_time = self.audio_seconds
+                elif event_type in {"input_audio_buffer.speech_stopped", "response.done"}:
+                    end_time = self.audio_seconds
+                elif event_type.startswith("conversation.item.input_audio_transcription.") \
+                        or event_type in {"response.text.done", "response.text.text"}:
+                    end_time = self.audio_seconds
+                for payload in self.normalizer.handle(
+                        message, begin_time=begin_time, end_time=end_time):
                     if payload.get("translation") and self.hotword_config:
                         payload["translation"] = self.hotword_config.postprocess(
                             str(payload["translation"])
@@ -331,6 +406,7 @@ class QwenLiveConnection:
             }
         )
         self.audio_started.set()
+        self.audio_seconds += len(data) / 32000.0
 
     def close(self) -> None:
         if self.ws is None:

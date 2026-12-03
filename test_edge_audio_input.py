@@ -67,7 +67,9 @@ class EdgeAudioInputTest(unittest.TestCase):
         self.assertIn("translation.textContent", page)
         with urllib.request.urlopen(self.base_url + "/overlay-state") as response:
             data = json.load(response)
-        self.assertEqual(data, {"text": "你好", "source": "", "font_size": 32})
+        self.assertEqual(data, {"text": "你好", "source": "", "font_size": 32,
+                                "color": "#FFFFFF", "stroke": "#08080C", "style": "default",
+                                "gradient": False})
         self.state.clear_events()
         with urllib.request.urlopen(self.base_url + "/overlay-state") as response:
             self.assertEqual(json.load(response)["text"], "")
