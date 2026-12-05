@@ -1,0 +1,310 @@
+﻿section,source,target,canonical,gold_mentions,tier,decision,reason
+hotwords,仲町あられ,阿拉蕾,阿拉蕾,16,strong,keep,full/long written form or unambiguous domain term
+hotwords,あられ,阿拉蕾,阿拉蕾,16,core-conditional,keep with evidence gate,"core cast bare name; eligible, but skipped inside protected compounds"
+hotwords,アラレ,阿拉蕾,阿拉蕾,16,core-conditional,keep with evidence gate,"core cast bare name; eligible, but skipped inside protected compounds"
+hotwords,あられちゃん,阿拉蕾酱,阿拉蕾,16,strong,keep,full/long written form or unambiguous domain term
+hotwords,Arale,阿拉蕾,阿拉蕾,16,strong,keep,full/long written form or unambiguous domain term
+hotwords,arl,阿拉蕾,阿拉蕾,16,strong,keep,full/long written form or unambiguous domain term
+hotwords,宮永ののか,野乃花,野乃花,10,strong,keep,full/long written form or unambiguous domain term
+hotwords,ののか,野乃花,野乃花,10,core-conditional,keep with evidence gate,"core cast bare name; eligible, but skipped inside protected compounds"
+hotwords,ののちゃん,野乃酱,野乃花,10,strong,keep,full/long written form or unambiguous domain term
+hotwords,Nonoka,野乃花,野乃花,10,strong,keep,full/long written form or unambiguous domain term
+hotwords,峰月律,律,律,27,strong,keep,full/long written form or unambiguous domain term
+hotwords,りつ,律,律,27,core-conditional,keep with evidence gate,"core cast bare name; eligible, but skipped inside protected compounds"
+hotwords,りっちゃん,律酱,律,27,strong,keep,full/long written form or unambiguous domain term
+hotwords,Ritsu,律,律,27,strong,keep,full/long written form or unambiguous domain term
+hotwords,リッシー,律,律,27,strong,keep,full/long written form or unambiguous domain term
+hotwords,藤都子,都子,都子,19,strong,keep,full/long written form or unambiguous domain term
+hotwords,みやこ,都子,都子,19,core-conditional,keep with evidence gate,"core cast bare name; eligible, but skipped inside protected compounds"
+hotwords,みゃーこ,都子,都子,19,strong,keep,full/long written form or unambiguous domain term
+hotwords,Miyako,都子,都子,19,strong,keep,full/long written form or unambiguous domain term
+hotwords,千石ユノ,由乃,由乃,52,strong,keep,full/long written form or unambiguous domain term
+hotwords,ゆの,由乃,由乃,52,core-conditional,keep with evidence gate,"core cast bare name; eligible, but skipped inside protected compounds"
+hotwords,ユノ,由乃,由乃,52,core-conditional,keep with evidence gate,"core cast bare name; eligible, but skipped inside protected compounds"
+hotwords,ゆのち,由乃亲,由乃,52,core-conditional,keep with evidence gate,"core cast bare name; eligible, but skipped inside protected compounds"
+hotwords,ゆのっち,由乃亲,由乃,52,strong,keep,full/long written form or unambiguous domain term
+hotwords,ユノち,由乃亲,由乃,52,core-conditional,keep with evidence gate,"core cast bare name; eligible, but skipped inside protected compounds"
+hotwords,ユノっち,由乃亲,由乃,52,strong,keep,full/long written form or unambiguous domain term
+hotwords,ユノちゃん,由乃酱,由乃,52,strong,keep,full/long written form or unambiguous domain term
+hotwords,Yuno,由乃,由乃,52,strong,keep,full/long written form or unambiguous domain term
+hotwords,ゆのちゃん,由乃酱,由乃,52,strong,keep,full/long written form or unambiguous domain term
+hotwords,Kohaku,Kohaku,Kohaku,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,Gradient,Gradient,Gradient,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,Tuning,Tuning,Tuning,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,Angel Beats!,Angel Beats!,Angel Beats!,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,Girls Dead Monster,Girls Dead Monster,Girls Dead Monster,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,VALORANT,VALORANT,VALORANT,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,"Hello, Happy World!","Hello, Happy World!","Hello, Happy World!",0,strong,keep,full/long written form or unambiguous domain term
+hotwords,スーパーバニーマン,Super Bunny Man,Super Bunny Man,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,Super Bunny Man,Super Bunny Man,Super Bunny Man,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,夢限大みゅーたいぷ,梦限大MewType,梦限大,6,strong,keep,full/long written form or unambiguous domain term
+hotwords,夢限大,梦限大,梦限大,6,strong,keep,full/long written form or unambiguous domain term
+hotwords,バンドリ,BanG Dream!,BanG Dream!,1,strong,keep,full/long written form or unambiguous domain term
+hotwords,BanG Dream!,BanG Dream!,BanG Dream!,1,strong,keep,full/long written form or unambiguous domain term
+hotwords,野乃花王国,野乃花王国,野乃花王国,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,羊羹寿司,羊羹寿司,羊羹寿司,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,ポンコツ食いしん坊太陽神リー,废柴吃货太阳神律,废柴吃货太阳神律,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,废柴吃货太阳神律,废柴吃货太阳神律,废柴吃货太阳神律,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,肩宽210,肩宽210,肩宽210,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,永远16岁,永远16岁,永远16岁,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,フィットボクシング,健身拳击,健身拳击,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,Fitness Boxing,健身拳击,健身拳击,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,ゲッペイ,月饼,月饼,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,げっぺい,月饼,月饼,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,月餅,月饼,月饼,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,メロンパン,蜜瓜包,蜜瓜包,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,マカロン,马卡龙,马卡龙,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,八橋,八桥,八桥,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,木谷社長,木谷社长,木谷社长,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,闇タイプ,恶属性,恶属性,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,闇属性,恶属性,恶属性,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,暗属性,恶属性,恶属性,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,あくタイプ,恶属性,恶属性,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,あく属性,恶属性,恶属性,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,悪タイプ,恶属性,恶属性,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,ダークタイプ,恶属性,恶属性,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,ゴーストタイプ,幽灵属性,幽灵属性,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,ゴースト系,幽灵系,幽灵系,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,ミュータイプ,MewType,MewType,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,みゅーたいぷ,MewType,MewType,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,MewType,MewType,MewType,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,MyGO,MyGO,MyGO,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,マイゴー,MyGO,MyGO,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,Mujica,Mujica,Ave Mujica,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,AveMujica,Ave Mujica,Ave Mujica,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,Ave Mujica,Ave Mujica,Ave Mujica,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,アヴェムジカ,Ave Mujica,Ave Mujica,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,アベムジカ,Ave Mujica,Ave Mujica,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,ヴィオラ,薇欧拉,薇欧拉,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,ビオラ,薇欧拉,薇欧拉,0,conditional,keep with honorific gate,short non-core name; only injected with an honorific
+hotwords,Viola,薇欧拉,薇欧拉,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,無限大,梦限大,梦限大,6,strong,keep,full/long written form or unambiguous domain term
+hotwords,豊川祥子,祥子,祥子,7,strong,keep,full/long written form or unambiguous domain term
+hotwords,若葉睦,睦,睦,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,三角初華,初华,初华,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,八幡海鈴,海铃,海铃,4,strong,keep,full/long written form or unambiguous domain term
+hotwords,祐天寺にゃむ,喵梦,喵梦,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,高松燈,灯,灯,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,椎名立希,立希,立希,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,長崎そよ,素世,素世,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,千早愛音,爱音,爱音,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,要楽奈,乐奈,乐奈,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,たきちゃん,立希酱,立希,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,たきさん,立希,立希,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,そよちゃん,素世酱,素世,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,そよさん,素世,素世,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,さきこちゃん,祥子酱,祥子,7,strong,keep,full/long written form or unambiguous domain term
+hotwords,うみりちゃん,海铃酱,海铃,4,strong,keep,full/long written form or unambiguous domain term
+hotwords,むつみちゃん,睦酱,睦,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,ういかちゃん,初华酱,初华,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,にゃむちゃん,喵梦酱,喵梦,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,ともりちゃん,灯酱,灯,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,あのんちゃん,爱音酱,爱音,0,strong,keep,full/long written form or unambiguous domain term
+hotwords,らなちゃん,乐奈酱,乐奈,0,strong,keep,full/long written form or unambiguous domain term
+aliases,なかまちあられ,阿拉蕾,阿拉蕾,16,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,拉卡町奥露蕾,阿拉蕾,阿拉蕾,16,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,拉卡马奇奥尔雷,阿拉蕾,阿拉蕾,16,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,拉卡马奇奥卢雷,阿拉蕾,阿拉蕾,16,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,中町あろる,阿拉蕾,阿拉蕾,16,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,仲町奥露蕾,仲町阿拉蕾,阿拉蕾,16,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,中町奥露蕾,仲町阿拉蕾,阿拉蕾,16,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,みやこののか,野乃花,野乃花,10,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,宮永アノノカ,野乃花,野乃花,10,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,みやながあノのか,野乃花,野乃花,10,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,宮永ののカ,野乃花,野乃花,10,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,野乃香,野乃花,野乃花,10,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,野乃美,野乃花,野乃花,10,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,乃乃花,野乃花,野乃花,10,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,乃乃香,野乃花,野乃花,10,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,みねつきりつ,律,律,27,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,莉津,律,律,27,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,理津,律,律,27,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,梨津,律,律,27,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,ふじみやこ,都子,都子,19,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,美代子,都子,都子,19,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,美夜子,都子,都子,19,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,宮子,都子,都子,19,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,宫子,都子,都子,19,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,藤宮子,都子,都子,19,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,藤宫子,都子,都子,19,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,せんごくゆの,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,千石ユーノ,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,戦国ユーノ,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,战国ユーノ,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,戦国ゆの,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,战国由乃,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,千石由乃,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,千石优乃,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,YUNO,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,优乃,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,悠乃,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,柚乃,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,結乃,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,结乃,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,梦乃,由乃,由乃,52,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,宫永野乃花,野乃花,野乃花,10,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,ラカマチオルレ,阿拉蕾,阿拉蕾,16,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,無限大宮タイプ,梦限大,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,無限大みゅーたいぷ,梦限大MewType,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,無限大ミュータイプ,梦限大,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,無限大みゅータイプ,梦限大,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,無限大ミータイプ,梦限大,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,無限大宮うたいぷ,梦限大,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,無限大みゅうたいぷ,梦限大MewType,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,ムゲンダイミュウタイプ,梦限大,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,ムゲンダイみゅーたいぷ,梦限大MewType,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,夢限大宮タイプ,梦限大,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,夢限大ミュータイプ,梦限大,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,夢限大みゅータイプ,梦限大,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,MyGO!!!!!,MyGO,MyGO,0,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,ゆめ∞みた,梦限大,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+aliases,ゆめ∞みたー,梦限大,梦限大,6,alias,keep (MT-only),known ASR-error form; not sent to ASR
+forbidden,战国由乃,由乃,由乃,52,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,戦国由乃,由乃,由乃,52,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,拉卡町奥露蕾,阿拉蕾,阿拉蕾,16,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,拉卡马奇奥尔雷,阿拉蕾,阿拉蕾,16,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,野乃香,野乃花,野乃花,10,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,野乃美,野乃花,野乃花,10,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,乃乃花,野乃花,野乃花,10,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,乃乃香,野乃花,野乃花,10,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,莉津,律,律,27,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,理津,律,律,27,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,梨津,律,律,27,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,美代子,都子,都子,19,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,美夜子,都子,都子,19,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,藤宮子,都子,都子,19,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,藤宫子,都子,都子,19,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,优乃,由乃,由乃,52,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,悠乃,由乃,由乃,52,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,柚乃,由乃,由乃,52,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,結乃,由乃,由乃,52,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,结乃,由乃,由乃,52,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,梦乃,由乃,由乃,52,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,由乃民,由乃,由乃,52,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,暗属性,恶属性,恶属性,0,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限大宫型,梦限大,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限大宫类型,梦限大,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限大宮タイプ,梦限大,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限大ミュータイプ,梦限大,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限大MewType,梦限大MewType,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限大mewtype,梦限大MewType,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限大地,梦限大,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限制大宫型,梦限大,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限制宫型,梦限大,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限大Mewtype,梦限大MewType,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限大みゅーたいぷ,梦限大MewType,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,無限大宮タイプ,梦限大,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+forbidden,无限大,梦限大,梦限大,6,forbidden,keep,rewrites a known wrong output form; never inserts a name
+expanded,戦国ゆのさん,千石由乃,由乃,52,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,戦国ゆのちゃん,千石由乃,由乃,52,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,戦国由乃,千石由乃,由乃,52,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,千石ゆの,千石由乃,由乃,52,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,千石ゆのさん,千石由乃,由乃,52,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,戦国ユノ,千石由乃,由乃,52,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,アラレちゃん,阿拉蕾酱,阿拉蕾,16,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ノノカ,野乃花,野乃花,10,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,国王,国王,国王,0,remove,remove from default,common ordinary word
+expanded,ののちん,野乃花,野乃花,10,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ののたん,野乃花,野乃花,10,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ののさん,野乃花,野乃花,10,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,のんちゃん,野乃花,野乃花,10,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ノンちゃん,野乃花,野乃花,10,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,のーちゃん,野乃花,野乃花,10,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ノーちゃん,野乃花,野乃花,10,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ミヤコ,都子,都子,19,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,都子,都子,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ミャーコ,都子,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,みゃー,都子,都子,19,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,みゃこ,都子,都子,19,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,ミャコ,都子,都子,19,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,みやこちゃん,都子酱,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ミヤコちゃん,都子酱,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,都子ちゃん,都子酱,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,みやこさん,都子,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ミヤコさん,都子,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,都子さん,都子,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,みやこせんせい,都子老师,都子老师,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ミヤコせんせい,都子老师,都子老师,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,都子せんせい,都子老师,都子老师,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,みゃーこちゃん,都子酱,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ミャーコちゃん,都子酱,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,みゃーこさん,都子,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ミャーコさん,都子,都子,19,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ゆのさん,由乃,由乃,52,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ユノさん,由乃,由乃,52,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ポッピンパーティ,Poppin'Party,Poppin'Party,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ポッピンパーティー,Poppin'Party,Poppin'Party,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ポッピン・パーティ,Poppin'Party,Poppin'Party,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Poppin'Party,Poppin'Party,Poppin'Party,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Poppin Party,Poppin'Party,Poppin'Party,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ポピパ,Popipa,Poppin'Party,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,Popipa,Popipa,Poppin'Party,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,アフターグロウ,Afterglow,Afterglow,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,アフターグロー,Afterglow,Afterglow,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,アフタグロウ,Afterglow,Afterglow,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Afterglow,Afterglow,Afterglow,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,パステルパレット,Pastel*Palettes,Pastel*Palettes,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,パステル・パレット,Pastel*Palettes,Pastel*Palettes,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Pastel*Palettes,Pastel*Palettes,Pastel*Palettes,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Pastel Palettes,Pastel*Palettes,Pastel*Palettes,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,パスパレ,Pasupare,Pastel*Palettes,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,PasuPare,Pasupare,Pastel*Palettes,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Pasupare,Pasupare,Pastel*Palettes,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ロゼリア,Roselia,Roselia,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ロゼリヤ,Roselia,Roselia,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Roselia,Roselia,Roselia,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ハローハッピーワールド,"Hello, Happy World!","Hello, Happy World!",0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ハロー・ハッピー・ワールド,"Hello, Happy World!","Hello, Happy World!",0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Hello Happy World,"Hello, Happy World!","Hello, Happy World!",0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ハロハピ,HaroHapi,"Hello, Happy World!",0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,HaroHapi,HaroHapi,"Hello, Happy World!",0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,モルフォニカ,Morfonica,Morfonica,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Morfonica,Morfonica,Morfonica,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,レイズアスイレン,RAISE A SUILEN,RAISE A SUILEN,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,レイズ・ア・スイレン,RAISE A SUILEN,RAISE A SUILEN,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,RAISE A SUILEN,RAISE A SUILEN,RAISE A SUILEN,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,レイズ,RAISE A SUILEN,RAISE A SUILEN,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,RAS,RAISE A SUILEN,RAISE A SUILEN,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,マイゴ,MyGO,MyGO,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,アヴェ・ムジカ,Ave Mujica,Ave Mujica,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,アムジカ,Ave Mujica,Ave Mujica,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ムゲンダイ,梦限大,梦限大,6,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ゆめみた,梦限大,梦限大,6,remove,remove from default,common ordinary word
+expanded,夢見た,梦限大,梦限大,6,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ゆめみたー,梦限大,梦限大,6,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Mugendai MewType,梦限大MewType,梦限大,6,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,夢限大MewType,梦限大MewType,梦限大,6,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ミルセージ,millsage,millsage,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ミルセイジ,millsage,millsage,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,millsage,millsage,millsage,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Millsage,millsage,millsage,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,一家ダムロック,一家Dumb Rock!,一家Dumb Rock!,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,いっかダムロック,一家Dumb Rock!,一家Dumb Rock!,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,一家Dumb Rock!,一家Dumb Rock!,一家Dumb Rock!,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,一家DumbRock,一家Dumb Rock!,一家Dumb Rock!,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ダムロック,一家Dumb Rock!,一家Dumb Rock!,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,Dumb Rock,一家Dumb Rock!,一家Dumb Rock!,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,mujica,Mujica,Ave Mujica,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ムジカ,Mujica,Ave Mujica,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,祥子,祥子,祥子,7,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,さきこ,祥子,祥子,7,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,サキコ,祥子,祥子,7,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,睦,睦,睦,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,むつみ,睦,睦,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,ムツミ,睦,睦,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,初華,初华,初华,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ういか,初华,初华,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,ウイカ,初华,初华,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,海鈴,海铃,海铃,4,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,うみり,海铃,海铃,4,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,ウミリ,海铃,海铃,4,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,にゃむ,喵梦,喵梦,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,ニャム,喵梦,喵梦,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,燈,灯,灯,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,ともり,灯,灯,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,トモリ,灯,灯,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,立希,立希,立希,0,expanded-pack,opt-in only,expanded branch list; not part of the precision-first default
+expanded,たき,立希,立希,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,タキ,立希,立希,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,そよ,素世,素世,0,optional,opt-in only,short/ambiguous name from the expanded branch list
+expanded,ソヨ,素世,素世,0,optional,opt-in only,short/ambiguous name from the expanded branch list

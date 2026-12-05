@@ -1,0 +1,230 @@
+{
+ "schema": "bangdream-hotword-bench/release/v1",
+ "skill_version": "ymmt-hotwords-v0.3",
+ "split": "test-base + dense-20 + gold-v0.3",
+ "counts": {
+  "test_base": {
+   "samples": 283,
+   "pos": 141,
+   "neg": 142
+  },
+  "dense_20": {
+   "units": 181,
+   "mentions": 85,
+   "audio_seconds": 1200
+  },
+  "gold_v03": {
+   "clips": 32,
+   "cues": 1525,
+   "audio_seconds": 5544.6
+  }
+ },
+ "note": "音频与源视频清单在 Hugging Face 数据集；skill 内只含标注/热词/脚本。",
+ "files": [
+  {
+   "file": ".gitignore",
+   "bytes": 28,
+   "sha256": "6525fc512c0b3a603b1b8f31c2369f333beb111e6bd9fcf540860ec9f5e22b37"
+  },
+  {
+   "file": "data/dense20.jsonl",
+   "bytes": 90219,
+   "sha256": "3d70a42f454f42b9a3bdd167a383457e52615fa9f71755ede436cb65edf1d9e5"
+  },
+  {
+   "file": "data/dense20_transcript.jsonl",
+   "bytes": 42676,
+   "sha256": "e898f1784e76c50269e58f62e83a0c38238134b2cb275c845946c0ac81df0077"
+  },
+  {
+   "file": "data/dense20_units.json",
+   "bytes": 47648,
+   "sha256": "fa85688ba8c94824419ac9f0258519fe21fa7feee92e3671c6c8a42bdf94d122"
+  },
+  {
+   "file": "data/gold_v03.jsonl",
+   "bytes": 16141,
+   "sha256": "9bb8963649f14946e845666e635465e0704f8283378e1ba1802a2d0cf12eb8f5"
+  },
+  {
+   "file": "data/stats.json",
+   "bytes": 218,
+   "sha256": "bb50f8d5452afdfbd5d1ce5f7b96f979053697af39799192b87d28fee8f4b5d2"
+  },
+  {
+   "file": "data/stats_dense20.json",
+   "bytes": 752,
+   "sha256": "42d563036ee8e16ab7d34d45a9b61ca8acfba83844544534979cad2b16128255"
+  },
+  {
+   "file": "data/test_base.jsonl",
+   "bytes": 237291,
+   "sha256": "adce4572517f807df56cd462d7fc5b68a36055dd0223e24835a63bc687a2e642"
+  },
+  {
+   "file": "DATASET_CARD.md",
+   "bytes": 3393,
+   "sha256": "f69b4d3a2bc6fe03448cae56a8d00e5c641569898d6a7ac177556e4ba1c8e8e4"
+  },
+  {
+   "file": "docs/DENSE20.md",
+   "bytes": 2656,
+   "sha256": "c44c20ffd35d9de74668fbbbca939e5eda00e2882e83e4e982decc92396443e9"
+  },
+  {
+   "file": "docs/EXTENDING.md",
+   "bytes": 3436,
+   "sha256": "78b6d1de0f84fbd9a1379a9fa79a49671bf94155702447437840350fea88508b"
+  },
+  {
+   "file": "docs/GOLD03.md",
+   "bytes": 5400,
+   "sha256": "3ff8958bc82026a370bf58ba2981f5755dfd8516c417e759a5a283d62fcb26c8"
+  },
+  {
+   "file": "docs/LIVE_INTERP.md",
+   "bytes": 4187,
+   "sha256": "855af4597afa07e0180fe971e0cdd35f039665fcf8a41af7ecd4ed6bfbd9540f"
+  },
+  {
+   "file": "docs/MT_PIPELINE.md",
+   "bytes": 2466,
+   "sha256": "bab260e0b0761191477057b4ca5fc7342fdc4385e55da3661e3723608af0dcb2"
+  },
+  {
+   "file": "docs/SCORING.md",
+   "bytes": 2474,
+   "sha256": "45cd7d9204ef15b4190dea0168ba21ffae4075b82186c18c63668d268888ce43"
+  },
+  {
+   "file": "docs/SUBMISSION.md",
+   "bytes": 1752,
+   "sha256": "041e14390593c16e897695fa8ce0cd7c3cd827484ddddbfea8450fbc7df6bfd7"
+  },
+  {
+   "file": "hotwords/export/moss_hotwords.csv",
+   "bytes": 2017,
+   "sha256": "33a670950f34a811c5149176ff1923922d078935e8391af7fb1fed765420a420"
+  },
+  {
+   "file": "hotwords/export/qwen_context.txt",
+   "bytes": 1134,
+   "sha256": "51e1bb5a608c9abdd5e20d8556614293ded87b18957a6d0ce173bdd823794e3a"
+  },
+  {
+   "file": "hotwords/export/qwen_vocabulary.json",
+   "bytes": 2958,
+   "sha256": "08a0e1adc51cfd9fc83737aac2b5e9a797915c050a5d63a6c1b6311b047332ed"
+  },
+  {
+   "file": "hotwords/export/volc_context.json",
+   "bytes": 4986,
+   "sha256": "60cc2fb636b1b75c5ae482ba0dcac30307609ecd4cdfd833ac7c706806eaa4f2"
+  },
+  {
+   "file": "hotwords/hotwords_zh_en_v0.1.json",
+   "bytes": 4220,
+   "sha256": "2143a44e2a130201bddbb65442530eb99695b40c9999143bd4d8c34e00154ea0"
+  },
+  {
+   "file": "hotwords/hotwords_zh_en_v0.1.md",
+   "bytes": 1360,
+   "sha256": "ee0947f1f2dda74ceb82800549164118c9476193fa5d31cdd9cee1bce4cf3060"
+  },
+  {
+   "file": "hotwords/mt_glossary.txt",
+   "bytes": 1393,
+   "sha256": "c4d716b438195be52bce3ff55c8d13f9f3f22895825fd53468b0644831a88365"
+  },
+  {
+   "file": "hotwords/reading_index.json",
+   "bytes": 30708,
+   "sha256": "718b3258eaa402ca4af46a299780a61bb2d08eb5df1cd28775903ec2c1405b57"
+  },
+  {
+   "file": "hotwords/ymmt_hotwords_v0.1.json",
+   "bytes": 48722,
+   "sha256": "ef89f4694a9ad1bd340e5d54070eaaf0fc2410e91ba8ebf846bf61bf264ea4fc"
+  },
+  {
+   "file": "hotwords/zh_hotwords.json",
+   "bytes": 7132,
+   "sha256": "bee3ee24cda14b9cad1196018953aa7715434e1b954336685c84d4f8bef0903e"
+  },
+  {
+   "file": "hotwords/zh_hotwords.txt",
+   "bytes": 535,
+   "sha256": "4d009a187f668e9edbb9005c4b7c6cd5e59b74455f41e43310c9362f4e49f37b"
+  },
+  {
+   "file": "README.md",
+   "bytes": 2939,
+   "sha256": "3d56c6368c01dcd8396ff3dce4f28848d2ab5e45cbe3fd393310fd0515eceb41"
+  },
+  {
+   "file": "requirements.txt",
+   "bytes": 207,
+   "sha256": "05222ffa0b302bdc526198580d7f938412284dd51b13fb1b936a3ba9eeeed26d"
+  },
+  {
+   "file": "scripts/add_names.py",
+   "bytes": 11039,
+   "sha256": "abd4e25f0aa03ad0fb048f8b4d4d82fd20b1a0c28048a5f4040c480793ef8444"
+  },
+  {
+   "file": "scripts/clip_audio.py",
+   "bytes": 3450,
+   "sha256": "6f246c3cba3e102e97a93881c64cdcf53ebc3fd458a91f3b197181a4ef17ee65"
+  },
+  {
+   "file": "scripts/common.py",
+   "bytes": 17835,
+   "sha256": "7fabfd2ebd225f3821ffe6e6b027a3708ddd73f5e2764fa96a23dec0e371e6e6"
+  },
+  {
+   "file": "scripts/eval.py",
+   "bytes": 6031,
+   "sha256": "02738b48be1c1f24b046af44e022b0ddbfda5d7541084ef3d5e1686b62e01b1f"
+  },
+  {
+   "file": "scripts/eval_stream.py",
+   "bytes": 12086,
+   "sha256": "05e3623999c3d5d77c5cc3358a2927a5a867e57f02d64f0af868efd6a176890f"
+  },
+  {
+   "file": "scripts/mine_candidates.py",
+   "bytes": 5176,
+   "sha256": "0c462d47b65c2dffff7e073cb949324e1326c66c2ab6d84b624cfb63de85f1f0"
+  },
+  {
+   "file": "scripts/mt_batches.py",
+   "bytes": 3839,
+   "sha256": "3fdae685c648a07b6d194d9e9d3d7c36ef35c4a56841952d0059443c13431812"
+  },
+  {
+   "file": "scripts/run_parallel.py",
+   "bytes": 6732,
+   "sha256": "c9515832389beaf680bdafeba5a370b50be783fc8577aac8290f9ca7818f0d5d"
+  },
+  {
+   "file": "scripts/score_mentions.py",
+   "bytes": 7653,
+   "sha256": "22c502a025973915077fb920b202e88f9f1b28e4b635233eb71c1568dcdb11a8"
+  },
+  {
+   "file": "scripts/validate_submission.py",
+   "bytes": 2835,
+   "sha256": "b9a5baa5f746e35d4f83a4d66a1bb77e819497982abdfcd9aa763d8cd758d9e5"
+  },
+  {
+   "file": "SKILL.md",
+   "bytes": 6499,
+   "sha256": "56015da6a5b795189dac3a52a3f0f4060f9b3047426fab393846b8442547261b"
+  },
+  {
+   "file": "tests/selftest.py",
+   "bytes": 2693,
+   "sha256": "be170014f1c5642af872c624a821c8134e2e46eedce463df4e3651d589650d42"
+  }
+ ]
+}

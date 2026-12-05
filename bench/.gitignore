@@ -1,0 +1,10 @@
+# Large benchmark data / generated runs are downloaded or regenerated locally.
+bench/data/audio/
+bench/data/audio_1h/
+bench/data/gold-v0.3/audio/
+bench/data/*.pcm
+bench/data/*.m4a
+bench/data/v0.4-full/
+bench/runs/
+bench/baseline/v0.3.2/.env
+__pycache__/

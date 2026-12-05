@@ -1,0 +1,1924 @@
+[
+ {
+  "sample_id": "dense20_001_b_avemujica",
+  "split": "dense-20",
+  "group": "b_avemujica",
+  "label": "pos",
+  "variant": "アベムジカ",
+  "ja_ref": "そう、ムジカが一番揃ってるね。そうだね。",
+  "zh_ref": "是啊，Ave Mujica那边人最齐呢。确实。",
+  "chunk_start_s": 7.22,
+  "chunk_end_s": 9.84,
+  "duration_s": 2.62,
+  "allowed_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "name_forms_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_002_b_avemujica",
+  "split": "dense-20",
+  "group": "b_avemujica",
+  "label": "pos",
+  "variant": "アベムジカ",
+  "ja_ref": "あのヒールトリガーの方も、ムジカが一番揃ってる気がするけど。",
+  "zh_ref": "不过感觉治疗触发器那边，也是Ave Mujica的人最齐呢。",
+  "chunk_start_s": 10.12,
+  "chunk_end_s": 14.36,
+  "duration_s": 4.24,
+  "allowed_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "name_forms_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_004_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ゆの",
+  "ja_ref": "え、ゆのむれあの方、ありがとう。",
+  "zh_ref": "诶，由乃群里的各位，谢谢。",
+  "chunk_start_s": 22.53,
+  "chunk_end_s": 24.76,
+  "duration_s": 2.23,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_007_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ゆのち",
+  "ja_ref": "にゃんむが来てないね。ゆのちは自分引いた、引いたよ。引いたので、ぜひ見てください。アーカイブをはい、ドロリス。あれなんかもう本当に揃ってきてない。夢見たメンバーが揃わないことが確定しました。おめでとうございます。どういうこと？",
+  "zh_ref": "Nyamu没来呢。由乃亲抽到了自己，抽到了哦。因为抽到了，请大家一定要看看。看回放，好的，Doloris。那个啊，真的凑不齐了呢。梦限大的成员确定凑不齐了。恭喜恭喜。这是什么情况？",
+  "chunk_start_s": 40.24,
+  "chunk_end_s": 56.39,
+  "duration_s": 16.15,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_007_b_mewtype",
+  "split": "dense-20",
+  "group": "b_mewtype",
+  "label": "pos",
+  "variant": "夢見た",
+  "ja_ref": "にゃんむが来てないね。ゆのちは自分引いた、引いたよ。引いたので、ぜひ見てください。アーカイブをはい、ドロリス。あれなんかもう本当に揃ってきてない。夢見たメンバーが揃わないことが確定しました。おめでとうございます。どういうこと？",
+  "zh_ref": "Nyamu没来呢。由乃亲抽到了自己，抽到了哦。因为抽到了，请大家一定要看看。看回放，好的，Doloris。那个啊，真的凑不齐了呢。梦限大的成员确定凑不齐了。恭喜恭喜。这是什么情况？",
+  "chunk_start_s": 40.24,
+  "chunk_end_s": 56.39,
+  "duration_s": 16.15,
+  "allowed_zh": [
+   "梦限大MewType",
+   "梦限大",
+   "MewType",
+   "梦限大Mewtype",
+   "Mewtype"
+  ],
+  "name_forms_zh": [
+   "梦限大",
+   "MewType",
+   "Mewtype"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_009_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "リツ",
+  "ja_ref": "えっと、リツプルレアと。",
+  "zh_ref": "那个，律的稀有卡。",
+  "chunk_start_s": 61.47,
+  "chunk_end_s": 63.52,
+  "duration_s": 2.05,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_010_p_arale",
+  "split": "dense-20",
+  "group": "p_arale",
+  "label": "pos",
+  "variant": "あられ",
+  "ja_ref": "あられもなんかすごいなんかニャムチがさニャムチが一枚も来てないんだけど。",
+  "zh_ref": "阿拉蕾也好厉害啊，那个喵姆亲，喵姆亲一张都没来呢。",
+  "chunk_start_s": 64.19,
+  "chunk_end_s": 71.95,
+  "duration_s": 7.76,
+  "allowed_zh": [
+   "阿拉蕾",
+   "阿拉蕾酱"
+  ],
+  "name_forms_zh": [
+   "阿拉蕾"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_017_b_avemujica",
+  "split": "dense-20",
+  "group": "b_avemujica",
+  "label": "pos",
+  "variant": "アベムジカ",
+  "ja_ref": "あと1枚でヒールトリガーのアベムジカコンプなのよね。",
+  "zh_ref": "还差一张就能凑齐带治疗触发的Ave Mujica了。",
+  "chunk_start_s": 93.91,
+  "chunk_end_s": 97.67,
+  "duration_s": 3.76,
+  "allowed_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "name_forms_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_032_b_avemujica",
+  "split": "dense-20",
+  "group": "b_avemujica",
+  "label": "pos",
+  "variant": "アベムジカ",
+  "ja_ref": "なんでしょう？アベムジカリーツ。",
+  "zh_ref": "是什么呢？Ave Mujica Live。",
+  "chunk_start_s": 178.99,
+  "chunk_end_s": 182.35,
+  "duration_s": 3.36,
+  "allowed_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "name_forms_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_033_b_avemujica",
+  "split": "dense-20",
+  "group": "b_avemujica",
+  "label": "pos",
+  "variant": "アベムジカ",
+  "ja_ref": "アベムジカのみリーチ。",
+  "zh_ref": "只差一张Ave Mujica了。",
+  "chunk_start_s": 184.02,
+  "chunk_end_s": 185.78,
+  "duration_s": 1.76,
+  "allowed_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "name_forms_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_034_b_mygo",
+  "split": "dense-20",
+  "group": "b_mygo",
+  "label": "pos",
+  "variant": "マイゴ",
+  "ja_ref": "果たして残り3ボックスでマイゴ、ハローハッピーワールド、そして。",
+  "zh_ref": "究竟在剩下的3个箱子里，MyGO!!!!!、Hello, Happy World!，还有。",
+  "chunk_start_s": 187.4,
+  "chunk_end_s": 193.72,
+  "duration_s": 6.32,
+  "allowed_zh": [
+   "MyGO!!!!!",
+   "MyGO"
+  ],
+  "name_forms_zh": [
+   "MyGO!!!!!",
+   "MyGO"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_034_b_harohapi",
+  "split": "dense-20",
+  "group": "b_harohapi",
+  "label": "pos",
+  "variant": "ハローハッピーワールド",
+  "ja_ref": "果たして残り3ボックスでマイゴ、ハローハッピーワールド、そして。",
+  "zh_ref": "究竟在剩下的3个箱子里，MyGO!!!!!、Hello, Happy World!，还有。",
+  "chunk_start_s": 187.4,
+  "chunk_end_s": 193.72,
+  "duration_s": 6.32,
+  "allowed_zh": [
+   "Hello, Happy World!",
+   "Hello Happy World",
+   "HaroHapi",
+   "Hello,Happy World!",
+   "Haro Hapi"
+  ],
+  "name_forms_zh": [
+   "Hello, Happy World!",
+   "Hello Happy World",
+   "Hello,Happy World!",
+   "HaroHapi",
+   "Haro Hapi"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_035_b_afterglow",
+  "split": "dense-20",
+  "group": "b_afterglow",
+  "label": "pos",
+  "variant": "アフターグロー",
+  "ja_ref": "えっと、アフターグロー。",
+  "zh_ref": "那个，Afterglow。",
+  "chunk_start_s": 194.68,
+  "chunk_end_s": 196.58,
+  "duration_s": 1.9,
+  "allowed_zh": [
+   "Afterglow"
+  ],
+  "name_forms_zh": [
+   "Afterglow"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_040_b_mewtype",
+  "split": "dense-20",
+  "group": "b_mewtype",
+  "label": "pos",
+  "variant": "夢見た",
+  "ja_ref": "ちょ夢見たもゆのちゃんが2枚出てるんですけど。",
+  "zh_ref": "等等，梦限大和由乃酱都出了两张啊。",
+  "chunk_start_s": 209.83,
+  "chunk_end_s": 212.87,
+  "duration_s": 3.04,
+  "allowed_zh": [
+   "梦限大MewType",
+   "梦限大",
+   "MewType",
+   "梦限大Mewtype",
+   "Mewtype"
+  ],
+  "name_forms_zh": [
+   "梦限大",
+   "MewType",
+   "Mewtype"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_040_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ゆのちゃん",
+  "ja_ref": "ちょ夢見たもゆのちゃんが2枚出てるんですけど。",
+  "zh_ref": "等等，梦限大和由乃酱都出了两张啊。",
+  "chunk_start_s": 209.83,
+  "chunk_end_s": 212.87,
+  "duration_s": 3.04,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_041_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ユノさん",
+  "ja_ref": "戦国ユノさん二人だとちょっとバンドできないというか、だったら四枚出てほしいというか。",
+  "zh_ref": "两个战国由乃的话，就有点组不成乐队了，或者说，那就希望出四张吧。",
+  "chunk_start_s": 213.65,
+  "chunk_end_s": 218.8,
+  "duration_s": 5.15,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_047_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "リツ",
+  "ja_ref": "リツ。",
+  "zh_ref": "律。",
+  "chunk_start_s": 257.72,
+  "chunk_end_s": 258.58,
+  "duration_s": 0.86,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_051_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ゆの",
+  "ja_ref": "諦めの悪いゆのから。",
+  "zh_ref": "来自不肯放弃的由乃。",
+  "chunk_start_s": 269.34,
+  "chunk_end_s": 271.9,
+  "duration_s": 2.56,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_057_b_mewtype",
+  "split": "dense-20",
+  "group": "b_mewtype",
+  "label": "pos",
+  "variant": "無限大ミュータイプ",
+  "ja_ref": "あ、待って、無限大宮タイプって書いてある。",
+  "zh_ref": "啊，等等，上面写着梦限大MewType。",
+  "chunk_start_s": 311.98,
+  "chunk_end_s": 314.29,
+  "duration_s": 2.31,
+  "allowed_zh": [
+   "梦限大MewType",
+   "梦限大",
+   "MewType",
+   "梦限大Mewtype",
+   "Mewtype"
+  ],
+  "name_forms_zh": [
+   "梦限大",
+   "MewType",
+   "Mewtype"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_058_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "りつ",
+  "ja_ref": "りつ、ありがとう。信用してくれて。",
+  "zh_ref": "律，谢谢你。谢谢你信任我。",
+  "chunk_start_s": 314.93,
+  "chunk_end_s": 319.97,
+  "duration_s": 5.04,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_059_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "りつ",
+  "ja_ref": "えー、りつは信用してくれた私のことをありがとう。",
+  "zh_ref": "诶，律，谢谢你信任我。",
+  "chunk_start_s": 321.76,
+  "chunk_end_s": 326.2,
+  "duration_s": 4.44,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_060_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "リツさん",
+  "ja_ref": "ティモリツさんが信用で仲間を集める中、戦国ユノさんだけ一人で寂しくいたから、リツが信用してくれました。",
+  "zh_ref": "在提莫律靠信任召集伙伴的时候，只有战国由乃一个人孤零零的，所以律信任了我。",
+  "chunk_start_s": 328.22,
+  "chunk_end_s": 336.14,
+  "duration_s": 7.92,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_060_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ユノさん",
+  "ja_ref": "ティモリツさんが信用で仲間を集める中、戦国ユノさんだけ一人で寂しくいたから、リツが信用してくれました。",
+  "zh_ref": "在提莫律靠信任召集伙伴的时候，只有战国由乃一个人孤零零的，所以律信任了我。",
+  "chunk_start_s": 328.22,
+  "chunk_end_s": 336.14,
+  "duration_s": 7.92,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_061_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ゆのさん",
+  "ja_ref": "戦国ゆのさんも信用モンスターにちょっとなるかも。",
+  "zh_ref": "战国由乃说不定也能稍微变成信任怪物呢。",
+  "chunk_start_s": 337.46,
+  "chunk_end_s": 340.3,
+  "duration_s": 2.84,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_064_b_mewtype",
+  "split": "dense-20",
+  "group": "b_mewtype",
+  "label": "pos",
+  "variant": "無限大ミュータイプ",
+  "ja_ref": "アニバーサリー無限大ミュータイプ、峰月律。",
+  "zh_ref": "是周年纪念的梦限大MewType，峰月律。",
+  "chunk_start_s": 348.78,
+  "chunk_end_s": 352.42,
+  "duration_s": 3.64,
+  "allowed_zh": [
+   "梦限大MewType",
+   "梦限大",
+   "MewType",
+   "梦限大Mewtype",
+   "Mewtype"
+  ],
+  "name_forms_zh": [
+   "梦限大",
+   "MewType",
+   "Mewtype"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_064_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "峰月律",
+  "ja_ref": "アニバーサリー無限大ミュータイプ、峰月律。",
+  "zh_ref": "是周年纪念的梦限大MewType，峰月律。",
+  "chunk_start_s": 348.78,
+  "chunk_end_s": 352.42,
+  "duration_s": 3.64,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_067_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "リツさん",
+  "ja_ref": "1枚も出ないバンドがあることが確定してしまいました。はい、リツさん、こんにちは。",
+  "zh_ref": "已经确定有乐队一张都抽不到了呢。是的，律，你好。",
+  "chunk_start_s": 363.84,
+  "chunk_end_s": 370.04,
+  "duration_s": 6.2,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_068_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "リツさん",
+  "ja_ref": "はい、リツさん、こんにちは。",
+  "zh_ref": "是的，律，你好。",
+  "chunk_start_s": 371.14,
+  "chunk_end_s": 373.23,
+  "duration_s": 2.09,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_070_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ゆのさん",
+  "ja_ref": "ゆのさん、こんにちは。",
+  "zh_ref": "由乃，你好。",
+  "chunk_start_s": 378.96,
+  "chunk_end_s": 380.91,
+  "duration_s": 1.95,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_072_b_mewtype",
+  "split": "dense-20",
+  "group": "b_mewtype",
+  "label": "pos",
+  "variant": "無限大ミュータイプ",
+  "ja_ref": "ここでね、無限大ミュータイプメンバー、峰月律の信用を勝ち取ることに成功した戦国ユノさん。果たして無限大ミュータイプのメンバーは揃ってくれるのでしょうか？揃いはしないんですけど、あと二人しか、どう頑張っても、あと二枚しか出ないだろうから。",
+  "zh_ref": "在这里，成功赢得了梦限大MewType成员峰月律信任的战国由乃。究竟能不能集齐梦限大MewType的成员呢？虽然集不齐啦，因为再怎么努力，也只剩下两个人，只能再出两张了。",
+  "chunk_start_s": 387.32,
+  "chunk_end_s": 403.49,
+  "duration_s": 16.17,
+  "allowed_zh": [
+   "梦限大MewType",
+   "梦限大",
+   "MewType",
+   "梦限大Mewtype",
+   "Mewtype"
+  ],
+  "name_forms_zh": [
+   "梦限大",
+   "MewType",
+   "Mewtype"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_072_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "りつ",
+  "ja_ref": "ここでね、無限大ミュータイプメンバー、峰月律の信用を勝ち取ることに成功した戦国ユノさん。果たして無限大ミュータイプのメンバーは揃ってくれるのでしょうか？揃いはしないんですけど、あと二人しか、どう頑張っても、あと二枚しか出ないだろうから。",
+  "zh_ref": "在这里，成功赢得了梦限大MewType成员峰月律信任的战国由乃。究竟能不能集齐梦限大MewType的成员呢？虽然集不齐啦，因为再怎么努力，也只剩下两个人，只能再出两张了。",
+  "chunk_start_s": 387.32,
+  "chunk_end_s": 403.49,
+  "duration_s": 16.17,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_072_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ユノさん",
+  "ja_ref": "ここでね、無限大ミュータイプメンバー、峰月律の信用を勝ち取ることに成功した戦国ユノさん。果たして無限大ミュータイプのメンバーは揃ってくれるのでしょうか？揃いはしないんですけど、あと二人しか、どう頑張っても、あと二枚しか出ないだろうから。",
+  "zh_ref": "在这里，成功赢得了梦限大MewType成员峰月律信任的战国由乃。究竟能不能集齐梦限大MewType的成员呢？虽然集不齐啦，因为再怎么努力，也只剩下两个人，只能再出两张了。",
+  "chunk_start_s": 387.32,
+  "chunk_end_s": 403.49,
+  "duration_s": 16.17,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_082_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "律さん",
+  "ja_ref": "エネルギーは律さん。",
+  "zh_ref": "能量是律。",
+  "chunk_start_s": 465.14,
+  "chunk_end_s": 467.62,
+  "duration_s": 2.48,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_089_b_roselia",
+  "split": "dense-20",
+  "group": "b_roselia",
+  "label": "pos",
+  "variant": "ロゼリア",
+  "ja_ref": "ロゼリアって書いてある。はい、あこちゃん、嬉しいことですね。",
+  "zh_ref": "上面写着Roselia。嗯，亚子酱，真让人开心呢。",
+  "chunk_start_s": 495.88,
+  "chunk_end_s": 501.73,
+  "duration_s": 5.85,
+  "allowed_zh": [
+   "Roselia"
+  ],
+  "name_forms_zh": [
+   "Roselia"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_090_p_miyako",
+  "split": "dense-20",
+  "group": "p_miyako",
+  "label": "pos",
+  "variant": "みやこ",
+  "ja_ref": "私は、みやこちゃんは結構りつことペアなイメージが強いんですけど。",
+  "zh_ref": "我对都子酱的印象，倒是经常和律组成一对呢。",
+  "chunk_start_s": 503.81,
+  "chunk_end_s": 508.33,
+  "duration_s": 4.52,
+  "allowed_zh": [
+   "都子",
+   "都子酱",
+   "都子老师"
+  ],
+  "name_forms_zh": [
+   "都子"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_090_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "りつ",
+  "ja_ref": "私は、みやこちゃんは結構りつことペアなイメージが強いんですけど。",
+  "zh_ref": "我对都子酱的印象，倒是经常和律组成一对呢。",
+  "chunk_start_s": 503.81,
+  "chunk_end_s": 508.33,
+  "duration_s": 4.52,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_091_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "りつさん",
+  "ja_ref": "りつさんも来てたからね。さっきりささんに連れられて行きますよ。つって、はーいつって。",
+  "zh_ref": "律也来了嘛。刚才被丽莎小姐带着走了哦，这么说着，然后就是“哈——”这样。",
+  "chunk_start_s": 509.25,
+  "chunk_end_s": 516.17,
+  "duration_s": 6.92,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_092_b_roselia",
+  "split": "dense-20",
+  "group": "b_roselia",
+  "label": "pos",
+  "variant": "ロゼリア",
+  "ja_ref": "はい、ロゼリア箱ですからね。行きますよ、つって。",
+  "zh_ref": "是的，毕竟是Roselia专场嘛。说着“要走了哦”，就这样。",
+  "chunk_start_s": 518.04,
+  "chunk_end_s": 521.28,
+  "duration_s": 3.24,
+  "allowed_zh": [
+   "Roselia"
+  ],
+  "name_forms_zh": [
+   "Roselia"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_093_b_roselia",
+  "split": "dense-20",
+  "group": "b_roselia",
+  "label": "pos",
+  "variant": "ロゼリア",
+  "ja_ref": "ね、そうだね。確かにロゼリアもリツかな。そう、あのお姉ちゃんがね、妹を引き連れてきて、はい、行きますよって。",
+  "zh_ref": "嗯，是啊。确实Roselia也是律吧。对，那个姐姐呢，带着妹妹过来，说“好，要走了哦”。",
+  "chunk_start_s": 523.84,
+  "chunk_end_s": 532.84,
+  "duration_s": 9.0,
+  "allowed_zh": [
+   "Roselia"
+  ],
+  "name_forms_zh": [
+   "Roselia"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_093_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "リツ",
+  "ja_ref": "ね、そうだね。確かにロゼリアもリツかな。そう、あのお姉ちゃんがね、妹を引き連れてきて、はい、行きますよって。",
+  "zh_ref": "嗯，是啊。确实Roselia也是律吧。对，那个姐姐呢，带着妹妹过来，说“好，要走了哦”。",
+  "chunk_start_s": 523.84,
+  "chunk_end_s": 532.84,
+  "duration_s": 9.0,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_095_p_miyako",
+  "split": "dense-20",
+  "group": "p_miyako",
+  "label": "pos",
+  "variant": "都子さん",
+  "ja_ref": "お姉さんが都子さん引き連れて、はい、行きますよって来たから、はい、くれくれよ。",
+  "zh_ref": "姐姐带着都子过来，说“好，要走了哦”，然后就说“好，给我吧给我吧”。",
+  "chunk_start_s": 535.02,
+  "chunk_end_s": 543.02,
+  "duration_s": 8.0,
+  "allowed_zh": [
+   "都子",
+   "都子酱",
+   "都子老师"
+  ],
+  "name_forms_zh": [
+   "都子"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_096_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "リツさん",
+  "ja_ref": "リツさん、エネルギーはルカさん。",
+  "zh_ref": "律，能量是卢卡。",
+  "chunk_start_s": 545.24,
+  "chunk_end_s": 548.02,
+  "duration_s": 2.78,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_104_b_roselia",
+  "split": "dense-20",
+  "group": "b_roselia",
+  "label": "pos",
+  "variant": "ロゼリア",
+  "ja_ref": "トリガーテンスアニバーサリー、ロゼリア、宇田川あこでした。宇田川あこ。",
+  "zh_ref": "Trigger 10th Anniversary，Roselia的宇田川亚子。我是宇田川亚子。",
+  "chunk_start_s": 585.25,
+  "chunk_end_s": 593.85,
+  "duration_s": 8.6,
+  "allowed_zh": [
+   "Roselia"
+  ],
+  "name_forms_zh": [
+   "Roselia"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_105_b_roselia",
+  "split": "dense-20",
+  "group": "b_roselia",
+  "label": "pos",
+  "variant": "ロゼリア",
+  "ja_ref": "かわいいロゼリアもね。これでリーチです。あと、最後の一箱に誰が入っているか。",
+  "zh_ref": "可爱的Roselia也抽到了呢。这样就听牌了。还有，最后一盒里会是谁呢。",
+  "chunk_start_s": 596.35,
+  "chunk_end_s": 603.67,
+  "duration_s": 7.32,
+  "allowed_zh": [
+   "Roselia"
+  ],
+  "name_forms_zh": [
+   "Roselia"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_106_b_mewtype",
+  "split": "dense-20",
+  "group": "b_mewtype",
+  "label": "pos",
+  "variant": "無限大ミュータイプ",
+  "ja_ref": "いや、狙いはもういっそのこと、そうだな。ちょっと無限大宮タイプは、ちょっと全部は揃わないことが確定してしまったので、だったらにゃむちかゆきなさんが来てくれたら、ロゼリアか、そう、あのう。",
+  "zh_ref": "不，目标干脆就……是啊。梦限大MewType已经确定没法全部集齐了，所以要是喵姆亲或者由纪奈能来的话，Roselia也行，对，那个……",
+  "chunk_start_s": 605.81,
+  "chunk_end_s": 622.17,
+  "duration_s": 16.36,
+  "allowed_zh": [
+   "梦限大MewType",
+   "梦限大",
+   "MewType",
+   "梦限大Mewtype",
+   "Mewtype"
+  ],
+  "name_forms_zh": [
+   "梦限大",
+   "MewType",
+   "Mewtype"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_106_b_roselia",
+  "split": "dense-20",
+  "group": "b_roselia",
+  "label": "pos",
+  "variant": "ロゼリア",
+  "ja_ref": "いや、狙いはもういっそのこと、そうだな。ちょっと無限大宮タイプは、ちょっと全部は揃わないことが確定してしまったので、だったらにゃむちかゆきなさんが来てくれたら、ロゼリアか、そう、あのう。",
+  "zh_ref": "不，目标干脆就……是啊。梦限大MewType已经确定没法全部集齐了，所以要是喵姆亲或者由纪奈能来的话，Roselia也行，对，那个……",
+  "chunk_start_s": 605.81,
+  "chunk_end_s": 622.17,
+  "duration_s": 16.36,
+  "allowed_zh": [
+   "Roselia"
+  ],
+  "name_forms_zh": [
+   "Roselia"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_107_b_avemujica",
+  "split": "dense-20",
+  "group": "b_avemujica",
+  "label": "pos",
+  "variant": "アベムジカ",
+  "ja_ref": "アベムジカが揃うので、でただマイゴ、ハロハピ、アフターグロウもまだ一枚も来てないので、それのどれかでも嬉しいかも。",
+  "zh_ref": "Ave Mujica就能集齐了，而且MyGO!!!!!、Hello, Happy World!、Afterglow也一张都还没抽到，所以要是能出其中任何一个我可能都会开心。",
+  "chunk_start_s": 623.94,
+  "chunk_end_s": 634.98,
+  "duration_s": 11.04,
+  "allowed_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "name_forms_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_107_b_mygo",
+  "split": "dense-20",
+  "group": "b_mygo",
+  "label": "pos",
+  "variant": "マイゴ",
+  "ja_ref": "アベムジカが揃うので、でただマイゴ、ハロハピ、アフターグロウもまだ一枚も来てないので、それのどれかでも嬉しいかも。",
+  "zh_ref": "Ave Mujica就能集齐了，而且MyGO!!!!!、Hello, Happy World!、Afterglow也一张都还没抽到，所以要是能出其中任何一个我可能都会开心。",
+  "chunk_start_s": 623.94,
+  "chunk_end_s": 634.98,
+  "duration_s": 11.04,
+  "allowed_zh": [
+   "MyGO!!!!!",
+   "MyGO"
+  ],
+  "name_forms_zh": [
+   "MyGO!!!!!",
+   "MyGO"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_107_b_harohapi",
+  "split": "dense-20",
+  "group": "b_harohapi",
+  "label": "pos",
+  "variant": "ハローハピ",
+  "ja_ref": "アベムジカが揃うので、でただマイゴ、ハロハピ、アフターグロウもまだ一枚も来てないので、それのどれかでも嬉しいかも。",
+  "zh_ref": "Ave Mujica就能集齐了，而且MyGO!!!!!、Hello, Happy World!、Afterglow也一张都还没抽到，所以要是能出其中任何一个我可能都会开心。",
+  "chunk_start_s": 623.94,
+  "chunk_end_s": 634.98,
+  "duration_s": 11.04,
+  "allowed_zh": [
+   "Hello, Happy World!",
+   "Hello Happy World",
+   "HaroHapi",
+   "Hello,Happy World!",
+   "Haro Hapi"
+  ],
+  "name_forms_zh": [
+   "Hello, Happy World!",
+   "Hello Happy World",
+   "Hello,Happy World!",
+   "HaroHapi",
+   "Haro Hapi"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_107_b_afterglow",
+  "split": "dense-20",
+  "group": "b_afterglow",
+  "label": "pos",
+  "variant": "アフターグロウ",
+  "ja_ref": "アベムジカが揃うので、でただマイゴ、ハロハピ、アフターグロウもまだ一枚も来てないので、それのどれかでも嬉しいかも。",
+  "zh_ref": "Ave Mujica就能集齐了，而且MyGO!!!!!、Hello, Happy World!、Afterglow也一张都还没抽到，所以要是能出其中任何一个我可能都会开心。",
+  "chunk_start_s": 623.94,
+  "chunk_end_s": 634.98,
+  "duration_s": 11.04,
+  "allowed_zh": [
+   "Afterglow"
+  ],
+  "name_forms_zh": [
+   "Afterglow"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_109_p_arale",
+  "split": "dense-20",
+  "group": "p_arale",
+  "label": "pos",
+  "variant": "あられ",
+  "ja_ref": "はい、ということで、こちら最後のボックスになります。りつ、あられ、いらっしゃい。えっとですね、なんでしょう、大変なことになっております。アーカイブをご覧ください。",
+  "zh_ref": "好的，那么，这就是最后一个盒子了。律、阿拉蕾，欢迎。那个，怎么说呢，现在情况变得很不得了。请大家去看回放吧。",
+  "chunk_start_s": 638.33,
+  "chunk_end_s": 648.18,
+  "duration_s": 9.85,
+  "allowed_zh": [
+   "阿拉蕾",
+   "阿拉蕾酱"
+  ],
+  "name_forms_zh": [
+   "阿拉蕾"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_109_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "りつ",
+  "ja_ref": "はい、ということで、こちら最後のボックスになります。りつ、あられ、いらっしゃい。えっとですね、なんでしょう、大変なことになっております。アーカイブをご覧ください。",
+  "zh_ref": "好的，那么，这就是最后一个盒子了。律、阿拉蕾，欢迎。那个，怎么说呢，现在情况变得很不得了。请大家去看回放吧。",
+  "chunk_start_s": 638.33,
+  "chunk_end_s": 648.18,
+  "duration_s": 9.85,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_110_b_afterglow",
+  "split": "dense-20",
+  "group": "b_afterglow",
+  "label": "pos",
+  "variant": "アフターグロー",
+  "ja_ref": "あ、確かに姉妹お姉ちゃん来るかも。アフターグローで。",
+  "zh_ref": "啊，确实姐姐可能会来。以Afterglow的名义。",
+  "chunk_start_s": 653.52,
+  "chunk_end_s": 657.36,
+  "duration_s": 3.84,
+  "allowed_zh": [
+   "Afterglow"
+  ],
+  "name_forms_zh": [
+   "Afterglow"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_111_p_nonoka",
+  "split": "dense-20",
+  "group": "p_nonoka",
+  "label": "pos",
+  "variant": "のんちゃん",
+  "ja_ref": "あるよ。ノンちゃん、わかってる人が入れてるじゃんね。そんなの。",
+  "zh_ref": "有的啦。野乃花，是懂行的人放进去的嘛。那种东西。",
+  "chunk_start_s": 657.8,
+  "chunk_end_s": 662.04,
+  "duration_s": 4.24,
+  "allowed_zh": [
+   "野乃花",
+   "国王",
+   "のの酱"
+  ],
+  "name_forms_zh": [
+   "野乃花",
+   "のの酱",
+   "国王"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_116_b_pastel",
+  "split": "dense-20",
+  "group": "b_pastel",
+  "label": "pos",
+  "variant": "パステルパレット",
+  "ja_ref": "パステルパレットって書いてある。",
+  "zh_ref": "上面写着Pastel*Palettes。",
+  "chunk_start_s": 714.22,
+  "chunk_end_s": 716.02,
+  "duration_s": 1.8,
+  "allowed_zh": [
+   "Pastel*Palettes",
+   "Pastel Palettes",
+   "Pasupare",
+   "PastelPalettes",
+   "PasuPare"
+  ],
+  "name_forms_zh": [
+   "Pastel*Palettes",
+   "Pastel Palettes",
+   "PastelPalettes",
+   "Pasupare",
+   "PasuPare"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_117_p_arale",
+  "split": "dense-20",
+  "group": "p_arale",
+  "label": "pos",
+  "variant": "あられ",
+  "ja_ref": "はい、あられ、ご縁だわ。え、点数アニバーサリーパステルパレット、大和真矢、ご縁ですね。",
+  "zh_ref": "好的，阿拉蕾，真是有缘呢。诶，点数Anniversary Pastel*Palettes，大和真矢，真是有缘呢。",
+  "chunk_start_s": 716.56,
+  "chunk_end_s": 725.28,
+  "duration_s": 8.72,
+  "allowed_zh": [
+   "阿拉蕾",
+   "阿拉蕾酱"
+  ],
+  "name_forms_zh": [
+   "阿拉蕾"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_117_b_pastel",
+  "split": "dense-20",
+  "group": "b_pastel",
+  "label": "pos",
+  "variant": "パステルパレット",
+  "ja_ref": "はい、あられ、ご縁だわ。え、点数アニバーサリーパステルパレット、大和真矢、ご縁ですね。",
+  "zh_ref": "好的，阿拉蕾，真是有缘呢。诶，点数Anniversary Pastel*Palettes，大和真矢，真是有缘呢。",
+  "chunk_start_s": 716.56,
+  "chunk_end_s": 725.28,
+  "duration_s": 8.72,
+  "allowed_zh": [
+   "Pastel*Palettes",
+   "Pastel Palettes",
+   "Pasupare",
+   "PastelPalettes",
+   "PasuPare"
+  ],
+  "name_forms_zh": [
+   "Pastel*Palettes",
+   "Pastel Palettes",
+   "PastelPalettes",
+   "Pasupare",
+   "PasuPare"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_132_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ゆの",
+  "ja_ref": "ゆの型。",
+  "zh_ref": "由乃型。",
+  "chunk_start_s": 791.22,
+  "chunk_end_s": 792.61,
+  "duration_s": 1.39,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_133_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "リツ",
+  "ja_ref": "リツの方。",
+  "zh_ref": "律那边。",
+  "chunk_start_s": 794.87,
+  "chunk_end_s": 796.37,
+  "duration_s": 1.5,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_152_b_popipa",
+  "split": "dense-20",
+  "group": "b_popipa",
+  "label": "pos",
+  "variant": "ポッピンパーティー",
+  "ja_ref": "そして、そして、え、トリガーの方なんですけど、じゃあ、あこちゃん、りん、少しパリーを、あ、ポッピンパーティーの皆様、ポッピンパーティーの皆様。",
+  "zh_ref": "然后，然后，呃，关于触发卡这边，那么，小aco、凛，稍微……Poppin'Party的各位，Poppin'Party的各位。",
+  "chunk_start_s": 908.96,
+  "chunk_end_s": 922.8,
+  "duration_s": 13.84,
+  "allowed_zh": [
+   "Poppin'Party",
+   "Poppin Party",
+   "Popipa",
+   "PoppinParty"
+  ],
+  "name_forms_zh": [
+   "Poppin'Party",
+   "Poppin Party",
+   "PoppinParty",
+   "Popipa"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_153_b_popipa",
+  "split": "dense-20",
+  "group": "b_popipa",
+  "label": "pos",
+  "variant": "ポッピンパーティー",
+  "ja_ref": "すごいポッピンパーティーの皆様だらけ。えっと、ここがラスのお二方とティモさん。えっと、パスパレロゼロゼのね、ロゼの皆様でしょ。",
+  "zh_ref": "全都是Poppin'Party的各位呢。呃，这里是RAISE A SUILEN的两位和Timo先生。呃，是Pastel*Palettes、Roselia的各位吧。",
+  "chunk_start_s": 923.94,
+  "chunk_end_s": 936.39,
+  "duration_s": 12.45,
+  "allowed_zh": [
+   "Poppin'Party",
+   "Poppin Party",
+   "Popipa",
+   "PoppinParty"
+  ],
+  "name_forms_zh": [
+   "Poppin'Party",
+   "Poppin Party",
+   "PoppinParty",
+   "Popipa"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_153_b_pastel",
+  "split": "dense-20",
+  "group": "b_pastel",
+  "label": "pos",
+  "variant": "パスパレ",
+  "ja_ref": "すごいポッピンパーティーの皆様だらけ。えっと、ここがラスのお二方とティモさん。えっと、パスパレロゼロゼのね、ロゼの皆様でしょ。",
+  "zh_ref": "全都是Poppin'Party的各位呢。呃，这里是RAISE A SUILEN的两位和Timo先生。呃，是Pastel*Palettes、Roselia的各位吧。",
+  "chunk_start_s": 923.94,
+  "chunk_end_s": 936.39,
+  "duration_s": 12.45,
+  "allowed_zh": [
+   "Pastel*Palettes",
+   "Pastel Palettes",
+   "Pasupare",
+   "PastelPalettes",
+   "PasuPare"
+  ],
+  "name_forms_zh": [
+   "Pastel*Palettes",
+   "Pastel Palettes",
+   "PastelPalettes",
+   "Pasupare",
+   "PasuPare"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_153_b_roselia",
+  "split": "dense-20",
+  "group": "b_roselia",
+  "label": "pos",
+  "variant": "ロゼリア",
+  "ja_ref": "すごいポッピンパーティーの皆様だらけ。えっと、ここがラスのお二方とティモさん。えっと、パスパレロゼロゼのね、ロゼの皆様でしょ。",
+  "zh_ref": "全都是Poppin'Party的各位呢。呃，这里是RAISE A SUILEN的两位和Timo先生。呃，是Pastel*Palettes、Roselia的各位吧。",
+  "chunk_start_s": 923.94,
+  "chunk_end_s": 936.39,
+  "duration_s": 12.45,
+  "allowed_zh": [
+   "Roselia"
+  ],
+  "name_forms_zh": [
+   "Roselia"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_155_b_pastel",
+  "split": "dense-20",
+  "group": "b_pastel",
+  "label": "pos",
+  "variant": "パスパレ",
+  "ja_ref": "えっと、パスパレの方。",
+  "zh_ref": "呃，Pasupare的各位。",
+  "chunk_start_s": 939.06,
+  "chunk_end_s": 941.09,
+  "duration_s": 2.03,
+  "allowed_zh": [
+   "Pastel*Palettes",
+   "Pastel Palettes",
+   "Pasupare",
+   "PastelPalettes",
+   "PasuPare"
+  ],
+  "name_forms_zh": [
+   "Pastel*Palettes",
+   "Pastel Palettes",
+   "PastelPalettes",
+   "Pasupare",
+   "PasuPare"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_156_b_avemujica",
+  "split": "dense-20",
+  "group": "b_avemujica",
+  "label": "pos",
+  "variant": "アベムジカ",
+  "ja_ref": "夢見たの方で惜しくも揃わなかったアベムジカの方々。",
+  "zh_ref": "在梦限大那边遗憾没能凑齐的Ave Mujica的各位。",
+  "chunk_start_s": 941.84,
+  "chunk_end_s": 948.33,
+  "duration_s": 6.49,
+  "allowed_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "name_forms_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_156_b_mewtype",
+  "split": "dense-20",
+  "group": "b_mewtype",
+  "label": "pos",
+  "variant": "夢見た",
+  "ja_ref": "夢見たの方で惜しくも揃わなかったアベムジカの方々。",
+  "zh_ref": "在梦限大那边遗憾没能凑齐的Ave Mujica的各位。",
+  "chunk_start_s": 941.84,
+  "chunk_end_s": 948.33,
+  "duration_s": 6.49,
+  "allowed_zh": [
+   "梦限大MewType",
+   "梦限大",
+   "MewType",
+   "梦限大Mewtype",
+   "Mewtype"
+  ],
+  "name_forms_zh": [
+   "梦限大",
+   "MewType",
+   "Mewtype"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_157_b_avemujica",
+  "split": "dense-20",
+  "group": "b_avemujica",
+  "label": "pos",
+  "variant": "アベムジカ",
+  "ja_ref": "でもね、アベムジカすごい。あのクリティカルトリガーも含め、いい感じでしたね。",
+  "zh_ref": "不过呢，Ave Mujica好厉害。包括那个暴击触发在内，感觉都很棒呢。",
+  "chunk_start_s": 949.42,
+  "chunk_end_s": 953.86,
+  "duration_s": 4.44,
+  "allowed_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "name_forms_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_158_b_roselia",
+  "split": "dense-20",
+  "group": "b_roselia",
+  "label": "pos",
+  "variant": "ロゼリア",
+  "ja_ref": "で、えっと、ロゼリアの方、ロゼリアの方、ロゼリアもね、ボーカルだけいないというんで、パスパレ。",
+  "zh_ref": "然后，那个，Roselia那边，Roselia那边，Roselia也是只有主唱不在，所以Pasupare。",
+  "chunk_start_s": 954.3,
+  "chunk_end_s": 960.42,
+  "duration_s": 6.12,
+  "allowed_zh": [
+   "Roselia"
+  ],
+  "name_forms_zh": [
+   "Roselia"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_158_b_pastel",
+  "split": "dense-20",
+  "group": "b_pastel",
+  "label": "pos",
+  "variant": "パスパレ",
+  "ja_ref": "で、えっと、ロゼリアの方、ロゼリアの方、ロゼリアもね、ボーカルだけいないというんで、パスパレ。",
+  "zh_ref": "然后，那个，Roselia那边，Roselia那边，Roselia也是只有主唱不在，所以Pasupare。",
+  "chunk_start_s": 954.3,
+  "chunk_end_s": 960.42,
+  "duration_s": 6.12,
+  "allowed_zh": [
+   "Pastel*Palettes",
+   "Pastel Palettes",
+   "Pasupare",
+   "PastelPalettes",
+   "PasuPare"
+  ],
+  "name_forms_zh": [
+   "Pastel*Palettes",
+   "Pastel Palettes",
+   "PastelPalettes",
+   "Pasupare",
+   "PasuPare"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_159_b_harohapi",
+  "split": "dense-20",
+  "group": "b_harohapi",
+  "label": "pos",
+  "variant": "ハローハピ",
+  "ja_ref": "はい、ということで、こんな感じで、まあ、えっと、ハロハピだったりとか、迷子だったりとか、アフターグローの方々は、あの、いらっしゃらないという結果だったんですけど、え、戦国ユノさんは2枚出ました。そして。",
+  "zh_ref": "好的，就是这样，大概，那个，Hello, Happy World!啊、MyGO!!!!!啊、Afterglow的成员们，那个，结果都没有出现，诶，战国由乃出了两张。然后。",
+  "chunk_start_s": 962.29,
+  "chunk_end_s": 976.09,
+  "duration_s": 13.8,
+  "allowed_zh": [
+   "Hello, Happy World!",
+   "Hello Happy World",
+   "HaroHapi",
+   "Hello,Happy World!",
+   "Haro Hapi"
+  ],
+  "name_forms_zh": [
+   "Hello, Happy World!",
+   "Hello Happy World",
+   "Hello,Happy World!",
+   "HaroHapi",
+   "Haro Hapi"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_159_b_mygo",
+  "split": "dense-20",
+  "group": "b_mygo",
+  "label": "pos",
+  "variant": "マイゴ",
+  "ja_ref": "はい、ということで、こんな感じで、まあ、えっと、ハロハピだったりとか、迷子だったりとか、アフターグローの方々は、あの、いらっしゃらないという結果だったんですけど、え、戦国ユノさんは2枚出ました。そして。",
+  "zh_ref": "好的，就是这样，大概，那个，Hello, Happy World!啊、MyGO!!!!!啊、Afterglow的成员们，那个，结果都没有出现，诶，战国由乃出了两张。然后。",
+  "chunk_start_s": 962.29,
+  "chunk_end_s": 976.09,
+  "duration_s": 13.8,
+  "allowed_zh": [
+   "MyGO!!!!!",
+   "MyGO"
+  ],
+  "name_forms_zh": [
+   "MyGO!!!!!",
+   "MyGO"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_159_b_afterglow",
+  "split": "dense-20",
+  "group": "b_afterglow",
+  "label": "pos",
+  "variant": "アフターグロー",
+  "ja_ref": "はい、ということで、こんな感じで、まあ、えっと、ハロハピだったりとか、迷子だったりとか、アフターグローの方々は、あの、いらっしゃらないという結果だったんですけど、え、戦国ユノさんは2枚出ました。そして。",
+  "zh_ref": "好的，就是这样，大概，那个，Hello, Happy World!啊、MyGO!!!!!啊、Afterglow的成员们，那个，结果都没有出现，诶，战国由乃出了两张。然后。",
+  "chunk_start_s": 962.29,
+  "chunk_end_s": 976.09,
+  "duration_s": 13.8,
+  "allowed_zh": [
+   "Afterglow"
+  ],
+  "name_forms_zh": [
+   "Afterglow"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_159_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ユノさん",
+  "ja_ref": "はい、ということで、こんな感じで、まあ、えっと、ハロハピだったりとか、迷子だったりとか、アフターグローの方々は、あの、いらっしゃらないという結果だったんですけど、え、戦国ユノさんは2枚出ました。そして。",
+  "zh_ref": "好的，就是这样，大概，那个，Hello, Happy World!啊、MyGO!!!!!啊、Afterglow的成员们，那个，结果都没有出现，诶，战国由乃出了两张。然后。",
+  "chunk_start_s": 962.29,
+  "chunk_end_s": 976.09,
+  "duration_s": 13.8,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_160_b_avemujica",
+  "split": "dense-20",
+  "group": "b_avemujica",
+  "label": "pos",
+  "variant": "アベムジカ",
+  "ja_ref": "アベムジカ、オブリビオニスのクリティカルトリガーのサインも引くことができました。で、サインはね、もう一枚、あのロゼリアのりさのサインも引けました。はい、もうとんでもない引きですよ。こんなことがあっていいのか。もう比率としてはだいぶ偏ってはいて、ちょっと無限大ミュータイプも、あの、これからは峰月律さんと戦国ユノさん二人でやらせていただくことになるんですけど。",
+  "zh_ref": "Ave Mujica的Oblivionis的暴击触发签名卡也抽到了。然后签名卡呢，还有一张，那个Roselia的莉莎的签名也抽到了。是的，这抽卡运气真是不得了。这种事真的可以发生吗。比例上来说已经相当偏了，而且梦限大MewType今后也要由峰月律和战国由诺两个人来撑了。",
+  "chunk_start_s": 976.71,
+  "chunk_end_s": 1003.11,
+  "duration_s": 26.4,
+  "allowed_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "name_forms_zh": [
+   "Ave Mujica",
+   "AveMujica"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_160_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "峰月律",
+  "ja_ref": "アベムジカ、オブリビオニスのクリティカルトリガーのサインも引くことができました。で、サインはね、もう一枚、あのロゼリアのりさのサインも引けました。はい、もうとんでもない引きですよ。こんなことがあっていいのか。もう比率としてはだいぶ偏ってはいて、ちょっと無限大ミュータイプも、あの、これからは峰月律さんと戦国ユノさん二人でやらせていただくことになるんですけど。",
+  "zh_ref": "Ave Mujica的Oblivionis的暴击触发签名卡也抽到了。然后签名卡呢，还有一张，那个Roselia的莉莎的签名也抽到了。是的，这抽卡运气真是不得了。这种事真的可以发生吗。比例上来说已经相当偏了，而且梦限大MewType今后也要由峰月律和战国由诺两个人来撑了。",
+  "chunk_start_s": 976.71,
+  "chunk_end_s": 1003.11,
+  "duration_s": 26.4,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_160_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ユノさん",
+  "ja_ref": "アベムジカ、オブリビオニスのクリティカルトリガーのサインも引くことができました。で、サインはね、もう一枚、あのロゼリアのりさのサインも引けました。はい、もうとんでもない引きですよ。こんなことがあっていいのか。もう比率としてはだいぶ偏ってはいて、ちょっと無限大ミュータイプも、あの、これからは峰月律さんと戦国ユノさん二人でやらせていただくことになるんですけど。",
+  "zh_ref": "Ave Mujica的Oblivionis的暴击触发签名卡也抽到了。然后签名卡呢，还有一张，那个Roselia的莉莎的签名也抽到了。是的，这抽卡运气真是不得了。这种事真的可以发生吗。比例上来说已经相当偏了，而且梦限大MewType今后也要由峰月律和战国由诺两个人来撑了。",
+  "chunk_start_s": 976.71,
+  "chunk_end_s": 1003.11,
+  "duration_s": 26.4,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_160_b_roselia",
+  "split": "dense-20",
+  "group": "b_roselia",
+  "label": "pos",
+  "variant": "ロゼリア",
+  "ja_ref": "アベムジカ、オブリビオニスのクリティカルトリガーのサインも引くことができました。で、サインはね、もう一枚、あのロゼリアのりさのサインも引けました。はい、もうとんでもない引きですよ。こんなことがあっていいのか。もう比率としてはだいぶ偏ってはいて、ちょっと無限大ミュータイプも、あの、これからは峰月律さんと戦国ユノさん二人でやらせていただくことになるんですけど。",
+  "zh_ref": "Ave Mujica的Oblivionis的暴击触发签名卡也抽到了。然后签名卡呢，还有一张，那个Roselia的莉莎的签名也抽到了。是的，这抽卡运气真是不得了。这种事真的可以发生吗。比例上来说已经相当偏了，而且梦限大MewType今后也要由峰月律和战国由诺两个人来撑了。",
+  "chunk_start_s": 976.71,
+  "chunk_end_s": 1003.11,
+  "duration_s": 26.4,
+  "allowed_zh": [
+   "Roselia"
+  ],
+  "name_forms_zh": [
+   "Roselia"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_160_b_mewtype",
+  "split": "dense-20",
+  "group": "b_mewtype",
+  "label": "pos",
+  "variant": "ミュータイプ",
+  "ja_ref": "アベムジカ、オブリビオニスのクリティカルトリガーのサインも引くことができました。で、サインはね、もう一枚、あのロゼリアのりさのサインも引けました。はい、もうとんでもない引きですよ。こんなことがあっていいのか。もう比率としてはだいぶ偏ってはいて、ちょっと無限大ミュータイプも、あの、これからは峰月律さんと戦国ユノさん二人でやらせていただくことになるんですけど。",
+  "zh_ref": "Ave Mujica的Oblivionis的暴击触发签名卡也抽到了。然后签名卡呢，还有一张，那个Roselia的莉莎的签名也抽到了。是的，这抽卡运气真是不得了。这种事真的可以发生吗。比例上来说已经相当偏了，而且梦限大MewType今后也要由峰月律和战国由诺两个人来撑了。",
+  "chunk_start_s": 976.71,
+  "chunk_end_s": 1003.11,
+  "duration_s": 26.4,
+  "allowed_zh": [
+   "梦限大MewType",
+   "梦限大",
+   "MewType",
+   "梦限大Mewtype",
+   "Mewtype"
+  ],
+  "name_forms_zh": [
+   "梦限大",
+   "MewType",
+   "Mewtype"
+  ],
+  "confidence": "⚠️"
+ },
+ {
+  "sample_id": "dense20_161_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ゆのさん",
+  "ja_ref": "なんだよ、2人って。どういうこと？なんかかぶった？キャラも結構いて、リミリンが2枚とか、たいちゃんも2枚いるんですよ。でもそれ以外はかぶってはなくて、そのね、あのかぶったメンバーの中になんと戦国ユノさんもいるという。",
+  "zh_ref": "什么啊，两个人。怎么回事？是有什么重复了吗？角色也有不少重复的，Limilin有两张，小泰也有两张。不过除此之外就没有重复了，然后呢，那个，在重复的成员里面，竟然还有战国由乃。",
+  "chunk_start_s": 1003.65,
+  "chunk_end_s": 1020.52,
+  "duration_s": 16.87,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_162_b_popipa",
+  "split": "dense-20",
+  "group": "b_popipa",
+  "label": "pos",
+  "variant": "ポッピンパーティー",
+  "ja_ref": "なんかだいぶピンク、もういっそのことポッピンパーティーみたいな顔しとこうかな。",
+  "zh_ref": "感觉粉色好多啊，干脆弄成Poppin'Party那样的阵容好了。",
+  "chunk_start_s": 1021.29,
+  "chunk_end_s": 1026.05,
+  "duration_s": 4.76,
+  "allowed_zh": [
+   "Poppin'Party",
+   "Poppin Party",
+   "Popipa",
+   "PoppinParty"
+  ],
+  "name_forms_zh": [
+   "Poppin'Party",
+   "Poppin Party",
+   "PoppinParty",
+   "Popipa"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_169_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ゆのさん",
+  "ja_ref": "え、ちょっと待って、戦国ゆのさんが被っていますよ。はい、こんにちは。えっとですね、カートン、もうひと、もうひとカートンあります。",
+  "zh_ref": "诶，等一下，和战国由乃撞上了哦。好的，你好。那个呢，还有一箱，还有、还有一箱。",
+  "chunk_start_s": 1065.27,
+  "chunk_end_s": 1075.32,
+  "duration_s": 10.05,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_179_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ゆのさん",
+  "ja_ref": "はい、ちょっとまあこのね、素敵な結果を胸に残りのボーカルだったりとか、まあそうだね、ゆのさん出したいね、あとは。",
+  "zh_ref": "好的，那么就把这个美好的结果记在心里，剩下的就是主唱部分之类的了，对啊，接下来想让由乃出场呢。",
+  "chunk_start_s": 1179.44,
+  "chunk_end_s": 1190.36,
+  "duration_s": 10.92,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_180_p_ritsu",
+  "split": "dense-20",
+  "group": "p_ritsu",
+  "label": "pos",
+  "variant": "峰月律",
+  "ja_ref": "えっと、アモーリスもお迎えに行きたいし、ちょっと他の夢限大メンバーも今のところ、あの戦国ユノさんと峰月律さんの二人でね、あのバンド編。",
+  "zh_ref": "那个，我也想去接阿莫里斯，而且目前梦限大的其他成员，那个，是由战国由乃和峰月律两个人组成的乐队编制。",
+  "chunk_start_s": 1191.34,
+  "chunk_end_s": 1200.16,
+  "duration_s": 8.82,
+  "allowed_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "name_forms_zh": [
+   "律",
+   "律酱",
+   "师傅"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_180_p_yuno",
+  "split": "dense-20",
+  "group": "p_yuno",
+  "label": "pos",
+  "variant": "ユノさん",
+  "ja_ref": "えっと、アモーリスもお迎えに行きたいし、ちょっと他の夢限大メンバーも今のところ、あの戦国ユノさんと峰月律さんの二人でね、あのバンド編。",
+  "zh_ref": "那个，我也想去接阿莫里斯，而且目前梦限大的其他成员，那个，是由战国由乃和峰月律两个人组成的乐队编制。",
+  "chunk_start_s": 1191.34,
+  "chunk_end_s": 1200.16,
+  "duration_s": 8.82,
+  "allowed_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "name_forms_zh": [
+   "由乃",
+   "由乃亲",
+   "由乃酱"
+  ],
+  "confidence": ""
+ },
+ {
+  "sample_id": "dense20_180_b_mewtype",
+  "split": "dense-20",
+  "group": "b_mewtype",
+  "label": "pos",
+  "variant": "夢見た",
+  "ja_ref": "えっと、アモーリスもお迎えに行きたいし、ちょっと他の夢限大メンバーも今のところ、あの戦国ユノさんと峰月律さんの二人でね、あのバンド編。",
+  "zh_ref": "那个，我也想去接阿莫里斯，而且目前梦限大的其他成员，那个，是由战国由乃和峰月律两个人组成的乐队编制。",
+  "chunk_start_s": 1191.34,
+  "chunk_end_s": 1200.16,
+  "duration_s": 8.82,
+  "allowed_zh": [
+   "梦限大MewType",
+   "梦限大",
+   "MewType",
+   "梦限大Mewtype",
+   "Mewtype"
+  ],
+  "name_forms_zh": [
+   "梦限大",
+   "MewType",
+   "Mewtype"
+  ],
+  "confidence": ""
+ }
+]
