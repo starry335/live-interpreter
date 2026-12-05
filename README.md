@@ -1,12 +1,10 @@
 # 电脑画面和声音同声传译工具
 
-**v0.3.2**：安装后默认启用内置热词表，支持自行添加固定译法；自动记忆 API Key、Workspace ID 和字幕设置，并修复插件字幕过期问题。[下载正式版](https://github.com/starry335/live-interpreter/releases/tag/v0.3.2)。
+**v0.5.0**：实时字幕改为「边说边出稳定块」，专名改为候选召回 + 决策模型判定；新增 Qwen3.1 流式识别、ASR 看门狗/Paraformer 备份、单应用音频、字幕背景与排版、浏览器插件外观同步、多显示器支持。[下载正式版](https://github.com/starry335/live-interpreter/releases/tag/v0.5.0)。
 
-这个目录包含一个电脑同传工具，可以采集电脑音频，实时识别、翻译，并把字幕显示在透明置顶窗口中。v0.3.0 图形界面默认使用阿里云 Paraformer-Realtime-V2 + Qwen-MT-Plus，也保留 Qwen3.5 / Qwen3.8 LiveTranslate、Gummy 和 FunASR 本地识别模式。
+这个目录包含一个电脑同传工具，可以采集电脑音频、单应用音频或 Edge 标签页，实时识别、翻译，并把字幕显示在透明置顶窗口或浏览器插件中。默认使用 Paraformer-Realtime-V2 + qwen3.8-max；可选 Qwen3.1 streaming ASR、Gummy 和 FunASR 本地识别。Qwen3.5/Qwen3.8 LiveTranslate 实验引擎已移除，相关评测仅保留在仓库历史/报告中。
 
-v0.3.0 新增 `qwen3.8-live`：在启动器的 ASR 下拉框中选择，填写北京或新加坡地域对应的 API Key 和 Workspace ID。该模式自动识别源语言、自动分句，原文识别始终开启，仅请求文字输出；source 和断句静音控件不适用于此模式。支持 Edge 当前标签页、画面辅助和桌面字幕，仍可切回 `qwen3.5-live` 对比测试。
-
-v0.3.0 新增 `paraformer-mt`：使用 `paraformer-realtime-v2` 识别、默认 `qwen-mt-plus` 翻译，可切换到 `qwen-mt-lite` 等模型。选择北京地域、北京 API Key，source 设为 `ja`、target 设为 `Chinese`，断句静音初始设为 `500` 毫秒。Workspace ID 可选；填写后使用业务空间专属域名，留空使用仍可用的公共域名。支持 Edge 当前标签页和默认电脑声音，仅处理音频，不上传画面；未结束的句子只更新原文，确认句末后只翻译一次，不自动重试付费翻译请求。关闭“启用翻译”时只做识别。
+实时字幕采用「一个 VAD 句 = 一个显示块」：已显示的前缀锁定，长句在块内逐行滚动；短碎片自动合并；空行和等待点不会顶动历史。字幕支持背景卡片/逐行背景、颜色透明度、左中右对齐、字距/字宽、描边，并可在运行时实时调整。浏览器插件同步主程序外观；启动器支持按应用采集音频，透明窗口可放置在主屏左侧或上方的副屏。
 
 此模式的最终原文、译文、翻译耗时、请求 Token 和每个会话的用量汇总保存到工作目录 `paraformer_mt.jsonl`（2 MB 轮换，保留两个备份）；重连原因仍在 `cloud_recovery.log`。汇总中的 `audio_sent_seconds` 是本机上传量，`asr_billed_seconds` 是服务端最后报告的时长，最终扣费以阿里云账单为准。鉴权或模型配置错误会停止本模式；临时翻译失败会显示原文并记入日志。
 
@@ -36,7 +34,7 @@ v0.3.0 在 `paraformer-mt` 下增加“翻译模型”下拉框：`qwen-mt-lite`
 
 从 [GitHub 最新发行版](https://github.com/starry335/live-interpreter/releases/latest) 下载 `LiveInterpreter-Setup-v0.3.1.exe` 后直接安装。安装版自带 Python 运行时、透明字幕界面、Edge 扩展和云端连接组件，不需要安装 Conda、Python、FFmpeg 或本地模型。
 
-升级前先停止同传并关闭旧版软件，然后覆盖安装。免安装版请完整解压到新目录，从 `launcher/LiveInterpreter.exe` 启动。Edge 扩展更新后请在扩展管理页重新加载，并刷新视频标签页。默认组合仅支持北京地域；需要自己的百炼 API Key，Workspace ID 可选，模型须具备调用权限。切回 Qwen LiveTranslate 时仍需填写 Workspace ID。
+升级前先停止同传并关闭旧版软件，然后覆盖安装。免安装版请完整解压到新目录，从 `LiveInterpreter.exe` 启动。Edge 扩展更新后请在扩展管理页重新加载，并刷新视频标签页。默认组合仅支持北京地域；需要自己的百炼 API Key，Workspace ID 可选，模型须具备调用权限。
 
 更新公告可在仓库 Releases 查看；也可在 GitHub 点击 Watch → Custom → Releases 订阅发布通知。旧版没有内置推送通道，发布不会自动更新已安装的软件。
 
@@ -46,14 +44,14 @@ v0.3.0 在 `paraformer-mt` 下增加“翻译模型”下拉框：`qwen-mt-lite`
 
 安装版支持：
 
-- 阿里云 `Qwen3.5 / Qwen3.8 LiveTranslate` 实时文本同传和画面辅助。
+- 阿里云 `Qwen3.1-audio` 流式识别 + 文本翻译（分块连续字幕、低虚警/精确热词）。
 - 阿里云 `Gummy Realtime` 实时语音翻译。
 - 阿里云 `Paraformer-Realtime-V2` + 六种可选文本翻译模型，附收费对比与模型选择入口。
 - Windows 默认电脑声音（WASAPI Loopback）。
 - Edge 当前标签页独立音频、网页内字幕和可选画面辅助。
 - 桌面透明字幕悬浮窗。
 
-启动后直接填写阿里云百炼 API Key；Qwen LiveTranslate 还需要填写同地域的 Workspace ID。凭证只传给本次后台进程，不写入安装目录或仓库。
+启动后直接填写阿里云百炼 API Key；Qwen3.1 streaming 可填写同地域的 Workspace ID 以获得更稳定的专属连接（不填也可走公共域名）。凭证只传给本次后台进程，不写入安装目录或仓库。
 
 安装版不包含 FunASR、Nemotron、本地 Qwen 模型和屏幕录制所需的 FFmpeg。这些本地开发功能仍可从源码运行，并通过环境变量指定已有环境：
 
@@ -86,9 +84,7 @@ Live Interpreter
 
 扩展只发送当前标签页的 16 kHz 单声道音频，不会采集桌面或其他软件的声音。直播软件只需选择该 Edge 窗口；字幕已在网页内部，因此无需显示器采集。原生全屏同样支持，画中画窗口不支持页面字幕覆盖。
 
-启用“画面辅助”后，扩展还会把当前标签页画面压缩为最长边 960px 的 JPEG，约每秒上传 1 张，为 Qwen LiveTranslate 提供动画角色、屏幕文字和场景上下文。关闭该选项时扩展不会申请视频轨道，也不会上传截图。画面辅助只在 `qwen3.5-live` 或 `qwen3.8-live` 与 Edge 当前标签页模式组合下生效。
-
-使用 Qwen3.5 LiveTranslate 前，在启动器中填写同一阿里云百炼地域下的 API Key、Workspace ID，并选择 `beijing` 或 `singapore`。凭证只会传入本次运行的子进程，不会保存到项目文件。该模式固定请求纯文本输出，不会生成或播放中文语音。
+Qwen3.5/Qwen3.8 LiveTranslate 已从产品移除；当前标签页音频可配合 Paraformer 或 Qwen3.1 streaming / Gummy 使用。插件字幕会同步主程序的背景、颜色、字体、描边、字距、字宽和对齐设置。
 
 优先选择音频设备：
 
@@ -126,7 +122,7 @@ Live Interpreter
 - 右键关闭窗口并停止同传，也可以点面板右上角 `×`。
 - 浏览器字幕页仍会同时启动，地址是 `http://127.0.0.1:8765`。
 
-Qwen3.5 LiveTranslate 和 Gummy 模式会持续发送 16 kHz 单声道 PCM，并直接显示云端返回的中间翻译和最终翻译。FunASR/Qwen 本地模式首次加载模型会比较慢。
+Qwen3.1 streaming、Paraformer 和 Gummy 模式会持续发送 16 kHz 单声道 PCM，并直接显示云端返回的中间翻译和最终翻译。FunASR/Qwen 本地模式首次加载模型会比较慢。
 
 ## 3. 原文显示
 
@@ -226,8 +222,8 @@ API Key 使用当前 Windows 用户的 DPAPI 加密保存，文件中不写入�
 ```text
 --source-language auto      源语言，支持 auto/zh/en/ja/ko/yue
 --target-language Chinese   翻译目标语言
---asr-engine qwen3.5-live   阿里云 Qwen3.5 LiveTranslate 实时文本翻译（默认）
---asr-engine qwen3.8-live   阿里云 Qwen3.8 LiveTranslate 实时文本翻译（源语言自动识别）
+--asr-engine paraformer-mt 阿里云 Paraformer-Realtime-V2 + 文本 MT（默认）
+--asr-engine qwen3.1-audio 阿里云 Qwen3.1 streaming ASR + MT（分块字幕）
 --aliyun-workspace-id xxx   阿里云百炼 Workspace ID
 --aliyun-region beijing     服务地域，可选 beijing/singapore
 --visual-input              启用 Edge 当前标签页低频画面辅助
@@ -272,7 +268,7 @@ Paraformer 基线分别是 1.77 s / 0.430 / 76.9% / 2.71 元/h。
 - FFmpeg：`E:\ANACONDA\envs\funasr_py38\Library\bin\ffmpeg.exe`
 - ASR：`E:\FunAsr\models\models\iic\SenseVoiceSmall`
 - 本地翻译：`E:\FunAsr\models\Qwen\Qwen2___5-3B-Instruct-GPTQ-Int4`
-- 云端实时翻译：阿里云百炼 `qwen3.5-livetranslate-flash-realtime` 或 `gummy-realtime-v1`
+- 云端实时翻译：阿里云百炼 Paraformer-Realtime-V2、Qwen3.1 streaming 或 `gummy-realtime-v1`
 - 云端连接：`websocket-client 1.8.0`
 
 云端实时模式需要联网并按阿里云百炼实际用量计费；本地模式不消耗云端调用额度。
