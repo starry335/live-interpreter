@@ -17,11 +17,12 @@ a = Analysis(
     datas=collect_data_files('certifi') + [
         (str(ROOT / 'hotwords' / 'yumemita_bangdream_strict.txt'), 'hotwords'),
         (str(ROOT / 'hotwords' / 'yumemita_bangdream.txt'), 'hotwords'),
+        (str(ROOT / 'tools' / 'ProcessAudio.exe'), 'tools'),
     ],
     hiddenimports=['certifi', 'websocket', 'tkinter', 'tkinter.font', 'hotwords',
                    'runtime_safety', 'overlay_style', 'alpha_subtitle_window', 'subtitle_lines',
                    'asr_fallback', 'qwen_asr_stream_worker', 'qwen_livetranslate_worker',
-                   'chunk_committer', 'chunk_decision'],
+                   'chunk_committer', 'chunk_decision', 'subtitle_appearance'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

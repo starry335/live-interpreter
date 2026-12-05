@@ -23,9 +23,10 @@ import hotwords
 import launcher_settings
 import overlay_style
 import runtime_safety
+import subtitle_appearance
 
 
-APP_VERSION = "0.4.5-dev14-20261128"
+APP_VERSION = "0.5.0-rc1-20261205"
 APP_TITLE = f"Live Interpreter v{APP_VERSION}"
 
 # The hotword editor groups entries by the same sections the file format uses.
@@ -296,6 +297,18 @@ class Launcher:
         self.overlay_font = StringVar(value=overlay_style.DEFAULT_FONT_LABEL)
         self.overlay_color = StringVar(value=overlay_style.DEFAULT_LABEL)
         self.overlay_hold_seconds = StringVar(value="8")
+        self.appearance_path = self.settings_path.with_name(subtitle_appearance.FILENAME)
+        saved_appearance = subtitle_appearance.load(self.appearance_path)
+        self.caption_background = StringVar(value=str(saved_appearance["caption_background"]))
+        self.caption_opacity = StringVar(value=str(saved_appearance["caption_opacity"]))
+        self.caption_align = StringVar(value=str(saved_appearance["caption_align"]))
+        self.caption_presentation = StringVar(value=str(saved_appearance["caption_presentation"]))
+        self.caption_corners = StringVar(value=str(saved_appearance["caption_corners"]))
+        self.caption_spacing = StringVar(value=str(saved_appearance["caption_spacing"]))
+        self.caption_width = StringVar(value=str(saved_appearance["caption_width"]))
+        self.caption_ink = StringVar(value=str(saved_appearance["caption_ink"]))
+        self.outline_color = StringVar(value=str(saved_appearance["outline_color"]))
+        self.outline_percent = StringVar(value=str(saved_appearance["outline_percent"]))
         self.port = StringVar(value="8765")
         self.overlay_enabled = BooleanVar(value=True)
         self.overlay_mode = StringVar(value=next((label for label, mode in OVERLAY_MODES.items()
@@ -310,12 +323,30 @@ class Launcher:
         self.precision_hotwords = BooleanVar(value=True)
         self._backup_forced = False
         self._backup_saved = True
+        self._reconfigure_timer = None
+        self._restart_events_path: Path | None = None
+        self._starting = False
 
         self._build_ui()
         self.restore_settings()
         self.refresh_devices()
         for name in (*STRING_SETTINGS, *BOOL_SETTINGS):
             getattr(self, name).trace_add("write", self.schedule_settings_save)
+        for variable in (self.caption_background, self.caption_opacity, self.caption_align,
+                         self.caption_presentation, self.caption_corners,
+                         self.caption_spacing, self.caption_width, self.caption_ink,
+                         self.outline_color, self.outline_percent,
+                         self.overlay_font_size, self.overlay_hold_seconds,
+                         self.overlay_show_source):
+            variable.trace_add("write", lambda *unused: self.publish_appearance())
+        self.publish_appearance()
+        for name in ("audio_device", "asr_engine", "mt_model", "source_language",
+                     "target_language", "aliyun_workspace_id", "aliyun_region",
+                     "gummy_max_end_silence", "chunk_seconds", "port", "overlay_mode",
+                     "hotwords", "translate_enabled", "visual_enabled", "asr_backup",
+                     "core_name_decision", "chunk_commit", "precision_hotwords",
+                     "hotword_mewtype", "hotword_bangdream", "hotword_family"):
+            getattr(self, name).trace_add("write", self.schedule_live_reconfigure)
         self.overlay_color.trace_add("write", lambda *unused: self.update_color_swatch())
         self.hotwords.trace_add("write", lambda *unused: self.update_hotword_group_state())
         self.aliyun_api_key.trace_add("write", self.api_key_changed)
@@ -459,6 +490,288 @@ class Launcher:
         self._settings_save_failed = False
         return True
 
+    def publish_appearance(self) -> None:
+        if not hasattr(self, "caption_background"):
+            return
+        try:
+            subtitle_appearance.save(self.appearance_path, {
+                "caption_background": self.caption_background.get(),
+                "caption_opacity": self.caption_opacity.get(),
+                "caption_align": self.caption_align.get(),
+                "caption_presentation": self.caption_presentation.get(),
+                "caption_corners": self.caption_corners.get(),
+                "caption_spacing": self.caption_spacing.get(),
+                "caption_width": self.caption_width.get(),
+                "caption_ink": self.caption_ink.get(),
+                "outline_color": self.outline_color.get(),
+                "outline_percent": self.outline_percent.get(),
+                "overlay_font_size": self.overlay_font_size.get(),
+                "overlay_hold_seconds": self.overlay_hold_seconds.get(),
+                "overlay_show_source": self.overlay_show_source.get(),
+                "overlay_color": self.overlay_color.get(),
+                "overlay_style": "gradient" if self.overlay_color.get() == overlay_style.GRADIENT_LABEL else "solid",
+                "overlay_font": overlay_style.normalize_font(self.overlay_font.get()),
+            })
+        except (OSError, ValueError) as exc:
+            if not getattr(self, "_appearance_save_failed", False):
+                self._appearance_save_failed = True
+                self.add_log(f"实时字幕外观写入失败：{exc}")
+
+    def schedule_live_reconfigure(self, *_unused) -> None:
+        if self._starting or not self.is_running():
+            return
+        if self._reconfigure_timer is not None:
+            try:
+                self.root.after_cancel(self._reconfigure_timer)
+            except Exception:
+                pass
+        self._reconfigure_timer = self.root.after(900, self.reconfigure)
+
+    def reconfigure(self) -> None:
+        self._reconfigure_timer = None
+        if not self.is_running():
+            return
+        events = []
+        try:
+            with urllib.request.urlopen(
+                    f"http://127.0.0.1:{int(self.port.get() or '8765')}/events",
+                    timeout=2) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            events = [item for item in payload.get("events", [])
+                      if isinstance(item, dict) and item.get("final")]
+        except (OSError, ValueError, urllib.error.URLError):
+            events = []
+        if events:
+            path = Path(self.work_dir.get() or (ROOT / "runtime")) / "restart_events.json"
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(events[-100:], ensure_ascii=False),
+                                encoding="utf-8")
+                self._restart_events_path = path
+            except OSError:
+                self._restart_events_path = None
+        self.add_log("正在应用实时设置，音频会短暂中断；已确认字幕会保留。")
+        self.stop()
+        self.root.after(250, self._restart_after_reconfigure)
+
+    def _restart_after_reconfigure(self) -> None:
+        if self.is_running():
+            self.root.after(250, self._restart_after_reconfigure)
+            return
+        self.start()
+        if not hasattr(self, "caption_background"):
+            return
+        try:
+            subtitle_appearance.save(self.appearance_path, {
+                "caption_background": self.caption_background.get(),
+                "caption_opacity": self.caption_opacity.get(),
+                "caption_align": self.caption_align.get(),
+                "caption_presentation": self.caption_presentation.get(),
+                "caption_corners": self.caption_corners.get(),
+                "caption_spacing": self.caption_spacing.get(),
+                "caption_width": self.caption_width.get(),
+                "caption_ink": self.caption_ink.get(),
+                "outline_color": self.outline_color.get(),
+                "outline_percent": self.outline_percent.get(),
+                "overlay_font_size": self.overlay_font_size.get(),
+                "overlay_hold_seconds": self.overlay_hold_seconds.get(),
+                "overlay_show_source": self.overlay_show_source.get(),
+                "overlay_color": self.overlay_color.get(),
+                "overlay_style": "gradient" if self.overlay_color.get() == overlay_style.GRADIENT_LABEL else "solid",
+                "overlay_font": overlay_style.normalize_font(self.overlay_font.get()),
+            })
+        except (OSError, ValueError) as exc:
+            if not getattr(self, "_appearance_save_failed", False):
+                self._appearance_save_failed = True
+                self.add_log(f"实时字幕外观写入失败：{exc}")
+
+    def _pick_color(self, variable: StringVar, title: str) -> None:
+        selected = self.root.tk.call("tk_chooseColor", "-initialcolor",
+                                     variable.get() or "#1A1A1E", "-title", title,
+                                     "-parent", str(self.root))
+        if selected:
+            variable.set(str(selected).upper())
+
+    def show_layout_dialog(self) -> None:
+        dialog = Toplevel(self.root)
+        dialog.title("字幕背景与排版")
+        dialog.transient(self.root)
+        pane = ttk.Frame(dialog, padding=14)
+        pane.pack(fill=BOTH, expand=True)
+        align_labels = {"左侧": "left", "居中": "center", "右侧": "right"}
+        presentation_labels = {"整块字幕卡片": "card", "逐行背景": "lines"}
+        corner_labels = {"圆角": "round", "直角": "square"}
+        align_display = StringVar(value=next(
+            (label for label, value in align_labels.items() if value == self.caption_align.get()),
+            "居中"))
+        presentation_display = StringVar(value=next(
+            (label for label, value in presentation_labels.items()
+             if value == self.caption_presentation.get()), "整块字幕卡片"))
+        corner_display = StringVar(value=next(
+            (label for label, value in corner_labels.items() if value == self.caption_corners.get()),
+            "圆角"))
+        align_display.trace_add("write", lambda *unused: self.caption_align.set(
+            align_labels.get(align_display.get(), "center")))
+        presentation_display.trace_add("write", lambda *unused: self.caption_presentation.set(
+            presentation_labels.get(presentation_display.get(), "card")))
+        corner_display.trace_add("write", lambda *unused: self.caption_corners.set(
+            corner_labels.get(corner_display.get(), "round")))
+        rows = (
+            ("背景颜色", lambda row: ttk.Button(
+                pane, textvariable=self.caption_background,
+                command=lambda: self._pick_color(self.caption_background, "选择字幕背景颜色")
+            ).grid(row=row, column=1, sticky="ew"), None),
+            ("背景不透明度（%，0 为隐藏）", lambda row: ttk.Spinbox(
+                pane, from_=0, to=100, textvariable=self.caption_opacity, width=10
+            ).grid(row=row, column=1, sticky="w"), None),
+            ("字幕对齐", lambda row: ttk.Combobox(
+                pane, textvariable=align_display, values=tuple(align_labels),
+                state="readonly", width=12
+            ).grid(row=row, column=1, sticky="w"), None),
+            ("背景样式", lambda row: ttk.Combobox(
+                pane, textvariable=presentation_display, values=tuple(presentation_labels),
+                state="readonly", width=12
+            ).grid(row=row, column=1, sticky="w"), None),
+            ("边角", lambda row: ttk.Combobox(
+                pane, textvariable=corner_display, values=tuple(corner_labels),
+                state="readonly", width=12
+            ).grid(row=row, column=1, sticky="w"), None),
+            ("字距（像素）", lambda row: ttk.Spinbox(
+                pane, from_=-4, to=20, textvariable=self.caption_spacing, width=10
+            ).grid(row=row, column=1, sticky="w"), None),
+            ("字宽（%）", lambda row: ttk.Spinbox(
+                pane, from_=50, to=180, textvariable=self.caption_width, width=10
+            ).grid(row=row, column=1, sticky="w"), None),
+        )
+        # Comboboxes display Chinese labels; convert to the stable English
+        # values used by the backend/extension before they are published.
+        def sync_display(*unused):
+            if self.caption_align.get() in align_labels:
+                self.caption_align.set(align_labels[self.caption_align.get()])
+            if self.caption_presentation.get() in presentation_labels:
+                self.caption_presentation.set(presentation_labels[self.caption_presentation.get()])
+            if self.caption_corners.get() in corner_labels:
+                self.caption_corners.set(corner_labels[self.caption_corners.get()])
+        for row, (label, build, _) in enumerate(rows):
+            ttk.Label(pane, text=label).grid(row=row, column=0, sticky="w", padx=(0, 16), pady=5)
+            build(row)
+        buttons = ttk.Frame(pane)
+        buttons.grid(row=len(rows), column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        def reset():
+            self.caption_background.set("#1A1A1E")
+            self.caption_opacity.set("78")
+            self.caption_align.set("center")
+            self.caption_presentation.set("card")
+            self.caption_corners.set("round")
+            self.caption_spacing.set("0")
+            self.caption_width.set("100")
+            self.caption_ink.set("")
+            align_display.set("居中")
+            presentation_display.set("整块字幕卡片")
+            corner_display.set("圆角")
+        ttk.Button(buttons, text="恢复默认", command=reset).pack(side=LEFT)
+        ttk.Button(buttons, text="完成", command=dialog.destroy).pack(side=RIGHT)
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+
+    def show_outline_dialog(self) -> None:
+        dialog = Toplevel(self.root)
+        dialog.title("字幕描边")
+        dialog.transient(self.root)
+        pane = ttk.Frame(dialog, padding=12)
+        pane.pack(fill=BOTH, expand=True)
+        ttk.Label(pane, text="粗细（%，0 为关闭）").grid(row=0, column=0, sticky="w", pady=5)
+        ttk.Spinbox(pane, from_=0, to=250, textvariable=self.outline_percent,
+                    width=8).grid(row=0, column=1, sticky="w")
+        ttk.Label(pane, text="描边颜色").grid(row=1, column=0, sticky="w", pady=5)
+        ttk.Button(pane, textvariable=self.outline_color,
+                   command=lambda: self._pick_color(self.outline_color, "选择描边颜色")
+                   ).grid(row=1, column=1, sticky="w")
+        ttk.Button(pane, text="恢复原版", command=lambda: (
+            self.outline_color.set(""), self.outline_percent.set("100"))
+                   ).grid(row=2, column=0, sticky="w", pady=(8, 0))
+        ttk.Button(pane, text="完成", command=dialog.destroy).grid(
+            row=2, column=1, sticky="e", pady=(8, 0))
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+
+    def choose_application(self) -> None:
+        if sys.platform == "win32" and sys.getwindowsversion().build < 20348:
+            messagebox.showerror(APP_TITLE, "按应用采集需要 Windows build 20348 或更新版本。")
+            return
+        helper = install_root() / "backend" / "ProcessAudio.exe"
+        if not helper.exists():
+            helper = app_dir() / "backend" / "ProcessAudio.exe"
+        if not helper.exists():
+            helper = install_root() / "tools" / "ProcessAudio.exe"
+        if not helper.exists():
+            helper = app_dir() / "tools" / "ProcessAudio.exe"
+        if not helper.exists():
+            helper = app_dir() / "ProcessAudio.exe"
+        if not helper.exists():
+            helper = resource_path("tools/ProcessAudio.exe")
+        if not helper.exists():
+            messagebox.showerror(APP_TITLE, "找不到 ProcessAudio.exe，请重新安装完整包。")
+            return
+        dialog = Toplevel(self.root)
+        dialog.title("选择要采集音频的应用")
+        dialog.geometry("680x400")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        pane = ttk.Frame(dialog, padding=12)
+        pane.pack(fill=BOTH, expand=True)
+        table = ttk.Treeview(pane, columns=("app", "pid", "title"),
+                             show="headings", selectmode="browse")
+        for column, title, width in (("app", "进程", 170), ("pid", "PID", 70), ("title", "窗口", 390)):
+            table.heading(column, text=title)
+            table.column(column, width=width, stretch=column == "title")
+        scrollbar = ttk.Scrollbar(pane, orient="vertical", command=table.yview)
+        table.configure(yscrollcommand=scrollbar.set)
+        pane.columnconfigure(0, weight=1)
+        pane.rowconfigure(0, weight=1)
+        table.grid(row=0, column=0, sticky="nsew")
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        rows = {}
+        def reload():
+            for row in table.get_children():
+                table.delete(row)
+            rows.clear()
+            try:
+                result = subprocess.run([str(helper), "--list"], check=True, timeout=4,
+                                        capture_output=True, text=True, encoding="utf-8",
+                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except (OSError, subprocess.SubprocessError) as exc:
+                messagebox.showerror(APP_TITLE, f"无法读取应用列表：{exc}", parent=dialog)
+                return
+            for line in result.stdout.splitlines():
+                fields = line.split("\t")
+                if len(fields) != 4 or fields[0] in rows or fields[0] == str(os.getpid()):
+                    continue
+                pid, created, executable, title = fields
+                row = table.insert("", END, values=(executable, pid, title))
+                rows[pid] = (created, executable)
+        def select(event=None):
+            selected = table.selection()
+            if not selected:
+                return
+            pid = str(table.item(selected[0], "values")[1])
+            created, executable = rows[pid]
+            display = f"应用音频 · {executable} (PID {pid})"
+            raw = f"应用音频 [{pid}:{created}] {executable}"
+            self._application_device = (display, raw)
+            values = [v for v in self.device_combo["values"] if not str(v).startswith("应用音频")]
+            values.append(display)
+            self.device_combo.configure(values=tuple(values))
+            self.audio_device.set(display)
+            self.add_log(f"应用音频：{executable}（PID {pid}）")
+            dialog.destroy()
+        buttons = ttk.Frame(pane)
+        buttons.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        ttk.Button(buttons, text="刷新", command=reload).pack(side=LEFT)
+        ttk.Button(buttons, text="取消", command=dialog.destroy).pack(side=RIGHT)
+        ttk.Button(buttons, text="选择", command=select).pack(side=RIGHT, padx=(0, 8))
+        table.bind("<Double-1>", select)
+        table.bind("<Return>", select)
+        reload()
+
     def _build_ui(self) -> None:
         root = ttk.Frame(self.root, padding=14)
         root.pack(fill=BOTH, expand=True)
@@ -482,6 +795,7 @@ class Launcher:
         device_buttons.grid(row=0, column=2, padx=(8, 0), pady=4)
         ttk.Button(device_buttons, text="刷新", command=self.refresh_devices).pack(side=LEFT)
         ttk.Button(device_buttons, text="测试音量", command=self.test_audio_level).pack(side=LEFT, padx=(8, 0))
+        ttk.Button(device_buttons, text="选择应用…", command=self.choose_application).pack(side=LEFT, padx=(8, 0))
 
         ttk.Label(recognize, text="目标语言").grid(row=1, column=0, sticky="w", padx=(0, 12), pady=4)
         language_box = ttk.Frame(recognize)
@@ -626,6 +940,10 @@ class Launcher:
             width=14,
         )
         self.font_combo.pack(side=LEFT, padx=(4, 0))
+        ttk.Button(subtitle_row, text="背景与排版…",
+                   command=self.show_layout_dialog).pack(side=LEFT, padx=(8, 0))
+        ttk.Button(subtitle_row, text="描边…",
+                   command=self.show_outline_dialog).pack(side=LEFT, padx=(4, 0))
 
         subtitle_options = ttk.Frame(subtitle)
         subtitle_options.pack(fill="x", pady=(6, 0))
@@ -1043,6 +1361,10 @@ class Launcher:
             messagebox.showerror(APP_TITLE, str(exc))
             return
         self.device_combo["values"] = devices
+        application = getattr(self, "_application_device", None)
+        if application and application[0] not in devices:
+            devices = [*devices, application[0]]
+            self.device_combo["values"] = devices
         if devices and self.audio_device.get() not in devices:
             previous = self.audio_device.get()
             preferred = LOOPBACK_LABEL if OVERLAY_MODES.get(self.overlay_mode.get()) == "alpha" else EDGE_TAB_LABEL
@@ -1224,6 +1546,14 @@ class Launcher:
                 path, _, _ = self.write_selected_hotwords()
                 cmd.extend(["--hotwords", str(path)])
                 self.add_log("热词表：未勾选内置分组，本次不加载热词。")
+        target = getattr(self, "_application_device", None)
+        if target:
+            try:
+                index = cmd.index("--audio-device") + 1
+                if cmd[index] == target[0]:
+                    cmd[index] = target[1]
+            except (ValueError, IndexError):
+                pass
         return cmd
 
     def audio_test_command(self) -> list[str]:
@@ -1260,6 +1590,7 @@ class Launcher:
         try:
             self.close_preview()
             env = child_environment()
+            env["LIVEINTERPRETER_SUBTITLE_APPEARANCE"] = str(self.appearance_path)
             env.pop("DASHSCOPE_API_KEY", None)
             env.pop("DASHSCOPE_WORKSPACE_ID", None)
             self.preview_process = subprocess.Popen(
@@ -1374,8 +1705,12 @@ class Launcher:
                 messagebox.showerror(APP_TITLE, "旧同传进程未能停止，请重新启动电脑后再试。")
                 return False
         try:
+            self._starting = True
             cmd = self.command()
             env = child_environment()
+            env["LIVEINTERPRETER_SUBTITLE_APPEARANCE"] = str(self.appearance_path)
+            if self._restart_events_path is not None:
+                env["LIVEINTERPRETER_RESTART_EVENTS"] = str(self._restart_events_path)
             api_key = self.aliyun_api_key.get().strip()
             if api_key:
                 env["DASHSCOPE_API_KEY"] = api_key
@@ -1394,9 +1729,12 @@ class Launcher:
                 env=env,
                 creationflags=child_creation_flags(),
             )
+            self._restart_events_path = None
         except Exception as exc:
             messagebox.showerror(APP_TITLE, str(exc))
             return False
+        finally:
+            self._starting = False
         self.start_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
         self.add_log(

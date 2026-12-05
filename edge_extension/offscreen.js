@@ -60,6 +60,7 @@ async function stopCapture() {
   audioContext = null;
   pendingPost = Promise.resolve();
   if (baseUrl) await post("/audio/stop").catch(() => {});
+  baseUrl = null;
 }
 
 function jpegFrame() {
@@ -84,8 +85,6 @@ async function uploadVisualFrame() {
 
 async function startCapture(streamId, nextBaseUrl, visualEnabled) {
   await stopCapture();
-  baseUrl = nextBaseUrl;
-  await post("/audio/start");
   mediaStream = await navigator.mediaDevices.getUserMedia({
     audio: {
       mandatory: {
@@ -103,6 +102,8 @@ async function startCapture(streamId, nextBaseUrl, visualEnabled) {
       }
     } : false
   });
+  baseUrl = nextBaseUrl;
+  await post("/audio/start");
   audioContext = new AudioContext();
   await audioContext.resume();
   source = audioContext.createMediaStreamSource(mediaStream);
@@ -127,7 +128,9 @@ async function startCapture(streamId, nextBaseUrl, visualEnabled) {
   };
   source.connect(processor);
   processor.connect(audioContext.destination);
-  mediaStream.getAudioTracks()[0].addEventListener("ended", stopCapture, { once: true });
+  mediaStream.getAudioTracks()[0].addEventListener("ended", () => {
+    if (generation === captureGeneration) chrome.runtime.sendMessage({ type: "stop-current-tab" });
+  }, { once: true });
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -141,7 +144,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   action.then(
     () => sendResponse({ ok: true }),
     (error) => {
-      chrome.runtime.sendMessage({ type: "capture-error", error: error.message });
       sendResponse({ ok: false, error: error.message });
     }
   );

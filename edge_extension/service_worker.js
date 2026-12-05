@@ -46,7 +46,8 @@ async function cleanupOverlay(tabId) {
 }
 
 async function ensureOffscreenDocument() {
-  if (await chrome.offscreen.hasDocument()) return;
+  const contexts = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] });
+  if (contexts.length) return;
   await chrome.offscreen.createDocument({
     url: "offscreen.html",
     reasons: ["USER_MEDIA"],
@@ -78,31 +79,38 @@ async function stopCapture() {
 
 async function startCapture(tabId) {
   const baseUrl = await backendUrl();
-  const response = await fetchWithTimeout(`${baseUrl}/events`, { cache: "no-store" });
+  const response = await fetchWithTimeout(`${baseUrl}/events`, { cache: "no-store" }).catch(() => {
+    throw new Error(`无法连接 ${baseUrl}，请检查主程序是否已开始同传，以及两端端口是否一致。`);
+  });
   if (!response.ok) throw new Error(`Live Interpreter backend returned HTTP ${response.status}.`);
   const health = await response.json();
   if (health.service !== "live-interpreter" || Number(health.api_version) < 2) {
-    throw new Error("主程序版本过旧，请关闭并重新打开 LiveInterpreter_Edge.exe。");
+    throw new Error("该端口不是兼容的 Live Interpreter 字幕服务。");
   }
 
+  if (health.browser_audio_enabled === false) {
+    throw new Error("请在主程序选择标签页音源，启动同传后再连接。");
+  }
   await stopCapture();
   await cleanupOverlay(tabId);
   await ensureOffscreenDocument();
   const streamId = await mediaStreamId(tabId);
   await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
-  await chrome.tabs.sendMessage(tabId, { type: "li-show" });
-  const captureResult = await withTimeout(chrome.runtime.sendMessage({
-    target: "offscreen",
-    type: "start-capture",
-    streamId,
-    baseUrl,
-    visualEnabled: Boolean(health.visual_enabled)
-  }), 10000);
-  if (!captureResult?.ok) {
+  try {
+    const captureResult = await withTimeout(chrome.runtime.sendMessage({
+      target: "offscreen",
+      type: "start-capture",
+      streamId,
+      baseUrl,
+      visualEnabled: Boolean(health.visual_enabled)
+    }), 10000);
+    if (!captureResult?.ok) throw new Error(captureResult?.error || "无法采集标签页音频。");
+    await chrome.storage.local.set({ capturingTabId: tabId });
+  } catch (error) {
+    await stopCapture();
     await cleanupOverlay(tabId);
-    throw new Error(captureResult?.error || "Unable to start tab audio capture.");
+    throw error;
   }
-  await chrome.storage.local.set({ capturingTabId: tabId });
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -142,6 +150,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const { capturingTabId } = await chrome.storage.local.get("capturingTabId");
+  if (capturingTabId === tabId) await stopCapture();
+});
+
+chrome.runtime.onStartup.addListener(() => chrome.storage.local.remove("capturingTabId"));
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+  if (changeInfo.status !== "loading") return;
   const { capturingTabId } = await chrome.storage.local.get("capturingTabId");
   if (capturingTabId === tabId) await stopCapture();
 });

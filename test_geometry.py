@@ -19,6 +19,13 @@ class WidenGeometryTests(unittest.TestCase):
         self.assertGreaterEqual(x, 0)
         self.assertLessEqual(x + width, 1920)
 
+    def test_negative_virtual_desktop_keeps_left_monitor_position(self):
+        width, _, x, _ = widen_overlay_geometry(
+            980, 280, -1500, 0, scale=1.2, screen_width=3840, screen_x=-1920)
+        self.assertEqual(width, 1176)
+        self.assertGreaterEqual(x, -1920)
+        self.assertLessEqual(x + width, 1920)
+
 
 if __name__ == "__main__":
     unittest.main()

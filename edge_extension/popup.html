@@ -18,7 +18,11 @@
 
     <label class="field">
       <span>本地端口</span>
-      <input id="port" type="number" min="1024" max="65535" value="8765">
+      <input id="port" type="number" min="1" max="65535" value="8765">
+    </label>
+    <label class="toggle">
+      <input id="follow-app" type="checkbox" checked>
+      <span>字号、停留和原文跟随主程序</span>
     </label>
     <label class="field">
       <span>字幕字号</span>
@@ -37,7 +41,7 @@
       <button id="start" class="primary">翻译当前标签页</button>
       <button id="stop" disabled>停止</button>
     </div>
-    <p class="note">先在 Live Interpreter 中选择“Edge 当前标签页”并启动同传。</p>
+    <p class="note">先在主程序选择标签页音源和云端实时引擎，再启动同传。</p>
   </main>
   <script src="popup.js"></script>
 </body>

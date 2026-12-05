@@ -26,10 +26,13 @@ import hotwords
 import overlay_style
 import runtime_safety
 import subtitle_lines
+import subtitle_appearance
 import subtitle_units
 
 
+APP_AUDIO_PATTERN = re.compile(r"^应用音频 \[(\d+):(\d+)\] .+$")
 ROOT = Path(__file__).resolve().parent
+PROCESS_AUDIO_HELPER = ROOT / "backend" / "ProcessAudio.exe"
 FUNASR_ROOT = Path(os.environ.get("FUNASR_ROOT", r"E:\FunAsr"))
 ENV_ROOT = Path(os.environ.get("LIVE_INTERPRETER_ENV", r"E:\ANACONDA\envs\funasr_py38"))
 GUMMY_WORKER = ROOT / "gummy_realtime_worker.py"
@@ -506,6 +509,22 @@ class State:
         self.events: List[Dict[str, object]] = []
         self.status = "starting"
         self.reconnecting_since: Optional[float] = None
+        saved = os.environ.pop("LIVEINTERPRETER_RESTART_EVENTS", "").strip()
+        if saved:
+            try:
+                records = json.loads(Path(saved).read_text(encoding="utf-8"))
+                now = time.monotonic()
+                for record in records[-100:] if isinstance(records, list) else []:
+                    if not isinstance(record, dict) or not record.get("final"):
+                        continue
+                    item = dict(record)
+                    item["final"] = True
+                    item["updated_at"] = now
+                    item["finalized_at"] = now
+                    self.events.append(item)
+                Path(saved).unlink(missing_ok=True)
+            except (OSError, ValueError):
+                pass
 
     def begin_reconnect(self) -> None:
         with self.lock:
@@ -970,6 +989,13 @@ def make_handler(
     browser_visual: Optional[BrowserVisualInput] = None,
     overlay_args: Optional[argparse.Namespace] = None,
 ):
+    appearance_path = subtitle_appearance.path_from_env()
+    if appearance_path is None and overlay_args is not None:
+        candidate = Path(getattr(overlay_args, "appearance_file", "") or
+                         (Path(getattr(overlay_args, "work_dir", ROOT)) /
+                          subtitle_appearance.FILENAME)).expanduser()
+        appearance_path = candidate
+    appearance_state = subtitle_appearance.LiveAppearance(appearance_path)
     class Handler(BaseHTTPRequestHandler):
         def respond(self, status: int, body: bytes = b"") -> None:
             self.send_response(status)
@@ -981,6 +1007,7 @@ def make_handler(
 
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
+            appearance = appearance_state.refresh()
             if path == "/overlay-state":
                 snapshot = state.snapshot()
                 text, source = compose_live_subtitles(
@@ -999,7 +1026,8 @@ def make_handler(
                     "color": "#FFFFFF" if style in {"normal", "default"} else theme,
                     "stroke": overlay_style.DARK_RIM if light else theme,
                     "style": style,
-                    "gradient": gradient}, ensure_ascii=False).encode("utf-8")
+                    "gradient": gradient,
+                    "appearance": appearance}, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
@@ -1010,6 +1038,10 @@ def make_handler(
             if self.path.startswith("/events"):
                 snapshot = state.snapshot()
                 snapshot["visual_enabled"] = bool(browser_visual and browser_visual.enabled)
+                snapshot["browser_audio_enabled"] = bool(
+                    overlay_args is not None
+                    and getattr(overlay_args, "audio_device", "") == BROWSER_DEVICE)
+                snapshot["appearance"] = appearance
                 body = json.dumps(snapshot, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1104,6 +1136,24 @@ async function refresh() {
     const data=await response.json();
     translation.textContent=data.text || ''; source.textContent=data.source || '';
     translation.style.fontSize=data.font_size+'px'; source.style.fontSize=Math.max(13,data.font_size*0.65)+'px';
+    const a=data.appearance || {};
+    if (a.caption_align) document.querySelector('main').style.textAlign=a.caption_align;
+    if (a.caption_ink) translation.style.color=a.caption_ink;
+    if (a.overlay_font || a.font) translation.style.fontFamily=JSON.stringify(a.overlay_font || a.font);
+    if (a.caption_spacing) translation.style.letterSpacing=(Number(a.caption_spacing)||0)+'px';
+    if (a.caption_width) {
+      const scale=Math.max(.5,Math.min(1.8,(Number(a.caption_width)||100)/100));
+      translation.style.width=(100/scale)+'%';
+      translation.style.transform='scaleX('+scale+')';
+      translation.style.transformOrigin='center';
+    }
+    if (a.caption_background) {
+      const opacity=Math.max(0,Math.min(100,Number(a.caption_opacity)||0));
+      const bg=a.caption_background + Math.round(opacity*2.55).toString(16).padStart(2,'0');
+      translation.style.background=opacity>0?bg:'transparent';
+      translation.style.borderRadius=a.caption_corners==='square'?'0':'12px';
+      translation.style.padding=opacity>0?'10px 18px':'0';
+    }
     const colour=data.color || '#FFFFFF';
     const stroke=data.stroke || '#FFFFFF';
     const outline=Math.max(1,data.font_size*0.0526);
@@ -1261,15 +1311,23 @@ def parse_geometry(value: str) -> Tuple[int, int, int, int]:
 
 def widen_overlay_geometry(width: int, height: int, x: int, y: int,
                            scale: float = 1.2,
-                           screen_width: Optional[int] = None
+                           screen_width: Optional[int] = None,
+                           screen_x: int = 0,
                            ) -> Tuple[int, int, int, int]:
-    """Widen the overlay around its centre, optionally clamping to the screen."""
+    """Widen the overlay around its centre, clamping to the virtual desktop.
+
+    ``screen_x`` is normally ``winfo_vrootx()``.  It lets a window on a monitor
+    left of / above the primary monitor keep its negative coordinates instead of
+    being forced back to (0, 0).
+    """
     new_width = max(480, int(round(max(1, width) * max(1.0, float(scale)))))
     new_x = int(round(x - (new_width - width) / 2))
     if screen_width is not None and screen_width > 0:
-        new_x = max(0, min(new_x, int(screen_width) - new_width))
+        left = int(screen_x)
+        right = left + int(screen_width) - new_width
+        new_x = max(left, min(new_x, right))
     else:
-        new_x = max(0, new_x)
+        new_x = max(int(screen_x), new_x)
     return new_width, int(height), new_x, int(y)
 
 
@@ -2284,6 +2342,31 @@ def iter_ready_chunks(chunks_dir: Path, processed: set, min_age: float, min_seco
 
 
 def start_audio_capture(audio_device: str, chunks_dir: Path, chunk_seconds: float) -> subprocess.Popen:
+    target = _app_audio_target(audio_device)
+    if target is not None:
+        chunks_dir.mkdir(parents=True, exist_ok=True)
+        child = _start_process_audio(target)
+        size = max(1, int(round(16000 * chunk_seconds)) * 2)
+
+        def pump() -> None:
+            index = 0
+            while True:
+                data = child.stdout.read(size) if child.stdout else b""
+                if not data:
+                    break
+                output = chunks_dir / f"chunk_{index:06d}.wav"
+                try:
+                    with wave.open(str(output), "wb") as wav:
+                        wav.setnchannels(1)
+                        wav.setsampwidth(2)
+                        wav.setframerate(16000)
+                        wav.writeframes(data)
+                except OSError:
+                    break
+                index += 1
+
+        threading.Thread(target=pump, name="app-audio-chunks", daemon=True).start()
+        return child
     if audio_device == LOOPBACK_DEVICE:
         return subprocess.Popen(
             self_command(
@@ -2327,7 +2410,44 @@ def start_audio_capture(audio_device: str, chunks_dir: Path, chunk_seconds: floa
     return run_ffmpeg(args)
 
 
+def _app_audio_target(device: str) -> Optional[re.Match]:
+    if not device:
+        return None
+    return APP_AUDIO_PATTERN.match(str(device).strip())
+
+
+def _process_audio_helper() -> Path:
+    candidates = [PROCESS_AUDIO_HELPER,
+                  ROOT / "tools" / "ProcessAudio.exe",
+                  ROOT / "ProcessAudio.exe",
+                  Path(sys.executable).resolve().parent / "backend" / "ProcessAudio.exe",
+                  Path(sys.executable).resolve().parent / "tools" / "ProcessAudio.exe"]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[0]
+
+
+def _start_process_audio(target: re.Match, seconds: float = 0.0) -> subprocess.Popen:
+    helper = _process_audio_helper()
+    if not helper.exists():
+        raise RuntimeError("找不到 ProcessAudio.exe，无法按应用采集音频。")
+    args = [str(helper), *target.groups(), str(os.getpid()),
+            str(max(0, int(round(seconds * 1000))))]
+    return subprocess.Popen(
+        args,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        **bundled_child_options(),
+    )
+
+
 def start_pcm_audio_capture(audio_device: str) -> subprocess.Popen:
+    target = _app_audio_target(audio_device)
+    if target is not None:
+        return _start_process_audio(target)
     if audio_device == LOOPBACK_DEVICE:
         return subprocess.Popen(
             self_command("--loopback-pcm-stream"),
@@ -2367,6 +2487,30 @@ def start_pcm_audio_capture(audio_device: str) -> subprocess.Popen:
 
 def test_audio_device(audio_device: str, work_dir: Path, seconds: float = 3.0) -> Tuple[float, int, Path]:
     work_dir.mkdir(parents=True, exist_ok=True)
+    target = _app_audio_target(audio_device)
+    if target is not None:
+        output = work_dir / "audio_probe.wav"
+        child = _start_process_audio(target, seconds)
+        try:
+            try:
+                data, errors = child.communicate(timeout=max(1.0, seconds + 12))
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.communicate()
+                raise RuntimeError("应用音频采集超时")
+        finally:
+            if child.poll() is None:
+                child.kill()
+        if child.returncode or not data:
+            message = (errors or b"").decode("utf-8", errors="replace").strip()
+            raise RuntimeError(message or "未收到应用音频")
+        with wave.open(str(output), "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(16000)
+            wav.writeframes(data)
+        rms, peak = wav_level(output)
+        return rms, peak, output
     if audio_device == LOOPBACK_DEVICE:
         record_wasapi_loopback(work_dir, seconds, max_chunks=1)
         output = work_dir / "chunk_000000.wav"

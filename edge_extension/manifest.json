@@ -1,15 +1,24 @@
 {
   "manifest_version": 3,
   "name": "Live Interpreter Tab Subtitles",
-  "version": "0.3.2",
-  "description": "Capture audio and optional visual context from the current Edge tab for live translated subtitles.",
-  "permissions": ["activeTab", "offscreen", "scripting", "storage", "tabCapture"],
-  "host_permissions": ["http://127.0.0.1/*"],
+  "version": "0.5.0",
+  "description": "采集当前 Edge 或 Chrome 标签页的声音，连接本机 Live Interpreter 并显示实时字幕。",
+  "permissions": [
+    "activeTab",
+    "offscreen",
+    "scripting",
+    "storage",
+    "tabCapture"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
   "background": {
     "service_worker": "service_worker.js"
   },
   "action": {
     "default_title": "Live Interpreter",
     "default_popup": "popup.html"
-  }
+  },
+  "minimum_chrome_version": "116"
 }

@@ -13,7 +13,7 @@
       .panel {
         --li-font-size: 16px; --li-source-size: 14px;
         position: fixed; left: 50%; bottom: 7%; z-index: 2147483647;
-        width: min(980px, 90vw); min-width: 360px; min-height: 120px;
+        width: min(980px, 90vw); min-width: min(360px, 95vw); min-height: 120px;
         transform: translateX(-50%); box-sizing: border-box;
         color: #f7f8fa; font-family: "Microsoft YaHei UI", "Noto Sans JP", sans-serif;
         letter-spacing: 0; pointer-events: auto; user-select: none;
@@ -34,16 +34,34 @@
       button:hover { background: rgba(255,255,255,.10); }
       button.active { color: #63b58a; }
       button.close:hover { background: rgba(148,61,66,.36); }
-      .subtitles { position: absolute; left: 20px; right: 20px; bottom: 0; }
-      .source { margin-bottom: 14px; color: #aeb4bd; font-size: var(--li-source-size); line-height: 1.55;
+      .subtitles { position: absolute; left: 20px; right: 20px; bottom: 0;
+        text-align: var(--li-align, center); pointer-events: auto; box-sizing: border-box;
+        padding: 10px 18px; border-radius: 12px;
+      }
+      .subtitles.has-text {
+        background-color: var(--li-bg, rgba(26,26,30,.78));
+        box-shadow: inset 0 0 0 .5px var(--li-edge, #ffffff1a);
+      }
+      .subtitles.by-line.has-text { background: none; box-shadow: none; }
+      .subtitles.by-line .ink { background: var(--li-bg); border-radius: 5px;
+        padding: 0 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+      .subtitles.square, .subtitles.square .ink { border-radius: 0; }
+      .source { margin-bottom: 14px; color: var(--li-source, #d0d0d0); font-size: var(--li-source-size); line-height: 1.55;
         white-space: pre-wrap; overflow-wrap: anywhere; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
       .translations { display: flex; flex-direction: column; gap: 9px; }
-      .line { color: rgba(247,248,250,.82); font-size: var(--li-font-size); font-weight: 600;
-        line-height: 1.65; overflow-wrap: anywhere; text-shadow:
-        -1px -1px 1px rgba(0,0,0,.82), 1px -1px 1px rgba(0,0,0,.82),
-        -1px 1px 1px rgba(0,0,0,.82), 1px 1px 1px rgba(0,0,0,.82),
-        0 2px 4px rgba(0,0,0,.72); }
-      .line.current { color: #f7f8fa; }
+      .caption-content { font-family: var(--li-font, inherit);
+        width: var(--li-layout-width, 100%); margin-left: var(--li-layout-left, 0%);
+        transform: scaleX(var(--li-scale, 1)); letter-spacing: var(--li-spacing, 0px); }
+      .line { display: grid; color: var(--li-history, #9e9e9e); font-size: var(--li-font-size); font-weight: 400;
+        line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .line.current { color: var(--li-color, #fff); font-weight: 700; }
+      .paint-layer { grid-area: 1 / 1; min-width: 0; }
+      .underpaint .ink { color: transparent; -webkit-text-stroke: var(--li-rim); text-shadow: 2px 3px 0 #0005; }
+      .subtitles.by-line .foreground .ink { background: transparent; }
+      .glyph { paint-order: stroke fill; -webkit-text-stroke: var(--li-stroke); }
+      .gradient .glyph { background: linear-gradient(to bottom, #ff7788 0%, #ff7788 30%, #bb7da3 50%, #0aaaf0 100%);
+        background-clip: text; -webkit-background-clip: text; color: transparent;
+        box-decoration-break: clone; -webkit-box-decoration-break: clone; }
       .empty { color: rgba(220,224,230,.62); font-size: 14px; text-shadow: 0 1px 3px #000; }
       .hidden { display: none !important; }
     </style>
@@ -55,8 +73,10 @@
         <button class="close" title="关闭字幕">×</button>
       </div>
       <div class="subtitles">
-        <div class="source hidden"></div>
-        <div class="translations"><div class="empty">等待声音</div></div>
+        <div class="caption-content">
+          <div class="source hidden"></div>
+          <div class="translations"><div class="empty">等待声音</div></div>
+        </div>
       </div>
     </section>`;
 
@@ -72,13 +92,15 @@
   let showSource = false;
   let fontSize = 16;
   let holdSeconds = 8;
+  let preferences = { followApp: true, fontSize: 16, holdSeconds: 8, showSource: false };
+  let appearance = {};
   let locked = false;
   let hideTimer = 0;
   let pollTimer = 0;
   let destroyed = false;
 
   function applyFontSize(value) {
-    fontSize = Math.max(14, Math.min(48, Number(value) || 16));
+    fontSize = Math.max(14, Math.min(256, Number(value) || 16));
     panel.style.setProperty("--li-font-size", `${fontSize}px`);
     panel.style.setProperty("--li-source-size", `${Math.max(12, fontSize - 2)}px`);
   }
@@ -96,6 +118,37 @@
   }
 
   function render(snapshot) {
+    appearance = snapshot.appearance || {};
+    applyPreferences();
+    const color = /^#[0-9a-f]{6}$/i.test(appearance.caption_background) ? appearance.caption_background : "#1a1a1e";
+    const opacity = Math.max(0, Math.min(100, appearance.caption_opacity ?? 78));
+    panel.style.setProperty("--li-bg", color + Math.round(opacity * 2.55).toString(16).padStart(2, "0"));
+    panel.style.setProperty("--li-edge", opacity >= 20 ? "#ffffff1a" : "transparent");
+    panel.style.setProperty("--li-align", appearance.caption_align || "center");
+    const subtitles = shadow.querySelector(".subtitles");
+    subtitles.classList.toggle("square", appearance.caption_corners === "square");
+    subtitles.classList.toggle("by-line", appearance.caption_presentation === "lines");
+    subtitles.classList.toggle("gradient", Boolean(appearance.gradient));
+    // The backend resolves the face and the accent independently for each preset.
+    const ink = appearance.caption_ink || appearance.color || "#ffffff";
+    panel.style.setProperty("--li-color", ink);
+    const dim = ink.slice(1).match(/../g).map(hex => Math.floor(parseInt(hex, 16) * 0.62));
+    const secondary = appearance.caption_ink?.toUpperCase() === "#22212A" ? "#646070" : "#D3D3E2";
+    panel.style.setProperty("--li-history", appearance.caption_ink ? secondary : `rgb(${dim.join(",")})`);
+    panel.style.setProperty("--li-source", appearance.caption_ink ? secondary : "#D0D0D0");
+    panel.style.setProperty("--li-font", JSON.stringify(appearance.font || "Microsoft YaHei UI") + ", sans-serif");
+    const scale = Math.max(0.5, Math.min(1.8, (appearance.caption_width || 100) / 100));
+    panel.style.setProperty("--li-layout-width", (100 / scale) + "%");
+    panel.style.setProperty("--li-layout-left", ((100 - 100 / scale) / 2) + "%");
+    panel.style.setProperty("--li-scale", scale);
+    panel.style.setProperty("--li-spacing", ((appearance.caption_spacing || 0) / scale) + "px");
+    const factor = (appearance.outline_percent ?? 100) / 100;
+    const theme = Math.max(1, fontSize * 0.0526);
+    const rim = Math.max(0.5, fontSize * 0.0263);
+    const hasAccent = appearance.style === "normal" && !appearance.gradient && !appearance.custom_outline;
+    const outer = appearance.custom_outline ? appearance.stroke : "#08080C";
+    panel.style.setProperty("--li-rim", `${2 * (theme + rim) * factor}px ${outer}`);
+    panel.style.setProperty("--li-stroke", `${hasAccent ? 2 * theme * factor : 0}px ${appearance.stroke || outer}`);
     status.textContent = snapshot.status || "";
     if (snapshot.reconnecting) return;
     const now = Number(snapshot.monotonic_now);
@@ -119,12 +172,33 @@
       translated.forEach((item, index) => {
         const line = document.createElement("div");
         line.className = `line${index === translated.length - 1 ? " current" : ""}`;
-        line.textContent = item.translated;
+        const glyph = document.createElement("span");
+        glyph.className = "glyph";
+        glyph.textContent = item.translated;
+        // Separate paint layers keep both outline widths and wrapped lines aligned.
+        for (const role of ["underpaint", "foreground"]) {
+          const layer = document.createElement("div");
+          layer.className = "paint-layer " + role;
+          const ink = document.createElement("span");
+          ink.className = "ink";
+          if (role === "underpaint") {
+            layer.setAttribute("aria-hidden", "true");
+            ink.textContent = item.translated;
+          } else {
+            ink.appendChild(glyph);
+          }
+          layer.appendChild(ink);
+          line.appendChild(layer);
+        }
         translations.appendChild(line);
       });
     }
     const originals = events.filter((item) => item.source).slice(-2).map((item) => item.source);
-    sourceBox.textContent = originals.join("\n");
+    const sourceInk = document.createElement("span");
+    sourceInk.className = "ink";
+    sourceInk.textContent = originals.join("\n");
+    sourceBox.replaceChildren(sourceInk);
+    subtitles.classList.toggle("has-text", translated.length > 0 || (showSource && originals.length > 0));
     sourceBox.classList.toggle("hidden", !showSource || !originals.length);
   }
 
@@ -137,20 +211,23 @@
     } catch (_error) {
       status.textContent = "本地服务未连接";
     }
-    pollTimer = setTimeout(poll, 300);
+    if (visible && !destroyed) pollTimer = setTimeout(poll, 300);
+  }
+
+  function applyPreferences() {
+    const app = preferences.followApp ? appearance : {};
+    showSource = app.show_source ?? preferences.showSource;
+    holdSeconds = app.hold_seconds ?? preferences.holdSeconds;
+    applyFontSize(app.font_size ?? preferences.fontSize);
+    sourceToggle.classList.toggle("active", showSource);
+    sourceToggle.disabled = preferences.followApp && app.show_source !== undefined;
+    sourceToggle.title = sourceToggle.disabled ? "原文显示跟随主程序" : "显示或隐藏原文";
   }
 
   async function loadPreferences() {
-    const values = await chrome.storage.local.get({
-      showSource: false,
-      fontSize: 16,
-      holdSeconds: 8,
-      overlayPosition: null
-    });
-    showSource = values.showSource;
-    holdSeconds = Math.max(2, Math.min(30, Number(values.holdSeconds) || 8));
-    applyFontSize(values.fontSize);
-    sourceToggle.classList.toggle("active", showSource);
+    const values = await chrome.storage.local.get({ ...preferences, overlayPosition: null });
+    for (const key of Object.keys(preferences)) preferences[key] = values[key];
+    applyPreferences();
     if (values.overlayPosition) {
       panel.style.left = `${values.overlayPosition.left}px`;
       panel.style.top = `${values.overlayPosition.top}px`;
@@ -179,6 +256,9 @@
     destroyed = true;
     hide();
     clearTimeout(hideTimer);
+    chrome.runtime.onMessage.removeListener(onMessage);
+    chrome.storage.onChanged.removeListener(onPreferenceChange);
+    document.removeEventListener("fullscreenchange", mount);
     host.remove();
   }
 
@@ -226,20 +306,18 @@
     dragArea.addEventListener("pointerup", up, { once: true });
   });
 
-  chrome.runtime.onMessage.addListener((message) => {
+  function onMessage(message) {
     if (message.type === "li-show") show();
     if (message.type === "li-hide") destroy();
-  });
-  chrome.storage.onChanged.addListener((changes) => {
-    if (changes.showSource) {
-      showSource = Boolean(changes.showSource.newValue);
-      sourceToggle.classList.toggle("active", showSource);
+  }
+  function onPreferenceChange(changes) {
+    for (const key of Object.keys(preferences)) {
+      if (changes[key]) preferences[key] = changes[key].newValue;
     }
-    if (changes.fontSize) applyFontSize(changes.fontSize.newValue);
-    if (changes.holdSeconds) {
-      holdSeconds = Math.max(2, Math.min(30, Number(changes.holdSeconds.newValue) || 8));
-    }
-  });
+    applyPreferences();
+  }
+  chrome.runtime.onMessage.addListener(onMessage);
+  chrome.storage.onChanged.addListener(onPreferenceChange);
   document.addEventListener("fullscreenchange", mount);
 
   window.__liveInterpreterOverlay = { show, hide, destroy };

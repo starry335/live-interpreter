@@ -1,3 +1,4 @@
+const followAppInput = document.querySelector("#follow-app");
 const portInput = document.querySelector("#port");
 const fontSizeInput = document.querySelector("#font-size");
 const holdSecondsInput = document.querySelector("#hold-seconds");
@@ -15,12 +16,15 @@ function setStatus(text, active = false) {
 async function refresh() {
   const state = await chrome.storage.local.get({
     port: 8765,
+    followApp: true,
     fontSize: 16,
     holdSeconds: 8,
     showSource: false,
     captureError: "",
     capturingTabId: null
   });
+  followAppInput.checked = state.followApp;
+  setLocalControls();
   portInput.value = state.port;
   fontSizeInput.value = state.fontSize;
   holdSecondsInput.value = state.holdSeconds;
@@ -33,7 +37,7 @@ async function refresh() {
 }
 
 startButton.addEventListener("click", async () => {
-  const port = Math.max(1024, Math.min(65535, Number(portInput.value) || 8765));
+  const port = Math.max(1, Math.min(65535, Number(portInput.value) || 8765));
   await chrome.storage.local.set({ port, showSource: showSourceInput.checked, captureError: "" });
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !/^https?:/.test(tab.url || "")) {
@@ -55,6 +59,14 @@ stopButton.addEventListener("click", async () => {
   stopButton.disabled = true;
   await chrome.runtime.sendMessage({ type: "stop-current-tab" });
   await refresh();
+});
+
+function setLocalControls() {
+  for (const input of [fontSizeInput, holdSecondsInput, showSourceInput]) input.disabled = followAppInput.checked;
+}
+followAppInput.addEventListener("change", () => {
+  setLocalControls();
+  chrome.storage.local.set({ followApp: followAppInput.checked });
 });
 
 showSourceInput.addEventListener("change", () => {
