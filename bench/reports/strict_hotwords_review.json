@@ -1,0 +1,252 @@
+{
+ "source": "D:\\livetran\\bench\\baseline\\hotwords_v032.txt",
+ "output": "D:\\livetran\\live-interpreter\\hotwords\\yumemita_bangdream_strict.txt",
+ "removed": [
+  {
+   "section": "hotwords",
+   "entry": "国王 => 野乃花",
+   "reason": "common-word homophone"
+  },
+  {
+   "section": "hotwords",
+   "entry": "ゆめみた => 梦限大",
+   "reason": "common-word homophone"
+  },
+  {
+   "section": "hotwords",
+   "entry": "ヴィオラ => 薇欧拉",
+   "reason": "common-word homophone"
+  },
+  {
+   "section": "hotwords",
+   "entry": "ビオラ => 薇欧拉",
+   "reason": "common-word homophone"
+  },
+  {
+   "section": "hotwords",
+   "entry": "Viola => 薇欧拉",
+   "reason": "common-word homophone"
+  }
+ ],
+ "added": [
+  {
+   "section": "hotwords",
+   "source": "ミュータイプ",
+   "target": "MewType",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "みゅーたいぷ",
+   "target": "MewType",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "MewType",
+   "target": "MewType",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "MyGO",
+   "target": "MyGO",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "マイゴー",
+   "target": "MyGO",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "Mujica",
+   "target": "Mujica",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "AveMujica",
+   "target": "Ave Mujica",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "Ave Mujica",
+   "target": "Ave Mujica",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "アヴェムジカ",
+   "target": "Ave Mujica",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "アベムジカ",
+   "target": "Ave Mujica",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "ヴィオラ",
+   "target": "薇欧拉",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "ビオラ",
+   "target": "薇欧拉",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "Viola",
+   "target": "薇欧拉",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "無限大",
+   "target": "梦限大",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "豊川祥子",
+   "target": "祥子",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "若葉睦",
+   "target": "睦",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "三角初華",
+   "target": "初华",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "八幡海鈴",
+   "target": "海铃",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "祐天寺にゃむ",
+   "target": "喵梦",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "高松燈",
+   "target": "灯",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "椎名立希",
+   "target": "立希",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "長崎そよ",
+   "target": "素世",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "千早愛音",
+   "target": "爱音",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "要楽奈",
+   "target": "乐奈",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "たきちゃん",
+   "target": "立希酱",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "たきさん",
+   "target": "立希",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "そよちゃん",
+   "target": "素世酱",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "そよさん",
+   "target": "素世",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "さきこちゃん",
+   "target": "祥子酱",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "うみりちゃん",
+   "target": "海铃酱",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "むつみちゃん",
+   "target": "睦酱",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "ういかちゃん",
+   "target": "初华酱",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "にゃむちゃん",
+   "target": "喵梦酱",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "ともりちゃん",
+   "target": "灯酱",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "あのんちゃん",
+   "target": "爱音酱",
+   "reason": "strong full name or honorific form"
+  },
+  {
+   "section": "hotwords",
+   "source": "らなちゃん",
+   "target": "乐奈酱",
+   "reason": "strong full name or honorific form"
+  }
+ ],
+ "hotwords": 102,
+ "aliases": 58,
+ "forbidden": 36
+}

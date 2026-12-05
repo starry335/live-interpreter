@@ -1,0 +1,19 @@
+# bangdream-hotword-bench v0.1 · translation glossary only (no ASR vocabulary)
+[hotwords]
+仲町あられ => 阿拉蕾
+宮永ののか => 野乃花
+峰月律 => 律
+藤都子 => 都子
+千石ユノ => 由乃
+Poppin'Party => Poppin'Party
+Afterglow => Afterglow
+Pastel*Palettes => Pastel*Palettes
+Roselia => Roselia
+Hello, Happy World! => Hello, Happy World!
+Morfonica => Morfonica
+RAISE A SUILEN => RAISE A SUILEN
+MyGO!!!!! => MyGO!!!!!
+Ave Mujica => Ave Mujica
+夢限大みゅーたいぷ => 梦限大MewType
+millsage => millsage
+一家Dumb Rock! => 一家Dumb Rock!

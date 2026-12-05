@@ -1,0 +1,138 @@
+# v0.1: MT uses kana readings + canonical names only (no kanji homographs like 夢見た)
+[hotwords]
+あられ => 阿拉蕾
+アラレ => 阿拉蕾
+仲町あられ => 阿拉蕾
+あられちゃん => 阿拉蕾酱
+アラレちゃん => 阿拉蕾酱
+ののか => 野乃花
+ノノカ => 野乃花
+宮永ののか => 野乃花
+ののちゃん => のの酱
+ののちん => 野乃花
+ののたん => 野乃花
+ののさん => 野乃花
+のんちゃん => 野乃花
+ノンちゃん => 野乃花
+のーちゃん => 野乃花
+ノーちゃん => 野乃花
+りつ => 律
+リツ => 律
+峰月律 => 律
+リッシー => 律
+りっしー => 律
+りっちゃん => 律酱
+りつちゃん => 律酱
+リツちゃん => 律酱
+りつさん => 律
+リツさん => 律
+みやこ => 都子
+ミヤコ => 都子
+藤都子 => 都子
+みゃーこ => 都子
+ミャーコ => 都子
+みゃー => 都子
+みゃこ => 都子
+ミャコ => 都子
+みやこちゃん => 都子酱
+ミヤコちゃん => 都子酱
+みやこさん => 都子
+ミヤコさん => 都子
+みやこせんせい => 都子老师
+ミヤコせんせい => 都子老师
+みゃーこちゃん => 都子酱
+ミャーコちゃん => 都子酱
+みゃーこさん => 都子
+ミャーコさん => 都子
+ゆの => 由乃
+ユノ => 由乃
+千石ユノ => 由乃
+ゆのち => 由乃亲
+ユノち => 由乃亲
+ゆのっち => 由乃亲
+ユノっち => 由乃亲
+ゆのちゃん => 由乃酱
+ユノちゃん => 由乃酱
+ゆのさん => 由乃
+ユノさん => 由乃
+ポッピンパーティ => Poppin'Party
+ポッピンパーティー => Poppin'Party
+ポッピン・パーティ => Poppin'Party
+Poppin'Party => Poppin'Party
+Poppin Party => Poppin'Party
+ポピパ => Popipa
+Popipa => Popipa
+アフターグロウ => Afterglow
+アフターグロー => Afterglow
+アフタグロウ => Afterglow
+Afterglow => Afterglow
+パステルパレット => Pastel*Palettes
+パステル・パレット => Pastel*Palettes
+Pastel*Palettes => Pastel*Palettes
+Pastel Palettes => Pastel*Palettes
+パスパレ => Pasupare
+PasuPare => Pasupare
+Pasupare => Pasupare
+ロゼリア => Roselia
+ロゼリヤ => Roselia
+Roselia => Roselia
+ハローハッピーワールド => Hello, Happy World!
+ハロー・ハッピー・ワールド => Hello, Happy World!
+Hello, Happy World! => Hello, Happy World!
+Hello Happy World => Hello, Happy World!
+ハロハピ => HaroHapi
+HaroHapi => HaroHapi
+モルフォニカ => Morfonica
+Morfonica => Morfonica
+レイズアスイレン => RAISE A SUILEN
+レイズ・ア・スイレン => RAISE A SUILEN
+RAISE A SUILEN => RAISE A SUILEN
+レイズ => RAISE A SUILEN
+RAS => RAISE A SUILEN
+マイゴー => MyGO!!!!!
+MyGO!!!!! => MyGO!!!!!
+MyGO => MyGO!!!!!
+マイゴ => MyGO!!!!!
+アヴェムジカ => Ave Mujica
+アヴェ・ムジカ => Ave Mujica
+Ave Mujica => Ave Mujica
+AveMujica => Ave Mujica
+アベムジカ => Ave Mujica
+アムジカ => Ave Mujica
+ムゲンダイ => 梦限大
+ミュータイプ => MewType
+みゅーたいぷ => MewType
+MewType => MewType
+ゆめみた => 梦限大
+ゆめみたー => 梦限大
+夢限大みゅーたいぷ => 梦限大MewType
+Mugendai MewType => 梦限大MewType
+ミルセージ => millsage
+ミルセイジ => millsage
+millsage => millsage
+Millsage => millsage
+いっかダムロック => 一家Dumb Rock!
+一家Dumb Rock! => 一家Dumb Rock!
+ダムロック => 一家Dumb Rock!
+Dumb Rock => 一家Dumb Rock!
+
+[asr]
+国王
+律
+師匠
+律ちゃん
+律さん
+都子
+都子ちゃん
+都子さん
+都子せんせい
+千石ユーノ
+夢限大
+無限大
+夢見た
+無限大ミュータイプ
+夢限大ミュータイプ
+無限大宮タイプ
+夢限大MewType
+一家ダムロック
+一家DumbRock
