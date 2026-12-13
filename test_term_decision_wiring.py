@@ -194,9 +194,12 @@ class TermVerdictTests(unittest.TestCase):
         connection._publish_term_verdicts("s2", {"term_blocked": ["律"]})
         self.assertEqual(connection._term_verdicts("s1"), (set(), set(), set()))
 
-    def test_tier_flag_defaults_to_core_only(self):
+    def test_tier_flag_defaults_to_first_degree(self):
         args = qwen.parse_args(["--no-asr-backup"])
-        self.assertEqual(args.term_decision_tier, 1)
+        self.assertEqual(args.term_decision_tier, 2)
+        self.assertTrue(args.core_name_decision)
+        self.assertTrue(args.chunk_commit)
+        self.assertTrue(args.precision_hotwords)
         self.assertEqual(name_decision.DEFAULT_MODEL, "decision-model")
 
 

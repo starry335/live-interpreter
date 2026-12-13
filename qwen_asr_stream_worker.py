@@ -252,7 +252,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="If the primary ASR produces no final for this long while audio "
                              "arrives, use secondary finals as a failover.")
     parser.add_argument("--core-name-decision", action=argparse.BooleanOptionalAction,
-                        default=False,
+                        default=True,
                         help="Ask the Decision API to keep/drop candidate spans for the five "
                              "members + MewType before translation; drops remove the span from "
                              "the MT source. Generic hotwords are unaffected.")
@@ -263,7 +263,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                              "later candidates without another Decision call "
                              "(measured: same recall, ~26%% fewer calls). A "
                              "filler-homophone surface always asks again.")
-    parser.add_argument("--term-decision-tier", type=int, default=1,
+    parser.add_argument("--term-decision-tier", type=int, default=2,
                         help="Extend the same Decision call to glossary terms whose "
                              "relationship tier is <= this value (1 = five members + MewType, "
                              "2 = also 邦多利其他, 3 = everything). The judge's verdict then "
@@ -320,10 +320,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--stream-min-interval", type=float, default=0.15,
                         help="Minimum seconds between streamed translation updates.")
     parser.add_argument("--precision-hotwords", action=argparse.BooleanOptionalAction,
-                        default=False,
+                        default=True,
                         help="Precision-first hotword mode: drop short kana ASR surfaces "
                              "and known ordinary-word aliases; recall may fall to ~50%%.")
-    parser.add_argument("--chunk-commit", action=argparse.BooleanOptionalAction, default=False,
+    parser.add_argument("--chunk-commit", action=argparse.BooleanOptionalAction, default=True,
                         help="Translate stable clause chunks as they commit instead of waiting "
                              "for the whole VAD sentence.")
     parser.add_argument("--chunk-min-seconds", type=float, default=1.0)

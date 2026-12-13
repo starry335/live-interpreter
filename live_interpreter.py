@@ -2913,6 +2913,8 @@ def cloud_stream_loop(
                         else "--no-chunk-commit", "--no-stream-translation"])
         command.append("--precision-hotwords" if bool(
             getattr(args, "precision_hotwords", False)) else "--no-precision-hotwords")
+        command.extend(["--term-decision-tier",
+                        str(max(1, int(getattr(args, "term_decision_tier", 2) or 2)))])
     if args.hotwords:
         command.extend(["--hotwords", str(Path(args.hotwords).expanduser().resolve())])
     elif args.hotwords_file:
@@ -3267,17 +3269,20 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--asr-backup", action=argparse.BooleanOptionalAction, default=True,
                         help="Start a public Paraformer backup when the main ASR stalls.")
     parser.add_argument("--core-name-decision", action=argparse.BooleanOptionalAction,
-                        default=False,
+                        default=True,
                         help="Low-false-alarm mode: ask the Decision API whether to drop "
                              "short-kana false insertions of the five members/MewType.")
     parser.add_argument("--chunk-commit", action=argparse.BooleanOptionalAction,
-                        default=False,
+                        default=True,
                         help="Translate stable clause chunks while the VAD sentence is "
                              "still open; --no-chunk-commit restores sentence-level finals.")
     parser.add_argument("--precision-hotwords", action=argparse.BooleanOptionalAction,
-                        default=False,
+                        default=True,
                         help="Precision-first hotword profile: drop short kana ASR "
                              "surfaces and ambiguous aliases.")
+    parser.add_argument("--term-decision-tier", type=int, default=2,
+                        help="Decision-gated hotword relationship tier: 1=core, "
+                             "2=also first-degree terms (default 2).")
     parser.add_argument("--context-turns", type=int, default=0,
                         help="Previous subtitles sent as context; 0 disables it (default).")
     glossary_group = parser.add_mutually_exclusive_group()
