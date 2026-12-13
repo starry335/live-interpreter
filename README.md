@@ -1,6 +1,6 @@
 # 电脑画面和声音同声传译工具
 
-**v0.5.0**：实时字幕改为「边说边出稳定块」，专名改为候选召回 + 决策模型判定；新增 Qwen3.1 流式识别、ASR 看门狗/Paraformer 备份、单应用音频、字幕背景与排版、浏览器插件外观同步、多显示器支持。[下载正式版](https://github.com/starry335/live-interpreter/releases/tag/v0.5.0)。
+**v0.6.0**：新增 Our Notes 五团 25 人词表、长词低权重 ASR、梦限大硬读音规则和 Decision 词性候选；继续保留 0.5.x 的流式字幕、专名判定、单应用音频、字幕排版和浏览器插件能力。[下载正式版](https://github.com/starry335/live-interpreter/releases/tag/v0.6.0)。
 
 这个目录包含一个电脑同传工具，可以采集电脑音频、单应用音频或 Edge 标签页，实时识别、翻译，并把字幕显示在透明置顶窗口或浏览器插件中。默认使用 Paraformer-Realtime-V2 + qwen3.8-max；可选 Qwen3.1 streaming ASR、Gummy 和 FunASR 本地识别。Qwen3.5/Qwen3.8 LiveTranslate 实验引擎已移除，相关评测仅保留在仓库历史/报告中。
 
