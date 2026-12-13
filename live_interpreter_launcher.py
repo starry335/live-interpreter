@@ -1506,6 +1506,12 @@ class Launcher:
         if live_chunk_capable:
             if self.core_name_decision.get():
                 cmd.append("--core-name-decision")
+                # Also judge first-degree terms (邦多利其他: other bands, cast,
+                # ガルパ / アワーノーツ).  Their verdict withholds the glossary
+                # term for that sentence instead of rewriting the ASR source,
+                # and a filler-looking surface (あのん) is only re-admitted
+                # when the judge confirms it.
+                cmd.extend(["--term-decision-tier", "2"])
             cmd.append("--chunk-commit" if self.chunk_commit.get() else "--no-chunk-commit")
             cmd.append("--precision-hotwords" if self.precision_hotwords.get()
                        else "--no-precision-hotwords")

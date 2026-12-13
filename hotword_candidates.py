@@ -194,7 +194,10 @@ def _merge(candidates: Sequence[Candidate]) -> List[Candidate]:
 def entries_from_hotword_config(config) -> List[HotwordEntry]:
     """Group pairs/aliases from a HotwordConfig by canonical target."""
     grouped: Dict[str, List[str]] = {}
-    for term in list(getattr(config, "pairs", []) or []) + list(getattr(config, "aliases", []) or []):
+    group_terms = (list(getattr(config, "pairs", []) or [])
+                   + list(getattr(config, "aliases", []) or [])
+                   + list(getattr(config, "candidates", []) or []))
+    for term in group_terms:
         canonical = str(getattr(term, "target", "") or "").strip()
         source = str(getattr(term, "source", "") or "").strip()
         if canonical and source:

@@ -1,0 +1,30 @@
+{
+  "baseline": {
+    "clips": 8,
+    "audio_hours": 0.33,
+    "sentences": 432,
+    "translated": 310,
+    "coverage": 0.718,
+    "gold_names": 12,
+    "name_recall": 0.417,
+    "machine_names": 5,
+    "unsupported": 0,
+    "unsupported_per_hour": 0.0,
+    "unsupported_forms": {}
+  },
+  "final": {
+    "clips": 8,
+    "audio_hours": 0.33,
+    "sentences": 432,
+    "translated": 315,
+    "coverage": 0.729,
+    "gold_names": 12,
+    "name_recall": 0.583,
+    "machine_names": 8,
+    "unsupported": 1,
+    "unsupported_per_hour": 3.03,
+    "unsupported_forms": {
+      "阿拉蕾": 1
+    }
+  }
+}

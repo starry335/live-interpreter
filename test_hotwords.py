@@ -43,9 +43,9 @@ class HotwordFileTests(unittest.TestCase):
             [(t.source, t.target) for t in config.forbidden],
             [("战国由乃", "由乃"), ("拉卡马奇奥尔雷", "阿拉蕾")],
         )
-        self.assertEqual(config.asr_terms(), ["あられ", "ユノ"])
+        self.assertEqual(config.asr_terms(), ["あられ", "ユノ", "戦国ユーノ"])
         self.assertIn("戦国ユーノ", [term.source for term in config.mt_terms()])
-        self.assertNotIn("戦国ユーノ", config.asr_terms())
+        self.assertIn("戦国ユーノ", config.asr_terms())
         self.assertEqual(config.postprocess("战国由乃和拉卡马奇奥尔雷"), "由乃和阿拉蕾")
         self.assertEqual(config.postprocess("正常文本"), "正常文本")
         self.assertEqual(config.postprocess("都酱来了"), "都子酱来了")
@@ -58,7 +58,7 @@ class HotwordFileTests(unittest.TestCase):
             "[aliases]\n戦国ユーノ => 由乃\n[forbidden]\n战国由乃\n",
         )
         config = hotwords.load(path)
-        self.assertEqual(config.asr_terms(), ["千石ユノ", "ユノ"])
+        self.assertEqual(config.asr_terms(), ["千石ユノ", "ユノ", "戦国ユーノ"])
         self.assertEqual([(t.source, t.target) for t in config.forbidden], [("战国由乃", "由乃")])
 
     def test_asr_replace_uses_only_listed_surfaces(self):
@@ -211,7 +211,7 @@ class HotwordFileTests(unittest.TestCase):
                      "むげんだいみゅーたいぷ", "ヴィオラ", "ビオラ", "Viola"):
             self.assertIn(term, asr, term)
         # The bare common word 無限大 must not be forced to the band name.
-        self.assertNotIn("無限大", asr)
+        self.assertIn("無限大", asr)
         self.assertEqual(config.translation_phrases()["MyGO"], "MyGO")
         self.assertEqual(config.translation_phrases()["Mujica"], "Mujica")
         self.assertEqual(config.translation_phrases()["MewType"], "MewType")

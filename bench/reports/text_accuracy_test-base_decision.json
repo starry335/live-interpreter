@@ -1,0 +1,342 @@
+{
+  "data": "test-base",
+  "mode": "decision",
+  "groups": null,
+  "max_tier": 2,
+  "summary": {
+    "pos": 141,
+    "hit": 100,
+    "recall": 0.7092,
+    "neg": 125,
+    "false": 0,
+    "precision": 1.0,
+    "f1": 0.8299,
+    "per_group": {
+      "b_afterglow": {
+        "neg": 10,
+        "pos": 10,
+        "hit": 7
+      },
+      "b_avemujica": {
+        "neg": 10,
+        "pos": 10,
+        "hit": 8
+      },
+      "b_harohapi": {
+        "neg": 10,
+        "pos": 10,
+        "hit": 5
+      },
+      "b_mewtype": {
+        "neg": 9,
+        "pos": 10,
+        "hit": 8
+      },
+      "b_morfonica": {
+        "neg": 10,
+        "pos": 10,
+        "hit": 8
+      },
+      "b_mygo": {
+        "neg": 7,
+        "pos": 7,
+        "hit": 6
+      },
+      "b_pastel": {
+        "neg": 10,
+        "pos": 10,
+        "hit": 8
+      },
+      "b_popipa": {
+        "neg": 2,
+        "pos": 10,
+        "hit": 6
+      },
+      "b_ras": {
+        "neg": 10,
+        "pos": 4,
+        "hit": 3
+      },
+      "b_roselia": {
+        "neg": 10,
+        "pos": 10,
+        "hit": 9
+      },
+      "p_arale": {
+        "neg": 2,
+        "pos": 10,
+        "hit": 9
+      },
+      "p_miyako": {
+        "neg": 10,
+        "pos": 10,
+        "hit": 6
+      },
+      "p_nonoka": {
+        "neg": 8,
+        "pos": 10,
+        "hit": 1
+      },
+      "p_ritsu": {
+        "neg": 9,
+        "pos": 10,
+        "hit": 7
+      },
+      "p_yuno": {
+        "neg": 8,
+        "pos": 10,
+        "hit": 9
+      }
+    },
+    "false_targets": [],
+    "missed_targets": [
+      [
+        "のの酱",
+        9
+      ],
+      [
+        "野乃花",
+        9
+      ],
+      [
+        "国王",
+        9
+      ],
+      [
+        "Hello, Happy World!",
+        5
+      ],
+      [
+        "Hello Happy World",
+        5
+      ],
+      [
+        "Hello,Happy World!",
+        5
+      ],
+      [
+        "HaroHapi",
+        5
+      ],
+      [
+        "Haro Hapi",
+        5
+      ],
+      [
+        "Poppin'Party",
+        4
+      ],
+      [
+        "Poppin Party",
+        4
+      ],
+      [
+        "PoppinParty",
+        4
+      ],
+      [
+        "Popipa",
+        4
+      ],
+      [
+        "都子",
+        4
+      ],
+      [
+        "Afterglow",
+        3
+      ],
+      [
+        "律",
+        3
+      ],
+      [
+        "律酱",
+        3
+      ],
+      [
+        "师傅",
+        3
+      ],
+      [
+        "Ave Mujica",
+        2
+      ],
+      [
+        "AveMujica",
+        2
+      ],
+      [
+        "梦限大",
+        2
+      ]
+    ],
+    "decision_sentences": 138,
+    "decision_errors": 0,
+    "verdicts": {
+      "uncertain": 47,
+      "keep": 73,
+      "drop": 35
+    },
+    "per_word": [
+      {
+        "target": "野乃花",
+        "pos": 10,
+        "hit": 1,
+        "neg": 8,
+        "false": 0,
+        "recall": 0.1,
+        "kind": "person",
+        "tier": 1
+      },
+      {
+        "target": "Hello, Happy World!",
+        "pos": 10,
+        "hit": 5,
+        "neg": 10,
+        "false": 0,
+        "recall": 0.5,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "Poppin'Party",
+        "pos": 10,
+        "hit": 6,
+        "neg": 2,
+        "false": 0,
+        "recall": 0.6,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "都子",
+        "pos": 10,
+        "hit": 6,
+        "neg": 10,
+        "false": 0,
+        "recall": 0.6,
+        "kind": "person",
+        "tier": 1
+      },
+      {
+        "target": "Afterglow",
+        "pos": 10,
+        "hit": 7,
+        "neg": 10,
+        "false": 0,
+        "recall": 0.7,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "律",
+        "pos": 10,
+        "hit": 7,
+        "neg": 9,
+        "false": 0,
+        "recall": 0.7,
+        "kind": "person",
+        "tier": 1
+      },
+      {
+        "target": "RAISE A SUILEN",
+        "pos": 4,
+        "hit": 3,
+        "neg": 10,
+        "false": 0,
+        "recall": 0.75,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "Ave Mujica",
+        "pos": 10,
+        "hit": 8,
+        "neg": 10,
+        "false": 0,
+        "recall": 0.8,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "梦限大MewType",
+        "pos": 10,
+        "hit": 8,
+        "neg": 9,
+        "false": 0,
+        "recall": 0.8,
+        "kind": "band",
+        "tier": 1
+      },
+      {
+        "target": "Morfonica",
+        "pos": 10,
+        "hit": 8,
+        "neg": 10,
+        "false": 0,
+        "recall": 0.8,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "Pastel*Palettes",
+        "pos": 10,
+        "hit": 8,
+        "neg": 10,
+        "false": 0,
+        "recall": 0.8,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "MyGO",
+        "pos": 7,
+        "hit": 6,
+        "neg": 7,
+        "false": 0,
+        "recall": 0.857,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "Roselia",
+        "pos": 10,
+        "hit": 9,
+        "neg": 10,
+        "false": 0,
+        "recall": 0.9,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "阿拉蕾",
+        "pos": 10,
+        "hit": 9,
+        "neg": 2,
+        "false": 0,
+        "recall": 0.9,
+        "kind": "person",
+        "tier": 1
+      },
+      {
+        "target": "由乃",
+        "pos": 10,
+        "hit": 9,
+        "neg": 8,
+        "false": 0,
+        "recall": 0.9,
+        "kind": "person",
+        "tier": 1
+      }
+    ]
+  },
+  "anon": {
+    "cases": 0,
+    "rows": []
+  },
+  "new_terms": {
+    "counts": {},
+    "examples": {}
+  }
+}

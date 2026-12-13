@@ -56,6 +56,22 @@ process.stdout.write(JSON.stringify(snapshots.map(snapshot => select(snapshot, 1
         for events in json.loads(result.stdout):
             self.assertEqual([item["translated"] for item in events], ["新的正确译文"])
 
+    def test_qwen31_forwards_term_decision_tier(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = parse_args([
+                "--asr-engine", "qwen3.1-audio", "--audio-device", "__edge_tab_audio__",
+                "--work-dir", directory, "--aliyun-workspace-id", "test",
+                "--term-decision-tier", "2",
+            ])
+            stop = threading.Event()
+            with mock.patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test"}), mock.patch(
+                "live_interpreter.run_cloud_session", side_effect=lambda *unused: stop.set()
+            ) as session:
+                cloud_stream_loop(args, State(), stop, {"proc": None}, {"proc": None},
+                                  BrowserAudioInput())
+            command = session.call_args.args[7]
+            self.assertEqual(command[command.index("--term-decision-tier") + 1], "2")
+
     def test_backup_is_disabled_for_a_public_paraformer_main(self):
         with tempfile.TemporaryDirectory() as directory:
             args = live.parse_args([
