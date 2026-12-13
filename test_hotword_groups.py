@@ -39,7 +39,7 @@ class HotwordGroupTests(unittest.TestCase):
     def test_family_group_has_warm_terms_and_aliases(self):
         config = self.load({"family"})
         self.assertEqual(set(config.asr_warm), {
-            "ママまち", "パパまち", "弟まち", "ぽんちゃん",
+            "ママまち", "パパまち", "弟まち",
             "パパの", "ママの", "パパノ", "ママノ",
         })
         aliases = {term.source: term.target for term in config.aliases}
@@ -85,10 +85,25 @@ class HotwordGroupTests(unittest.TestCase):
         self.assertIn("ママノ", family_aliases)
 
     def test_labels_are_exact(self):
+        # The three checkboxes mirror the three relationship tiers.
         self.assertEqual([label for _, label, _ in hotword_groups.GROUPS], [
-            "梦限大通用", "邦多利其他", "家庭成员（如妈妈町）",
+            "梦限大通用", "邦多利其他", "更远关系（家人/梗）",
         ])
         self.assertEqual(hotword_groups.DEFAULT_GROUPS, {"mewtype"})
+
+    def test_group_ids_follow_the_taxonomy_tiers(self):
+        import hotword_taxonomy as taxonomy
+        self.assertEqual(hotword_groups.GROUP_LABELS.keys(), set(taxonomy.GROUP_BY_TIER.values()))
+
+    def test_new_terms_are_listed_in_the_bangdream_group(self):
+        config = self.load({"bangdream"})
+        sources = {term.source for term in config.pairs}
+        self.assertIn("ガルパ", sources)
+        self.assertIn("アワーノーツ", sources)
+        self.assertIn("アフターグロー", sources)
+        asr = set(config.asr_terms())
+        self.assertIn("ガルパ", asr)
+        self.assertIn("アワーノーツ", asr)
 
 
 if __name__ == "__main__":

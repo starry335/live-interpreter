@@ -1,6 +1,8 @@
 import gc
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -12,6 +14,36 @@ import gummy_realtime_worker
 import live_interpreter_launcher
 import qwen_livetranslate_worker
 import paraformer_mt_worker
+
+
+def can_map_windows() -> bool:
+    """Whether this session can map a real Tk window.
+
+    A shell without a window-server session can block forever inside
+    ``Tk.update()`` after ``deiconify()`` instead of raising, so probe in a
+    child process with a timeout and treat the timeout as "no window server".
+    """
+    probe = (
+        "import tkinter\n"
+        "root = tkinter.Tk()\n"
+        "root.geometry('160x90')\n"
+        "root.deiconify()\n"
+        "root.update()\n"
+        "root.destroy()\n"
+    )
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-c", probe],
+            timeout=6,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return completed.returncode == 0
+
+
+WINDOW_SERVER_AVAILABLE = can_map_windows()
 
 
 class CloudEncodingTests(unittest.TestCase):
@@ -85,6 +117,7 @@ class CloudEncodingTests(unittest.TestCase):
         self.assertEqual(env["PYTHONUTF8"], "1")
         self.assertEqual(env["NO_PROXY"], "corp.local,127.0.0.1,localhost")
 
+    @unittest.skipUnless(WINDOW_SERVER_AVAILABLE, "requires a window-server session; headless shells block in Tk update()")
     def test_pricing_dialog_costs_selection_and_running_guard(self) -> None:
         root = Tk()
         root.withdraw()
@@ -131,6 +164,7 @@ class CloudEncodingTests(unittest.TestCase):
                 root.after_cancel(callback)
             root.destroy()
 
+    @unittest.skipUnless(os.name == "nt", "Windows install layout: POSIX Path() does not split C:\\...\\launcher")
     def test_packaged_launcher_resolves_install_root(self) -> None:
         executable = Path(r"C:\Users\test\AppData\Local\Programs\LiveInterpreter\launcher\LiveInterpreter.exe")
         with mock.patch.object(sys, "frozen", True, create=True), mock.patch.object(

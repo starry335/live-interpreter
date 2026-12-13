@@ -59,11 +59,14 @@ import os
 import re
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
+
+import hotword_taxonomy
 
 PARAFORMER_ASR_MODEL = "paraformer-realtime-v2"
 MAX_ASR_TERMS = 500
@@ -78,13 +81,15 @@ DEFAULT_WEIGHT = 4
 
 # Precision-first name policy: only these five cast members may be injected
 # from a bare 2-3 kana source name.  Everyone else needs an honorific or a
-# full name; short common-word homophones are never trusted.
-CORE_TARGETS = {"阿拉蕾", "野乃花", "律", "都子", "由乃"}
+# full name; short common-word homophones are never trusted.  Membership is
+# derived from the taxonomy (tier 1 person) so adding a sixth member is a
+# one-line change in hotword_taxonomy, never a silent edit here.
+CORE_TARGETS = set(hotword_taxonomy.core_person_targets())
 NAME_PARTICLES = set("はがをにでとも のねよかへや")
 # Colloquial tails that can follow a bare name in ASR text without a space:
 # 律って, 律ばっかり, 律してる, 律ノリ, 律つか.  They are not part of the name,
 # but they must not make the name look like a verb stem (振りつけ).
-BARE_NAME_TAILS = ("って", "ば", "し", "つ", "ノ", "った", "れば", "ちゃ", "たら")
+BARE_NAME_TAILS = ("って", "ば", "し", "ノ", "った", "れば", "ちゃ", "たら")
 HONORIFICS = ("ちゃん", "さん", "くん", "様", "さま", "ちん", "たん", "氏", "っち")
 WEAK_SURFACES = {
     "ゆめみた", "夢見た", "ゆめみたー", "夢見たー",
@@ -96,11 +101,27 @@ WEAK_SURFACES = {
 # Punny band surfaces that are otherwise ordinary words but are unambiguous
 # in this stream's context (無限大闇タイプ = 梦限大's dark-type joke).
 STRONG_SURFACES = {"無限大"}
+# Fillers/demonstratives that ASR biasing swallows into a name.  「あの」 is the
+# most frequent hesitation in Japanese; with あのんちゃん in the vocabulary the
+# recogniser writes あのん for it, and the MT glossary then turns
+# 「あの、ちゃんと…」 into 「爱音酱，ちゃんと…」.  A surface whose reading is a
+# filler plus ん (あのん/アノン/あのんちゃん) is therefore never trusted by the
+# rule layer: it needs the Decision judge (context + unbiased ASR) to confirm.
+FILLER_HEADS = ("あの", "その", "この", "どの", "えっと", "えーと")
+# Surfaces that are homophones of an ordinary word *and* a real term.
+# 夢みた (the MewType nickname as fans spell it) reads exactly like 夢見た
+# ("dreamed"), so it needs a name-like occurrence: not glued to a preceding
+# kanji (魂夢みた) and not followed by そう/よう (夢みたそうだね = "dreamed, it
+# seems").  Without this guard the 2026-12 test-base run gained 6 name hits but
+# also one 虚警 on 「魂夢みたそうだね」.
+HOMOPHONE_HAZARD_SURFACES = {"夢みた", "ゆめみた"}
+HOMOPHONE_TAILS = ("そう", "よう", "らしい", "って", "けど", "から")
+
 PROTECTED_COMPOUNDS = {
     "律": ("旋律", "律动", "法律", "规律", "自律", "律师", "律己", "律诗", "律吕", "律音",
           "定律", "音律", "韵律", "节律", "纪律", "律政"),
-    "灯": ("电灯", "灯光", "灯里", "灯下", "红灯", "绿灯", "灯笼", "灯饰", "灯会", "灯谜",
-          "灯火", "台灯", "路灯"),
+    "灯": ("电灯", "燈光", "灯光", "灯里", "灯下", "红灯", "绿灯", "灯笼", "灯饰", "灯会", "灯谜",
+          "灯火", "台灯", "路灯", "電灯", "電燈", "灯油", "蛍光灯", "街灯"),
     "睦": ("和睦", "敦睦", "亲睦"),
 }
 
@@ -110,7 +131,67 @@ _HEADER_RE = re.compile(r"^\[([A-Za-z_-]+)\]$")
 _KANA_RE = re.compile(r"[ぁ-ゖァ-ヺ]")
 _KANJI_RE = re.compile(r"[\u4e00-\u9fff]")
 _KANA_RUN_RE = re.compile(r"[\u3040-\u30ffー]+")
-_SECTIONS = {"hotwords", "terms", "aliases", "asr", "asr-replace", "asr-warm", "context", "forbidden"}
+_SECTIONS = {"hotwords", "terms", "aliases", "candidates", "asr", "asr-replace",
+             "asr-warm", "context", "forbidden"}
+
+_SMALL_KANA_FOLD = {
+    "ぁ": "あ", "ぃ": "い", "ぅ": "う", "ぇ": "え", "ぉ": "お",
+    "ゃ": "や", "ゅ": "ゆ", "ょ": "よ", "っ": "つ", "ゎ": "わ",
+}
+
+
+def reading_key(text: str) -> str:
+    """Kana reading key: hiragana-folded, long vowels/voicing/small kana folded."""
+    folded: List[str] = []
+    for char in unicodedata.normalize("NFD", str(text or "")):
+        if unicodedata.combining(char):
+            continue
+        code = ord(char)
+        if 0x30A1 <= code <= 0x30F6:
+            char = chr(code - 0x60)
+        if char == "ー":
+            continue
+        folded.append(_SMALL_KANA_FOLD.get(char, char))
+    return "".join(folded)
+
+
+NICKNAME_SUFFIXES = ("酱", "親", "亲", "ちゃん", "ちゃん")
+
+
+def entity_stems(target: str) -> Tuple[str, ...]:
+    """Name stems that denote the same person: 爱音 / 爱音酱 share 「爱音」."""
+    text = str(target or "").strip()
+    if not text:
+        return ()
+    stems = [text]
+    for suffix in NICKNAME_SUFFIXES:
+        if text.endswith(suffix) and len(text) > len(suffix):
+            stems.append(text[:-len(suffix)])
+            break
+    return tuple(stems)
+
+
+def is_filler_homophone(surface: str) -> bool:
+    """Whether a surface is indistinguishable from a filler + ん.
+
+    ``あのん`` / ``アノン`` / ``あのんちゃん`` all read as 「あの」+「ん」, which
+    is exactly how the recogniser spells the hesitation 「あの、…」 once
+    speech-biasing knows the nickname.  The rule layer never injects such a
+    surface; the Decision judge may re-admit it (``select_mt_terms``
+    ``confirmed``) after seeing the context.
+    """
+    key = reading_key(surface)
+    if not key:
+        return False
+    for head in FILLER_HEADS:
+        if not key.startswith(head):
+            continue
+        rest = key[len(head):]
+        if not rest:
+            return False
+        if rest.startswith("ん") or len(rest) <= 1:
+            return True
+    return False
 
 
 class HotwordError(ValueError):
@@ -165,11 +246,25 @@ class HotwordConfig:
     pairs: List[Term] = field(default_factory=list)
     aliases: List[Term] = field(default_factory=list)
     forbidden: List[Term] = field(default_factory=list)
+    # Recall-only terms: matched and offered to the Decision judge, never
+    # injected by the rules alone.  This is where risky-but-real variants live
+    # (ハローワールド, みや子, アフターグラウ) instead of the precision-first
+    # [hotwords] list or a silent drop.
+    candidates: List[Term] = field(default_factory=list)
     asr_only: List[str] = field(default_factory=list)
     asr_warm: List[str] = field(default_factory=list)
     asr_replace: bool = False
     context: str = ""
     warnings: List[str] = field(default_factory=list)
+
+    def candidate_index(self) -> "hotword_candidates.HotwordCandidateIndex":
+        """Lazy recall index (exact / ASCII / kana-reading routes)."""
+        index = getattr(self, "_candidate_index", None)
+        if index is None:
+            import hotword_candidates
+            index = hotword_candidates.build_index(self)
+            object.__setattr__(self, "_candidate_index", index)
+        return index
 
     def asr_terms(self) -> List[str]:
         """Source surfaces safe to send to Paraformer speech-biasing."""
@@ -184,6 +279,9 @@ class HotwordConfig:
             if not text or text in seen:
                 continue
             if "#" in text or "\n" in text or len(text) < MIN_SURFACE_CHARS:
+                continue
+            if is_filler_homophone(text):
+                # Never bias the recogniser towards あのん for 「あの、…」.
                 continue
             if (not text.isascii() and len(text) > MAX_ASR_CHARS) or (text.isascii() and len(text.split()) > 7):
                 continue
@@ -220,6 +318,10 @@ class HotwordConfig:
                 break
         return result
 
+    def candidate_terms(self) -> List[Term]:
+        """Recall-only terms (judge-gated); never part of the auto glossary."""
+        return list(self.candidates)
+
     def translation_phrases(self) -> Dict[str, str]:
         return {term.source: term.target for term in self.mt_terms()}
 
@@ -234,6 +336,9 @@ class HotwordConfig:
         if not source:
             return False
         if source in WEAK_SURFACES:
+            return False
+        if is_filler_homophone(source):
+            # あのん/あのんちゃん are filler第一候補, never strong evidence.
             return False
         if source in STRONG_SURFACES:
             return source in text
@@ -343,6 +448,66 @@ class HotwordConfig:
                     return True
         return False
 
+    def standalone_occurrence(self, text: str, source: str) -> bool:
+        """Whether ``source`` starts a fresh token (not inside a kana run).
+
+        Used by the judge's confident-keep unlock: ゆのむれあ starts a token,
+        but りつ inside 振り返りつつ is a verb ending dressed as a name.
+        """
+        if not source:
+            return False
+        start = 0
+        while True:
+            index = text.find(source, start)
+            if index < 0:
+                return False
+            start = index + 1
+            before = text[index - 1] if index > 0 else ""
+            if not before or not _KANA_RE.match(before):
+                return True
+            if before in NAME_PARTICLES:
+                return True
+        return False
+
+    def _hazard_occurrence_ok(self, text: str, source: str) -> bool:
+        """Name-like occurrence for a surface that is also an ordinary word."""
+        start = 0
+        while True:
+            index = text.find(source, start)
+            if index < 0:
+                return False
+            start = index + 1
+            before = text[index - 1] if index > 0 else ""
+            if before and _KANJI_RE.match(before):
+                continue
+            after = text[index + len(source):]
+            if any(after.startswith(tail) for tail in HOMOPHONE_TAILS):
+                continue
+            return True
+
+    def _proper_kind_ok(self, term: Term, text: str) -> bool:
+        """Evidence for band / work / game / song / company names.
+
+        These are multi-mora proper nouns without ordinary-word homophones, so
+        a 3+ mora kana spelling is safe on its own (ガルパ, アワーノーツ).
+        Person names keep the stricter honourific/boundary/history gate because
+        they really do collide with ordinary words.
+        """
+        source = term.source.strip()
+        if not source:
+            return False
+        if _KANJI_RE.search(source) or source.isascii():
+            return source in text
+        mora = len(reading_key(source))
+        if mora < 3:
+            return False
+        if mora <= 4:
+            # Short kana band names are still substrings of ordinary words:
+            # レイズ inside プレイズ / レイズン (raisin), ロゼ inside ロゼロ.
+            # Require one name-like occurrence (particle/honorific/end).
+            return self._bare_occurrence_ok(text, source)
+        return source in text
+
     def _term_evidence_ok(self, term: Term, text: str,
                           history: Iterable[str] = (),
                           honorific: bool = True,
@@ -357,7 +522,12 @@ class HotwordConfig:
         front of a kanji or an unrelated kana (ゆの隙間) needs that history
         evidence, which is what stops the の→由乃 false insertions.
         """
+        if term.source.strip() in HOMOPHONE_HAZARD_SURFACES:
+            return self._hazard_occurrence_ok(text, term.source.strip())
         if self._strong_surface(term, text):
+            return True
+        if (hotword_taxonomy.kind_of(term.target) in hotword_taxonomy.PROPER_KINDS
+                and self._proper_kind_ok(term, text)):
             return True
         source = term.source.strip()
         if not (bool(source)
@@ -400,28 +570,81 @@ class HotwordConfig:
                         strict: bool = True,
                         history: Iterable[str] = (),
                         honorific: bool = True,
-                        kana_min: int = 4) -> List[Term]:
+                        kana_min: int = 4,
+                        confirmed: Iterable[str] = (),
+                        confirmed_surfaces: Iterable[str] = (),
+                        established: Iterable[str] = ()) -> List[Term]:
         """Terms actually present in ``text``, longest source first.
 
         Qwen-MT degrades when dozens of unrelated terms are sent at once (and
         a short term such as ユノ can win over the longer 戦国ユーノ), so each
         request only carries the terms that can occur in this sentence.
         ``history`` is the handful of previous source finals, used only to
-        re-admit a bare core-cast name after a strong mention.
+        re-admit a bare core-cast name after a strong mention.  ``confirmed``
+        lists canonical targets the Decision judge separately validated; only
+        those may re-admit a filler-homophone surface (あのん → 爱音).
         """
         haystack = (text or "").casefold()
         if not haystack:
             return []
-        matched = [
-            term for term in self.mt_terms()
-            if len(term.source.strip()) >= MIN_SURFACE_CHARS
-            and term.source.casefold() in haystack
-        ]
+        confirmed_targets: Set[str] = {str(item) for item in (confirmed or ())}
+        confirmed_stems: Set[str] = set()
+        confirmed_entities: Set[str] = set()
+        forced_surfaces: Set[str] = {str(item) for item in (confirmed_surfaces or ())}
+        for item in confirmed_targets:
+            confirmed_stems.update(entity_stems(item))
+            confirmed_entities.add(hotword_taxonomy.entity_of(item))
+        matched = []
+        for term in self.mt_terms():
+            if len(term.source.strip()) < MIN_SURFACE_CHARS:
+                continue
+            if term.source.casefold() not in haystack:
+                continue
+            if (is_filler_homophone(term.source)
+                    and term.source not in confirmed_targets
+                    and hotword_taxonomy.entity_of(term.target) not in confirmed_entities
+                    and not (confirmed_stems & set(entity_stems(term.target)))):
+                # Rules never inject a filler homophone; see is_filler_homophone.
+                # The judge may re-admit it by surface or by canonical target.
+                continue
+            matched.append(term)
+        # Candidate-only terms need an *established* entity: one the judge (or
+        # a strong mention) already confirmed earlier in this stream.  A
+        # same-sentence keep is not enough — on isolated clips that turned
+        # ポッピンヒール into Poppin'Party (9 false triggers).
+        established_entities = {hotword_taxonomy.entity_of(str(item))
+                                for item in (established or ())}
+        established_entities |= confirmed_entities
+        if established_entities:
+            for term in self.candidates:
+                source = term.source.strip()
+                if (len(source) >= MIN_SURFACE_CHARS
+                        and source.casefold() in haystack
+                        and not is_filler_homophone(source)
+                        and hotword_taxonomy.entity_of(term.target) in established_entities):
+                    matched.append(term)
+        matched.extend(self._index_route_terms(text or "", matched, history,
+                                                  honorific=honorific,
+                                                  kana_min=kana_min,
+                                                  entities=confirmed_entities))
         if strict:
-            matched = [term for term in matched
-                       if self._term_evidence_ok(term, text or "", history,
-                                                 honorific=honorific,
-                                                 kana_min=kana_min)]
+            def keep(term: Term) -> bool:
+                if term.source.strip() in forced_surfaces:
+                    # The judge saw the whole sentence and was confident: e.g.
+                    # 「ゆのむれあ」 is a real 由乃 mention in the human GT, not a kana fragment.
+                    return True
+                # A term the Decision judge confirmed for this sentence is
+                # evidence enough: the judge saw the context/unbiased ASR that
+                # the text rules cannot.  It still has to *appear* as a name:
+                # 振り返りつつ contains りつ but is a verb, not 律.
+                if (hotword_taxonomy.entity_of(term.target) in confirmed_entities
+                        or confirmed_stems & set(entity_stems(term.target))):
+                    return (self._strong_surface(term, text or "")
+                            or self._bare_occurrence_ok(text or "", term.source.strip()))
+                return self._term_evidence_ok(term, text or "", history,
+                                              honorific=honorific,
+                                              kana_min=kana_min)
+            matched = [term for term in matched if keep(term)]
         matched.sort(key=lambda term: (-len(term.source), term.source))
         # Drop a shorter term when a longer matched term covers it (ゆのち
         # wins over ゆの, 戦国ユーノ wins over ユノ); otherwise the model can
@@ -434,6 +657,76 @@ class HotwordConfig:
             if len(kept) >= max(1, limit):
                 break
         return kept
+
+    def _index_route_terms(self, text: str, matched: Sequence[Term],
+                             history: Iterable[str] = (),
+                             honorific: bool = True,
+                             kana_min: int = 4,
+                             entities: Iterable[str] = ()) -> List[Term]:
+        """Glossary terms for candidates that only matched by kana reading.
+
+        ``select_mt_terms`` used to require the exact configured spelling, so a
+        correctly recalled variant never reached the translator: the recall
+        index matched アフターグロ (ASR dropped the long vowel) but the glossary
+        only knew アフターグロー.  For those spans we emit a sentence-scoped
+        dynamic term (actual surface -> canonical target), because that is what
+        the translator has to see.  The same evidence gates apply.
+        """
+        if not text.strip():
+            return []
+        covered = {term.target for term in matched}
+        extra: List[Term] = []
+        try:
+            candidates = self.candidate_index().find(text)
+        except Exception:  # noqa: BLE001 - recall is best effort
+            return []
+        sources = {term.source.casefold() for term in self.mt_terms()}
+        for candidate in candidates:
+            if candidate.route == "reading":
+                pass
+            elif candidate.route == "exact" and candidate.surface == candidate.canonical:
+                # The recall index also treats a canonical target as a surface.
+                # 律/都子/野乃花 have no explicit source line, so 「律さん」 was
+                # recalled but never reached the translator.
+                if candidate.canonical.casefold() in sources:
+                    continue
+            else:
+                continue
+            if candidate.canonical in covered:
+                continue
+            surface = str(candidate.surface or "").strip()
+            minimum = MIN_SURFACE_CHARS
+            if _KANJI_RE.fullmatch(surface or ""):
+                minimum = 1  # 律/灯/睦 are single-kanji names
+                if not self._strong_surface(Term(surface, candidate.canonical), text):
+                    # 旋律/法律/電灯… the protected-compound mask decides.
+                    continue
+            if len(surface) < minimum or is_filler_homophone(surface):
+                continue
+            if candidate.route == "reading":
+                # Short kana windows are noise (のの inside このの, りつ inside
+                # ちょうど): those forms are listed explicitly instead.
+                if len(reading_key(surface)) < 3:
+                    continue
+            if (candidate.route == "reading"
+                    and hotword_taxonomy.kind_of(candidate.canonical) == hotword_taxonomy.KIND_PERSON
+                    and len(surface) != len(_matched_surface_for(candidate.canonical, self))):
+                # ラーナ vs らな: dropping the long vowel turns a different
+                # name into a cast member.  Person names keep the vowel length.
+                continue
+            term = Term(surface, candidate.canonical)
+            if hotword_taxonomy.entity_of(candidate.canonical) in set(entities):
+                if not (self._strong_surface(term, text)
+                        or self._bare_occurrence_ok(text, term.source.strip())):
+                    continue
+            elif not self._term_evidence_ok(term, text, history,
+                                            honorific=honorific, kana_min=kana_min):
+                continue
+            covered.add(candidate.canonical)
+            extra.append(term)
+            if len(extra) >= 4:
+                break
+        return extra
 
     def prompt_block(self, max_chars: int = MAX_PROMPT_CHARS) -> str:
         """Compact prompt fragment for general chat models."""
@@ -504,6 +797,7 @@ class HotwordConfig:
         return {
             "path": self.path,
             "pairs": len(self.pairs),
+            "candidates": len(self.candidates),
             "aliases": len(self.aliases),
             "asr_only": len(self.asr_only),
             "asr_warm": len(self.asr_warm),
@@ -526,6 +820,12 @@ def _edit_distance(a: str, b: str, limit: int = 2) -> int:
             current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb)))
         previous = current
     return previous[-1]
+
+
+def _matched_surface_for(canonical: str, config: "HotwordConfig") -> str:
+    """Shortest configured source for a canonical (the reading route target)."""
+    sources = [term.source for term in config.mt_terms() if term.target == canonical]
+    return min(sources, key=len) if sources else str(canonical)
 
 
 def _split_line(line: str) -> Tuple[str, str]:
@@ -572,6 +872,7 @@ def _load_text(path: Path) -> HotwordConfig:
     aliases_seen: Dict[str, str] = {}
     forbidden_seen: Dict[str, str] = {}
     asr_seen = set()
+    candidates_seen = set()
     section = "hotwords"
     canonical_targets = [item.target for item in config.pairs]
 
@@ -620,6 +921,17 @@ def _load_text(path: Path) -> HotwordConfig:
                 )
                 continue
             _add_term(config.forbidden, forbidden_seen, source, target, "forbidden", config.warnings, str(path))
+            continue
+
+        if section == "candidates":
+            if not target:
+                config.warnings.append(
+                    f"{path}:{number}: candidate {source!r} needs a target, ignored")
+                continue
+            if source not in candidates_seen:
+                candidates_seen.add(source)
+                config.candidates.append(Term(source, target))
+                canonical_targets.append(target)
             continue
 
         if marker == "~" or section == "aliases":

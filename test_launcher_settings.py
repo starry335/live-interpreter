@@ -131,7 +131,7 @@ class LauncherSettingsTests(unittest.TestCase):
     def test_hotword_group_defaults_and_command(self):
         app = self.make_app()
         labels = [check.cget("text") for check in app.hotword_group_checks]
-        self.assertEqual(labels, ["梦限大通用", "邦多利其他", "家庭成员（如妈妈町）"])
+        self.assertEqual(labels, ["梦限大通用", "邦多利其他", "更远关系（家人/梗）"])
         self.assertTrue(app.hotword_mewtype.get())
         self.assertFalse(app.hotword_bangdream.get())
         self.assertFalse(app.hotword_family.get())

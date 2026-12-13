@@ -30,7 +30,7 @@ import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional
 
 from gummy_realtime_worker import GummyConnection
 import asr_consensus
@@ -39,8 +39,10 @@ import chunk_decision
 import core_name_decision
 import dual_asr
 import hotword_candidates
+import hotword_taxonomy
 import hotwords
 import name_decision
+import pronunciation_evidence
 import runtime_safety
 import subtitle_units
 
@@ -68,6 +70,41 @@ def _safe_float(value: object, default: float = 0.0) -> float:
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+BACKGROUND_FILE = "yumemita_background.md"
+
+
+def discover_background_file(roots: Optional[Iterable[Path]] = None) -> Optional[Path]:
+    """Find the packaged/shipped background block without any launcher change."""
+    candidates = list(roots) if roots is not None else []
+    if roots is None:
+        candidates.append(Path(__file__).resolve().parent)
+        executable = Path(sys.executable).resolve()
+        candidates.extend([executable.parent, executable.parent.parent])
+    for root in candidates:
+        for relative in (Path("hotwords") / BACKGROUND_FILE, Path(BACKGROUND_FILE)):
+            candidate = Path(root) / relative
+            try:
+                if candidate.is_file():
+                    return candidate
+            except OSError:
+                continue
+    return None
+
+
+def compose_rolling_summary(entries, now: float, window_s: float,
+                            max_chars: int) -> str:
+    """Recent-final digest for the Decision judge (never sent to the ASR)."""
+    if not entries or max_chars <= 0:
+        return ""
+    window = max(1.0, float(window_s))
+    recent = [str(text).strip() for stamp, text in entries
+              if now - float(stamp) <= window and str(text).strip()]
+    if not recent:
+        return ""
+    digest = "／".join(recent[-6:])
+    return digest[-max_chars:]
 
 
 def load_vocabulary(path: str) -> Dict[str, int]:
@@ -219,6 +256,20 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="Ask the Decision API to keep/drop candidate spans for the five "
                              "members + MewType before translation; drops remove the span from "
                              "the MT source. Generic hotwords are unaffected.")
+    parser.add_argument("--term-memory", action=argparse.BooleanOptionalAction,
+                        default=True,
+                        help="Cross-sentence entity memory: an entity the judge "
+                             "confirmed once in this session is re-admitted for "
+                             "later candidates without another Decision call "
+                             "(measured: same recall, ~26%% fewer calls). A "
+                             "filler-homophone surface always asks again.")
+    parser.add_argument("--term-decision-tier", type=int, default=1,
+                        help="Extend the same Decision call to glossary terms whose "
+                             "relationship tier is <= this value (1 = five members + MewType, "
+                             "2 = also 邦多利其他, 3 = everything). The judge's verdict then "
+                             "gates the MT glossary for that sentence, and can re-admit a "
+                             "filler-looking surface such as あのん. Requires "
+                             "--core-name-decision.")
     parser.add_argument("--stream-mode-hint", default="unknown",
                         help="solo/duo/group/unknown; passed to the core Decision state.")
     parser.add_argument("--stream-type-hint", default="unknown",
@@ -226,6 +277,34 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--core-decision-min-error", type=float, default=0.0,
                         help="Drop a short-kana candidate only when the core Decision "
                              "error_prob is at least this value.")
+    parser.add_argument("--core-reading-evidence", action=argparse.BooleanOptionalAction,
+                        default=True,
+                        help="Add a text-only pronunciation-similarity evidence line and a "
+                             "reading question to the core Decision call (default on).")
+    parser.add_argument("--core-reading-shortcut", action=argparse.BooleanOptionalAction,
+                        default=True,
+                        help="Skip the Decision call when every candidate is an exact, "
+                             "unambiguous, long-enough glossary surface (default on).")
+    parser.add_argument("--core-intra-utterance-cues", action=argparse.BooleanOptionalAction,
+                        default=True,
+                        help="Ask the core Decision extra in-utterance questions (negation, "
+                             "contrast, speaker explaining a name) and use them in the fuse "
+                             "step (default on).")
+    parser.add_argument("--core-rolling-summary", action=argparse.BooleanOptionalAction,
+                        default=True,
+                        help="Give the core Decision a rolling digest of the last N minutes "
+                             "of finals (judge only, never the ASR; default on).")
+    parser.add_argument("--rolling-summary-minutes", type=float, default=5.0)
+    parser.add_argument("--rolling-summary-max-chars", type=int, default=300)
+    parser.add_argument("--core-background-auto", action=argparse.BooleanOptionalAction,
+                        default=True,
+                        help="Load hotwords/yumemita_background.md automatically when no "
+                             "--background-file is given (default on).")
+    parser.add_argument("--core-reading-min-chars", type=int, default=4,
+                        help="Minimum kana length for the reading shortcut.")
+    parser.add_argument("--core-reading-min-margin", type=int, default=2,
+                        help="Minimum distance margin between the best and second name "
+                             "for the reading shortcut.")
     parser.add_argument("--short-context-chars", type=int, default=12,
                         help="Also send one previous subtitle when the source is at most this many chars (0 disables).")
     parser.add_argument("--short-context-turns", type=int, default=1,
@@ -389,9 +468,19 @@ class QwenASRStreamConnection(GummyConnection):
         self.core_decision_calls = 0
         self.core_decision_drops = 0
         self.core_decision_errors = 0
+        self.core_decision_shortcuts = 0
+        self.core_reading_evidence_hits = 0
+        self.rolling_summary: List[tuple] = []
         self.core_decision_cache: Dict[tuple, tuple] = {}
+        # Per-sentence judge verdicts that gate the MT glossary: canonicals the
+        # judge dropped, and filler-looking surfaces it explicitly confirmed.
+        self.term_blocked: Dict[str, set] = {}
+        self.term_confirmed: Dict[str, set] = {}
+        self.entity_memory: set = set()
+        self.term_forced: Dict[str, set] = {}
         self.core_decider = None
         self.core_candidate_index = None
+        self.core_reading_table: Dict[str, tuple] = {}
         self.primary_stalled = False
         self.secondary_asr = None
         self.dual_failover_thread = None
@@ -434,9 +523,29 @@ class QwenASRStreamConnection(GummyConnection):
                 background = Path(background_file).read_text(encoding="utf-8-sig")
             except OSError:
                 background = background or ""
-        self.background_context = str(background).strip()[:1600]
-        if self.background_context:
-            self.synopsis = (self.synopsis + "\n" + self.background_context).strip()[:1400]
+        explicit_background = str(background).strip()
+        self.decision_synopsis_static = self.synopsis
+        self.decision_background = explicit_background
+        # The built-in glossary ships a background block so the Decision judge
+        # knows who the five members are.  It is JUDGE ONLY: putting it in every
+        # MT system prompt cost ~650 extra input tokens per request (measured
+        # 2026-12-13: 387 -> 1038 tokens/request against origin/main), while the
+        # translator gains nothing from it.
+        if explicit_background:
+            self.background_context = explicit_background[:1600]
+        else:
+            self.background_context = ""
+            if bool(getattr(args, "core_background_auto", True)):
+                discovered = discover_background_file()
+                if discovered is not None:
+                    try:
+                        self.decision_background = discovered.read_text(
+                            encoding="utf-8-sig").strip()[:1600]
+                    except OSError:
+                        self.decision_background = ""
+        if self.decision_background:
+            self.synopsis = (self.synopsis + "\n" + self.decision_background).strip()[:1400]
+        self.decision_synopsis_base = self.synopsis
         self.decision_client = None
         if bool(getattr(args, "name_decision", False)):
             base_url = self.translation_url.rsplit("/compatible-mode", 1)[0]
@@ -456,9 +565,14 @@ class QwenASRStreamConnection(GummyConnection):
                     timeout=float(getattr(args, "decision_timeout", 5.0)),
                 )
             self.core_candidate_index = hotword_candidates.build_index(self.hotword_config)
+            self.core_reading_table = (
+                pronunciation_evidence.build_reading_table(
+                    hotword_candidates.entries_from_hotword_config(self.hotword_config),
+                    entities=core_name_decision.CORE_ENTITIES)
+                if self.hotword_config else {})
             self.core_decider = core_name_decision.CoreNameDecider(
                 self.decision_client,
-                background=self.background_context,
+                background=self.decision_background,
                 synopsis=self.synopsis,
                 stream_mode=str(getattr(args, "stream_mode_hint", "unknown")),
                 stream_type=str(getattr(args, "stream_type_hint", "unknown")),
@@ -760,12 +874,21 @@ class QwenASRStreamConnection(GummyConnection):
     def _apply_core_decision(self, text: str, sentence_id: str,
                              secondary_text: str = "",
                              primary_only=()) -> tuple:
-        """Keep/drop candidate spans for the five members + MewType."""
+        """Keep/drop candidate spans before translation.
+
+        Tier 1 candidates (five members + MewType) may be removed from the MT
+        source as before.  With ``--term-decision-tier 2`` the same call also
+        covers first-degree glossary terms (邦多利其他): their verdict gates the
+        MT glossary for this sentence instead of rewriting the source, and a
+        filler-looking surface (あのん) can be confirmed only by the judge.
+        """
         if self.core_decider is None or self.core_candidate_index is None:
             return text, {}
+        max_tier = max(1, int(getattr(self.args, "term_decision_tier", 1) or 1))
         candidates = [
             item for item in self.core_candidate_index.find(text)
-            if item.canonical in core_name_decision.CORE_NAMES
+            if (item.canonical in core_name_decision.CORE_NAMES
+                or hotword_taxonomy.tier_of(item.canonical) <= max_tier)
         ]
         if not candidates:
             return text, {}
@@ -773,15 +896,76 @@ class QwenASRStreamConnection(GummyConnection):
         key = (text, history, secondary_text, tuple(primary_only))
         cached = self.core_decision_cache.get(key)
         if cached is not None:
+            # A repeated sentence still needs its verdicts published for this
+            # sentence_id: translate() pops them by sentence, not by text.
+            self._publish_term_verdicts(sentence_id, cached[1])
             return cached
+        memory_on = bool(getattr(self.args, "term_memory", True))
+        remembered: set = set()
+        if memory_on and self.entity_memory:
+            pending = []
+            for item in candidates:
+                entity = hotword_taxonomy.entity_of(item.canonical)
+                if entity in self.entity_memory and not hotwords.is_filler_homophone(item.surface):
+                    remembered.add(item.canonical)
+                else:
+                    pending.append(item)
+            if not pending:
+                # Every candidate was confirmed earlier in this session: no call.
+                info = {"actions": [], "drops": [], "memory_hit": len(remembered),
+                        "term_blocked": [], "term_confirmed": sorted(remembered),
+                        "latency_ms": 0.0}
+                self._publish_term_verdicts(sentence_id, info)
+                emit({"event": "core_name_decision", "sentence_id": sentence_id,
+                      "source": text[:160], "actions": [], "drops": [],
+                      "memory_hit": len(remembered), "latency_ms": 0.0})
+                if len(self.core_decision_cache) > 256:
+                    self.core_decision_cache.clear()
+                self.core_decision_cache[key] = (text, info)
+                return text, info
+            candidates = pending
         spans = [core_name_decision.CoreSpan(
             surface=item.surface, canonical=item.canonical,
-            start=item.start, end=item.end, route=item.route) for item in candidates]
+            start=item.start, end=item.end, route=item.route,
+            tier=hotword_taxonomy.tier_of(item.canonical),
+            kind=hotword_taxonomy.kind_of(item.canonical),
+            filler_hazard=hotwords.is_filler_homophone(item.surface))
+            for item in candidates]
+        evidence_items = []
+        if bool(getattr(self.args, "core_reading_evidence", True)) and self.core_reading_table:
+            evidence_items = pronunciation_evidence.evidence_list(
+                [span.surface for span in spans], self.core_reading_table)
+            self.core_reading_evidence_hits += sum(1 for item in evidence_items if item.best_name)
+            if bool(getattr(self.args, "core_reading_shortcut", True)) and all(
+                    pronunciation_evidence.shortcut_keep(
+                        item, candidate.route,
+                        min_chars=int(getattr(self.args, "core_reading_min_chars", 4)),
+                        min_margin=int(getattr(self.args, "core_reading_min_margin", 2)))
+                    for item, candidate in zip(evidence_items, candidates)):
+                self.core_decision_shortcuts += 1
+                info = {
+                    "shortcut": True,
+                    "actions": [],
+                    "drops": [],
+                    "reading_evidence": [item.as_dict() for item in evidence_items],
+                    "latency_ms": 0.0,
+                }
+                emit({"event": "core_name_decision", "sentence_id": sentence_id,
+                      "source": text[:160], "actions": [], "drops": [],
+                      "shortcut": True, "latency_ms": 0.0,
+                      "reading": info["reading_evidence"]})
+                if len(self.core_decision_cache) > 256:
+                    self.core_decision_cache.clear()
+                self.core_decision_cache[key] = (text, info)
+                return text, info
+        self._refresh_decision_synopsis()
         self.core_decision_calls += 1
         try:
             decision = self.core_decider.decide(
                 text, list(history), spans,
-                secondary_text=secondary_text, primary_only=primary_only)
+                secondary_text=secondary_text, primary_only=primary_only,
+                reading_evidence=evidence_items or None,
+                intra_cues=bool(getattr(self.args, "core_intra_utterance_cues", True)))
         except Exception as exc:  # noqa: BLE001 - best effort
             self.core_decision_errors += 1
             emit({"event": "warning",
@@ -789,29 +973,61 @@ class QwenASRStreamConnection(GummyConnection):
             return text, {}
         drop_spans = []
         guarded_keeps = []
+        blocked_canonicals: set = set()
+        confirmed_canonicals: set = set()
+        forced_surfaces: set = set()
         min_error = float(getattr(self.args, "core_decision_min_error", 0.0) or 0.0)
         for action, span in zip(decision.actions, spans):
-            if action.get("action") != "drop":
+            verdict = str(action.get("action") or "")
+            core_span = span.canonical in core_name_decision.CORE_NAMES
+            if verdict == "drop":
+                if span.tier > 1 and not core_span:
+                    # Tier 2/3: never rewrite the ASR text.  Only withhold the
+                    # glossary term when the surface itself is ambiguous; a
+                    # long proper noun is kept (measured: vetoing it costs
+                    # recall without buying precision).
+                    if core_name_decision.veto_applies(span, action):
+                        blocked_canonicals.add(span.canonical)
+                    else:
+                        guarded_keeps.append(span.surface)
+                    continue
+                if float(action.get("error_prob") or 0.0) < min_error:
+                    guarded_keeps.append(span.surface)
+                    continue
+                # Precision guard: only a bare short-kana surface may be removed
+                # from the source.  Longer/strong surfaces are often real names
+                # (あられの分, 峰月律) and the Decision model is not reliable
+                # enough to delete them.
+                if _is_kana_only(span.surface) and len(span.surface.strip()) <= 2:
+                    drop_spans.append((span.start, span.end))
+                else:
+                    guarded_keeps.append(span.surface)
                 continue
-            if float(action.get("error_prob") or 0.0) < min_error:
-                guarded_keeps.append(span.surface)
-                continue
-            # Precision guard: only a bare short-kana surface may be removed from
-            # the source.  Longer/strong surfaces are often real names (あられの分,
-            # 峰月律) and the Decision model is not reliable enough to delete them.
-            if _is_kana_only(span.surface) and len(span.surface.strip()) <= 2:
-                drop_spans.append((span.start, span.end))
-            else:
-                guarded_keeps.append(span.surface)
+            if verdict == "keep":
+                if (span.tier <= 1
+                        and float(action.get("identity_confidence") or 0.0)
+                        >= core_name_decision.UNLOCK_MIN_CONFIDENCE):
+                    forced_surfaces.add(span.surface)
+                if bool(getattr(self.args, "term_memory", True)):
+                    self.entity_memory.add(
+                        hotword_taxonomy.entity_of(span.canonical))
+                if span.filler_hazard:
+                    # あのん: the judge saw the context and says it is the name.
+                    confirmed_canonicals.add(span.canonical)
         info = {
             "actions": decision.actions,
+            "reading_evidence": [item.as_dict() for item in evidence_items],
             "drops": [action.get("surface") for action in decision.actions
                       if action.get("action") == "drop"
                       and _is_kana_only(str(action.get("surface") or ""))
                       and len(str(action.get("surface") or "").strip()) <= 2],
             "guarded_keeps": guarded_keeps,
+            "term_blocked": sorted(blocked_canonicals),
+            "term_confirmed": sorted(confirmed_canonicals | remembered),
+            "term_forced_surfaces": sorted(forced_surfaces),
             "latency_ms": round(decision.latency_ms, 1),
         }
+        self._publish_term_verdicts(sentence_id, info)
         new_text = _strip_spans(text, drop_spans) if drop_spans else text
         if len(new_text) < max(1, int(len(text) * 0.35)):
             new_text = text
@@ -826,6 +1042,51 @@ class QwenASRStreamConnection(GummyConnection):
             self.core_decision_cache.clear()
         self.core_decision_cache[key] = (new_text, info)
         return new_text, info
+
+    def _publish_term_verdicts(self, sentence_id: str, info: dict) -> None:
+        """Make this sentence's judge verdicts available to translate()."""
+        if not sentence_id:
+            return
+        blocked = set(info.get("term_blocked") or ())
+        confirmed = set(info.get("term_confirmed") or ())
+        if info.get("term_forced_surfaces"):
+            self.term_forced[sentence_id] = set(info["term_forced_surfaces"])
+        else:
+            self.term_forced.pop(sentence_id, None)
+        if blocked:
+            self.term_blocked[sentence_id] = blocked
+        else:
+            self.term_blocked.pop(sentence_id, None)
+        if confirmed:
+            self.term_confirmed[sentence_id] = confirmed
+        else:
+            self.term_confirmed.pop(sentence_id, None)
+        while len(self.term_blocked) > 256:
+            self.term_blocked.pop(next(iter(self.term_blocked)))
+        while len(self.term_confirmed) > 256:
+            self.term_confirmed.pop(next(iter(self.term_confirmed)))
+
+    def _refresh_decision_synopsis(self) -> None:
+        """Give the judge the static background plus a rolling topic digest.
+
+        Judge only: the ASR ``input.context`` stays untouched (bench evidence
+        says session-level ASR context lowers name recall).
+        """
+        if self.core_decider is None:
+            return
+        base = getattr(self, "decision_synopsis_base", self.synopsis)
+        if not bool(getattr(self.args, "core_rolling_summary", True)):
+            self.core_decider.synopsis = base
+            return
+        digest = compose_rolling_summary(
+            self.rolling_summary, time.monotonic(),
+            float(getattr(self.args, "rolling_summary_minutes", 5.0)) * 60.0,
+            int(getattr(self.args, "rolling_summary_max_chars", 300)))
+        static = str(getattr(self, "decision_synopsis_static", ""))[:150]
+        combined = (static + ("\n【最近话题】" + digest if digest else "")).strip()
+        # build_state only keeps the first 300 chars of synopsis; the full
+        # static background travels in the decider's background attribute.
+        self.core_decider.synopsis = (combined or base)[:300]
 
     def _apply_dual_asr(self, text: str, begin: float, end: float) -> tuple:
         """Compare the biased final with the unbiased stream's overlap.
@@ -1200,6 +1461,9 @@ class QwenASRStreamConnection(GummyConnection):
             history = list(self.source_history[-4:])
             self.source_history.append(text)
             del self.source_history[:-8]
+            if bool(getattr(self.args, "core_rolling_summary", True)):
+                self.rolling_summary.append((time.monotonic(), text))
+                del self.rolling_summary[:-200]
         result = {
             "event": "result", "sentence_id": sentence_id, "source": text,
             "source_final": final, "begin_time": begin_time,
@@ -1239,11 +1503,17 @@ class QwenASRStreamConnection(GummyConnection):
         if getattr(self.args, "correct_names", False) and self.hotword_config:
             text = self.hotword_config.correct_kana_surfaces(text)
         recent = list(history) if history is not None else list(self.source_history[-4:])
+        blocked = self.term_blocked.pop(sentence_id, set()) if sentence_id else set()
+        confirmed = self.term_confirmed.pop(sentence_id, set()) if sentence_id else set()
+        forced = self.term_forced.pop(sentence_id, set()) if sentence_id else set()
         terms = (self.hotword_config.select_mt_terms(
                      text, history=recent,
                      honorific=bool(getattr(self.args, "mt_honorific", True)),
-                     kana_min=int(getattr(self.args, "mt_kana_min", 4)))
+                     kana_min=int(getattr(self.args, "mt_kana_min", 4)),
+                     confirmed=confirmed, confirmed_surfaces=forced)
                  if self.hotword_config else [])
+        if blocked and terms:
+            terms = [term for term in terms if term.target not in blocked]
         if terms:
             emit({
                 "event": "hotword_hit",
@@ -2258,6 +2528,8 @@ class QwenASRStreamConnection(GummyConnection):
             "core_decision_calls": self.core_decision_calls,
             "core_decision_drops": self.core_decision_drops,
             "core_decision_errors": self.core_decision_errors,
+            "core_decision_shortcuts": self.core_decision_shortcuts,
+            "core_reading_evidence_hits": self.core_reading_evidence_hits,
             "decision_calls": self.decision_calls,
             "decision_allowed": self.decision_allowed,
             "decision_forbidden": self.decision_forbidden,

@@ -81,20 +81,48 @@ class WatchdogTests(unittest.TestCase):
             conn.send_audio(b"\x00\x10" * 1600)
         self.assertGreater(conn.last_result_monotonic, old)
 
+    def run_heartbeat_round(self, connection) -> None:
+        """Shared guard: a heartbeat must not refresh the result clock, a real result must.
+
+        The clock is pinned (the worker stores time.monotonic(), whose origin is
+        process start on some builds and boot time on others, so an absolute
+        assertion like "> 100.0" only holds on some machines).
+        """
+        connection.last_result_monotonic = 100.0
+        with mock.patch.object(qwen, "emit"), mock.patch.object(qwen.time, "monotonic", return_value=150.0):
+            connection._emit_result({"payload": {"output": {"sentence": {
+                "heartbeat": True, "text": "", "sentence_end": False}}}})
+        self.assertEqual(connection.last_result_monotonic, 100.0, "heartbeat must not refresh the result clock")
+        with mock.patch.object(qwen, "emit"), mock.patch.object(qwen.time, "monotonic", return_value=200.0):
+            connection._emit_result({"payload": {"output": {"sentence": {
+                "heartbeat": False, "text": "こんにちは", "sentence_end": False,
+                "begin_time": 0, "end_time": 1000}}}})
+        self.assertEqual(connection.last_result_monotonic, 200.0, "a real result must refresh the result clock")
+
     def test_qwen_heartbeat_does_not_count_as_a_result(self) -> None:
         args = qwen.parse_args(["--no-asr-backup"])
         with mock.patch.object(qwen, "emit"):
             conn = qwen.QwenASRStreamConnection(args, "test-key")
-        conn.last_result_monotonic = 100.0
+        self.run_heartbeat_round(conn)
+
+    def test_heartbeat_guard_catches_a_refreshing_implementation(self) -> None:
+        """Negative case: the guard above must fail for an implementation that counts heartbeats.
+
+        Without this, pinning the clock could quietly turn the heartbeat test into
+        an always-green test that no longer protects the watchdog behaviour.
+        """
+        class RefreshingConnection(qwen.QwenASRStreamConnection):
+            def _emit_result(self, message):  # type: ignore[override]
+                # The bug this guard exists for: refresh on every message,
+                # including heartbeats.
+                self.last_result_monotonic = qwen.time.monotonic()
+                return super()._emit_result(message)
+
+        args = qwen.parse_args(["--no-asr-backup"])
         with mock.patch.object(qwen, "emit"):
-            conn._emit_result({"payload": {"output": {"sentence": {
-                "heartbeat": True, "text": "", "sentence_end": False}}}})
-        self.assertEqual(conn.last_result_monotonic, 100.0)
-        with mock.patch.object(qwen, "emit"):
-            conn._emit_result({"payload": {"output": {"sentence": {
-                "heartbeat": False, "text": "こんにちは", "sentence_end": False,
-                "begin_time": 0, "end_time": 1000}}}})
-        self.assertGreater(conn.last_result_monotonic, 100.0)
+            conn = RefreshingConnection(args, "test-key")
+        with self.assertRaises(AssertionError):
+            self.run_heartbeat_round(conn)
 
 
 if __name__ == "__main__":

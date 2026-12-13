@@ -15,6 +15,8 @@ arl => 阿拉蕾
 ののちゃん => 野乃酱
 Nonoka => 野乃花
 峰月律 => 峰月律
+りつ => 律
+リツ => 律
 りっちゃん => 律酱
 Ritsu => 律
 リッシー => 律
@@ -36,6 +38,13 @@ Yuno => 由乃
 夢限大 => 梦限大
 バンドリ => BanG Dream!
 BanG Dream! => BanG Dream!
+# 邦多利其他（一度关系）里指向「游戏」的两条：都是作品/游戏名，不是人名，
+# Decision 判定时按 game 类别提问，避免被当成普通词或漏译。
+ガルパ => 少女乐团派对
+ガールズバンドパーティ => 少女乐团派对
+ガールズバンドパーティー => 少女乐团派对
+アワーノーツ => Our Notes
+アワーノート => Our Notes
 Poppin'Party => Poppin'Party
 Afterglow => Afterglow
 Pastel*Palettes => Pastel*Palettes
@@ -43,6 +52,24 @@ Roselia => Roselia
 Hello, Happy World! => Hello, Happy World!
 Morfonica => Morfonica
 RAISE A SUILEN => RAISE A SUILEN
+# 乐队名的日语通称（tier 2，kind=band）。直播里几乎只说片假名简称，
+# 只写英文名会让「邦多利其他」在日文文本上召回接近于 0
+# （test-base 实测：召回 0.312 → 0.638，虚警仍为 0）。
+アフターグロー => Afterglow
+ロゼリア => Roselia
+モルフォニカ => Morfonica
+パスパレ => Pastel*Palettes
+パステルパレット => Pastel*Palettes
+ポピパ => Poppin'Party
+ポッピンパーティー => Poppin'Party
+ポッピンパーティ => Poppin'Party
+ハロハピ => Hello, Happy World!
+マイゴ => MyGO
+# 「迷子さん」才是指 MyGO 的粉丝叫法；裸「迷子」是普通词（迷路的小孩），不收录。
+迷子さん => MyGO
+ムジカ => Mujica
+# 夢みた 与 夢見た 同音，但汉字不同：只匹配平假名写法，避免「夢見た」误触。
+夢みた => 梦限大
 一家Dumb Rock! => 一家Dumb Rock!
 millsage => millsage
 武士道 => 武士道
@@ -154,6 +181,30 @@ MyGO!!!!! => MyGO
 ゆめ∞みた => 梦限大
 ゆめ∞みたー => 梦限大
 
+[candidates]
+# 由乃的粉丝称呼，本身是英文词，没有中文译名，按原样译（用户确认）。
+ゆのす => yunos
+ユノス => yunos
+yunos => yunos
+# 候选词（只召回、不自动注入）：这些写法真的出现在直播里，但也可能是普通词或
+# 常见名字。规则层不注入，交给 Decision 判定层看完上下文决定，避免「为了召回
+# 硬加进词表」带来的虚警。
+アフターグラウ => Afterglow
+ハローワールド => Hello, Happy World!
+ハローハッピーワールド => Hello, Happy World!
+みや子 => 都子
+みやコン => 都子
+ノンちゃん => 野乃花
+# メタモルフォーゼ = 「变身」的普通词，和金标 Morfonica 冲突：两边都要不可兼得，
+# 2026-12 实测判定层会把它判成 Morfonica，在 neg 上造成 9 次虚警，故不收录。
+ミネつきリツ => 峰月律
+あられん => 阿拉蕾
+リツプルレア => 律
+ポッピン => Poppin'Party
+# レイズ 在游戏联动直播里常指角色「露易丝」，不是 RAISE A SUILEN。
+# 实测 92 分钟真实 ASR 流里造成 3 次虚警，故只做候选、由判定层决定。
+レイズ => RAISE A SUILEN
+
 [asr]
 # 仅识别（ASR-only）：只进 ASR 词表，不强制翻译；适合敬称、全名读音。
 なかまちあられ
@@ -168,7 +219,6 @@ MyGO!!!!! => MyGO
 ママまち
 パパまち
 弟まち
-ぽんちゃん
 パパの
 ママの
 パパノ
