@@ -157,7 +157,7 @@ API Key 使用当前 Windows 用户的 DPAPI 加密保存，文件中不写入�
 
 吸收 [PR #1](https://github.com/starry335/live-interpreter/pull/1) 的统一热词链路、示例词库和评测工具。
 主窗口的“外部热词表”支持 UTF-8 文本和 `kb-terms/v1` JSON，选择后优先使用外部词表；点击“恢复默认”恢复内置词表与个人记忆设置。
-内置词表为 PR 原有的 `hotwords/yumemita_bangdream.txt`，保留识别词、翻译别名和禁写纠正，针对日语直播翻译成中文的场景。
+当前默认词表为 `hotwords/yumemita_bangdream_strict.txt`；`hotwords/yumemita_bangdream.txt` 是历史 expanded 词表，保留识别词、翻译别名和禁写纠正，针对日语直播翻译成中文的场景。
 
 ```text
 あられ => 阿拉蕾
@@ -256,6 +256,15 @@ API Key 使用当前 Windows 用户的 DPAPI 加密保存，文件中不写入�
 
 2–5 分钟参考结果：3.1 reference 首次中文 p50 **1.34 s**、charF1 **0.445**、人名召回 **92.3%**、成本 **2.74 元/h**；
 Paraformer 基线分别是 1.77 s / 0.430 / 76.9% / 2.71 元/h。
+
+## 维护与 Agent 入口
+
+后续维护者或 Agent 修改词表前，请先阅读：
+
+- [AGENTS.md](AGENTS.md)：维护入口、任务路由、冲突处理
+- [docs/HOTWORD_RULES.md](docs/HOTWORD_RULES.md)：带稳定 ID 的规则、映射决策和例外
+
+代码和测试是行为的最终来源；规则文档只维护决策，不复制代码结构。
 
 ## 依赖说明
 

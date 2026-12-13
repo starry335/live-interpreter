@@ -1,5 +1,9 @@
 # Hotword pipeline
 
+> Historical design note. Current maintenance rules and term decisions are in
+> [`docs/HOTWORD_RULES.md`](HOTWORD_RULES.md); code and tests are the source of
+> current behavior.
+
 ## Local integration (2026-11-01)
 
 Imported from [PR #1 by HudsonHuang](https://github.com/starry335/live-interpreter/pull/1),
