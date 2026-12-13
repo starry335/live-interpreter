@@ -627,6 +627,35 @@ class HotwordConfig:
                                                   honorific=honorific,
                                                   kana_min=kana_min,
                                                   entities=confirmed_entities))
+        if honorific:
+            # Japanese さん is gender-neutral; ちゃん is the generic intimate
+            # suffix.  Known names must reach MT as name+桑 / name+酱, unless
+            # the glossary already has an explicit line (e.g. さきちゃん->小祥).
+            explicit_sources = {term.source.casefold() for term in self.mt_terms()}
+            seen = {(term.source.casefold(), term.target) for term in matched}
+            for suffix, replacement in (("さん", "桑"), ("ちゃん", "酱")):
+                for term in self.mt_terms():
+                    source = term.source.strip()
+                    target = term.target.strip()
+                    if (len(source) < 2 or not target
+                            or target.endswith(("桑", "酱", "亲"))):
+                        continue
+                    if hotword_taxonomy.kind_of(target) != hotword_taxonomy.KIND_PERSON:
+                        # さん/ちゃん are person honorifics; band/work names
+                        # stay as-is.
+                        continue
+                    expanded = f"{source}{suffix}"
+                    if expanded.casefold() not in haystack:
+                        continue
+                    if expanded.casefold() in explicit_sources:
+                        # The wordlist has a deliberate target (さきちゃん->小祥,
+                        # あのんちゃん->爱音酱); never override it generically.
+                        continue
+                    key = (expanded.casefold(), f"{target}{replacement}")
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    matched.append(Term(expanded, f"{target}{replacement}"))
         if strict:
             def keep(term: Term) -> bool:
                 if term.source.strip() in forced_surfaces:
@@ -782,6 +811,14 @@ class HotwordConfig:
     def postprocess(self, text: str) -> str:
         """Rewrite forbidden output forms to their canonical replacement."""
         out = text
+        # Known names + a gendered honorific must not become 先生/小姐.
+        # さん is neutral: use 桑 for every established target.
+        targets = sorted({term.target for term in (*self.pairs, *self.aliases)
+                          if term.target and len(term.target) >= 2},
+                         key=len, reverse=True)
+        for target in targets:
+            for wrong in ("先生", "小姐", "女士"):
+                out = out.replace(f"{target}{wrong}", f"{target}桑")
         for term in sorted(self.forbidden, key=lambda item: -len(item.source)):
             if term.source and term.source != term.target:
                 out = out.replace(term.source, term.target)
