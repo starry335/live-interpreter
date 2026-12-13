@@ -169,6 +169,31 @@ class TermVerdictTests(unittest.TestCase):
         connection._apply_core_decision("ゆのむれあの方", "s1")
         self.assertEqual(connection.term_forced.get("s1") or set(), set())
 
+    def test_verdicts_survive_multiple_chunks_of_one_sentence(self):
+        connection = make_connection({"少女乐团派对": "drop"})
+        connection._apply_core_decision("ガルパのガチャ引いた", "s1")
+        first = connection._term_verdicts("s1")
+        second = connection._term_verdicts("s1")
+        self.assertIn("少女乐团派对", first[0])
+        self.assertIn("少女乐团派对", second[0])
+        self.assertIn("少女乐团派对", connection.term_blocked.get("s1") or set())
+        connection._clear_term_verdicts("s1")
+        self.assertEqual(connection._term_verdicts("s1"), (set(), set(), set()))
+        self.assertNotIn("s1", connection.term_blocked)
+
+    def test_multiple_publish_calls_merge_and_expire(self):
+        connection = make_connection({})
+        connection._publish_term_verdicts("s1", {"term_blocked": ["少女乐团派对"]})
+        connection._publish_term_verdicts("s1", {"term_confirmed": ["爱音酱"],
+                                                 "term_forced_surfaces": ["あのん"]})
+        blocked, confirmed, forced = connection._term_verdicts("s1")
+        self.assertIn("少女乐团派对", blocked)
+        self.assertIn("爱音酱", confirmed)
+        self.assertIn("あのん", forced)
+        connection.term_verdict_touched["s1"] = 0.0
+        connection._publish_term_verdicts("s2", {"term_blocked": ["律"]})
+        self.assertEqual(connection._term_verdicts("s1"), (set(), set(), set()))
+
     def test_tier_flag_defaults_to_core_only(self):
         args = qwen.parse_args(["--no-asr-backup"])
         self.assertEqual(args.term_decision_tier, 1)

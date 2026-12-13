@@ -478,6 +478,7 @@ class QwenASRStreamConnection(GummyConnection):
         self.term_confirmed: Dict[str, set] = {}
         self.entity_memory: set = set()
         self.term_forced: Dict[str, set] = {}
+        self.term_verdict_touched: Dict[str, float] = {}
         self.core_decider = None
         self.core_candidate_index = None
         self.core_reading_table: Dict[str, tuple] = {}
@@ -1044,27 +1045,54 @@ class QwenASRStreamConnection(GummyConnection):
         return new_text, info
 
     def _publish_term_verdicts(self, sentence_id: str, info: dict) -> None:
-        """Make this sentence's judge verdicts available to translate()."""
+        """Merge this sentence's judge verdicts into a sentence-scoped cache.
+
+        Verdicts are deliberately *not* consumed by translate(): one final
+        sentence can span several chunks/drafts, and every chunk must see the
+        same gate.  Entries are cleared when the sentence finishes, with a
+        TTL/size fallback for aborted/oversized sessions.
+        """
         if not sentence_id:
             return
+        if not hasattr(self, "term_blocked"):
+            self.term_blocked = {}
+            self.term_confirmed = {}
+            self.term_forced = {}
+            self.term_verdict_touched = {}
+        now = time.monotonic()
         blocked = set(info.get("term_blocked") or ())
         confirmed = set(info.get("term_confirmed") or ())
-        if info.get("term_forced_surfaces"):
-            self.term_forced[sentence_id] = set(info["term_forced_surfaces"])
-        else:
-            self.term_forced.pop(sentence_id, None)
+        forced = set(info.get("term_forced_surfaces") or ())
         if blocked:
-            self.term_blocked[sentence_id] = blocked
-        else:
-            self.term_blocked.pop(sentence_id, None)
+            self.term_blocked.setdefault(sentence_id, set()).update(blocked)
         if confirmed:
-            self.term_confirmed[sentence_id] = confirmed
-        else:
-            self.term_confirmed.pop(sentence_id, None)
-        while len(self.term_blocked) > 256:
-            self.term_blocked.pop(next(iter(self.term_blocked)))
-        while len(self.term_confirmed) > 256:
-            self.term_confirmed.pop(next(iter(self.term_confirmed)))
+            self.term_confirmed.setdefault(sentence_id, set()).update(confirmed)
+        if forced:
+            self.term_forced.setdefault(sentence_id, set()).update(forced)
+        self.term_verdict_touched[sentence_id] = now
+        # Hard fallback: aborted/dropped sentences and very long sessions must
+        # not grow these maps forever.
+        cutoff = now - 120.0
+        for sid, touched in list(self.term_verdict_touched.items()):
+            if touched < cutoff:
+                self._clear_term_verdicts(sid)
+        while len(self.term_verdict_touched) > 256:
+            oldest = min(self.term_verdict_touched, key=self.term_verdict_touched.get)
+            self._clear_term_verdicts(oldest)
+
+    def _term_verdicts(self, sentence_id: str) -> tuple:
+        """Return a snapshot; unlike the old code this never consumes it."""
+        if not sentence_id:
+            return set(), set(), set()
+        return (set(getattr(self, "term_blocked", {}).get(sentence_id) or ()),
+                set(getattr(self, "term_confirmed", {}).get(sentence_id) or ()),
+                set(getattr(self, "term_forced", {}).get(sentence_id) or ()))
+
+    def _clear_term_verdicts(self, sentence_id: str) -> None:
+        getattr(self, "term_blocked", {}).pop(sentence_id, None)
+        getattr(self, "term_confirmed", {}).pop(sentence_id, None)
+        getattr(self, "term_forced", {}).pop(sentence_id, None)
+        getattr(self, "term_verdict_touched", {}).pop(sentence_id, None)
 
     def _refresh_decision_synopsis(self) -> None:
         """Give the judge the static background plus a rolling topic digest.
@@ -1333,6 +1361,7 @@ class QwenASRStreamConnection(GummyConnection):
                         self.finalized.add(sentence_id)
                         self.finalizing.discard(sentence_id)
                     self.chunk_states.pop(sentence_id, None)
+                    self._clear_term_verdicts(sentence_id)
                     return
                 translation = self._translate_chunk(state, sentence_id, source)
                 chunk = state.flush(text, translation)
@@ -1362,6 +1391,7 @@ class QwenASRStreamConnection(GummyConnection):
                         "begin_time": job.get("begin_time"),
                     }
                 self.chunk_states.pop(sentence_id, None)
+                self._clear_term_verdicts(sentence_id)
         except Exception as exc:  # chunk failures must not kill ASR
             self.chunk_errors += 1
             LOGGER.warning("chunk %s failed sentence=%s: %s", kind, sentence_id,
@@ -1503,9 +1533,7 @@ class QwenASRStreamConnection(GummyConnection):
         if getattr(self.args, "correct_names", False) and self.hotword_config:
             text = self.hotword_config.correct_kana_surfaces(text)
         recent = list(history) if history is not None else list(self.source_history[-4:])
-        blocked = self.term_blocked.pop(sentence_id, set()) if sentence_id else set()
-        confirmed = self.term_confirmed.pop(sentence_id, set()) if sentence_id else set()
-        forced = self.term_forced.pop(sentence_id, set()) if sentence_id else set()
+        blocked, confirmed, forced = self._term_verdicts(sentence_id)
         terms = (self.hotword_config.select_mt_terms(
                      text, history=recent,
                      honorific=bool(getattr(self.args, "mt_honorific", True)),
@@ -1998,6 +2026,8 @@ class QwenASRStreamConnection(GummyConnection):
             "begin_time": begin_time,
             "end_time": end_time,
         }
+        # Non-chunk finals consume the term verdicts exactly once, here.
+        self._clear_term_verdicts(sentence_id)
 
     def translate_joint(self, previous_source: str, current_source: str,
                         sentence_id: str = "",
