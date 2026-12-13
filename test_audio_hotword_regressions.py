@@ -24,7 +24,7 @@ class AudioHotwordRegressionTests(unittest.TestCase):
 
     def test_family_band_and_toyokawa_group(self):
         self.assertEqual(self.terms("一家団欒さんのファーストライブですか？"),
-                         [("一家団欒さん", "一家Dumb Rock!")])
+                         [("一家団欒さん", "一家Dumb Rock")])
         self.assertEqual(self.terms("豊川グループ"), [("豊川グループ", "丰川集团")])
 
     def test_surname_and_full_name_with_san(self):
@@ -49,7 +49,7 @@ class AudioHotwordRegressionTests(unittest.TestCase):
             "Soyo": "素世",
             "千石先生": "千石桑",
             "千石由乃先生": "千石由乃桑",
-            "一家团栾": "一家Dumb Rock!",
+            "一家团栾": "一家Dumb Rock",
         }
         for wrong, right in cases.items():
             self.assertEqual(self.config.postprocess(wrong), right, wrong)

@@ -105,6 +105,19 @@ class HotwordGroupTests(unittest.TestCase):
         self.assertIn("ガルパ", asr)
         self.assertIn("アワーノーツ", asr)
 
+    def test_candidates_follow_the_selected_group_and_round_trip(self):
+        base = self.load({"mewtype"})
+        self.assertFalse(any(term.target == "汐见萤" for term in base.candidates))
+        other = self.load({"bangdream"})
+        self.assertTrue(any(term.source == "ほたる" for term in other.candidates))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "selected.txt"
+            written = hotword_groups.write_selected(path, {"bangdream"})
+            loaded = hotwords.load(path)
+            self.assertEqual({(term.source, term.target) for term in loaded.candidates},
+                             {(term.source, term.target) for term in written.candidates})
+            self.assertTrue(any(term.source == "ほたる" for term in loaded.candidates))
+
 
 if __name__ == "__main__":
     unittest.main()

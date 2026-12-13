@@ -195,8 +195,45 @@ TARGETS: Dict[str, TermProfile] = {
     "Hello, Happy World!": _band(TIER_FIRST_DEGREE, "bangdream"),
     "Morfonica": _band(TIER_FIRST_DEGREE, "bangdream"),
     "RAISE A SUILEN": _band(TIER_FIRST_DEGREE, "bangdream"),
-    "一家Dumb Rock!": _band(TIER_FIRST_DEGREE, "bangdream"),
+    "一家Dumb Rock": _band(TIER_FIRST_DEGREE, "bangdream"),
     "millsage": _band(TIER_FIRST_DEGREE, "bangdream"),
+    # Our Notes five bands: millsage / 一家Dumb Rock! members.
+    "汐见萤": _person(TIER_FIRST_DEGREE, "bangdream", "millsage Key.&Vo."),
+    "萤": _person(TIER_FIRST_DEGREE, "bangdream", "汐見蛍 简称"),
+    "萤酱": _person(TIER_FIRST_DEGREE, "bangdream", "汐見蛍 + ちゃん"),
+    "伊泽枣": _person(TIER_FIRST_DEGREE, "bangdream", "millsage Gt."),
+    "枣": _person(TIER_FIRST_DEGREE, "bangdream", "伊沢なつめ 简称"),
+    "枣酱": _person(TIER_FIRST_DEGREE, "bangdream", "伊沢なつめ + ちゃん"),
+    "琴平凪": _person(TIER_FIRST_DEGREE, "bangdream", "millsage Gt."),
+    "凪": _person(TIER_FIRST_DEGREE, "bangdream", "琴平凪 简称"),
+    "凪酱": _person(TIER_FIRST_DEGREE, "bangdream", "琴平凪 + ちゃん"),
+    "滨崎茉幌": _person(TIER_FIRST_DEGREE, "bangdream", "millsage Ba."),
+    "茉幌": _person(TIER_FIRST_DEGREE, "bangdream", "浜崎まほろ 简称"),
+    "茉幌酱": _person(TIER_FIRST_DEGREE, "bangdream", "浜崎まほろ + ちゃん"),
+    "和泉朋花": _person(TIER_FIRST_DEGREE, "bangdream", "millsage Dr."),
+    "朋花": _person(TIER_FIRST_DEGREE, "bangdream", "和泉朋花 简称"),
+    "朋花酱": _person(TIER_FIRST_DEGREE, "bangdream", "和泉朋花 + ちゃん"),
+    "须贺蕾叶": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock! Gt.&Vo."),
+    "须贺": _person(TIER_FIRST_DEGREE, "bangdream", "須賀蕾叶 姓氏"),
+    "须贺桑": _person(TIER_FIRST_DEGREE, "bangdream", "須賀さん / 菅さん 误听"),
+    "蕾叶": _person(TIER_FIRST_DEGREE, "bangdream", "須賀蕾叶 简称"),
+    "蕾叶酱": _person(TIER_FIRST_DEGREE, "bangdream", "須賀蕾叶 + ちゃん"),
+    "马桥心玖": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock! Gt.&Vo."),
+    "马桥": _person(TIER_FIRST_DEGREE, "bangdream", "馬橋心玖 姓氏"),
+    "心玖": _person(TIER_FIRST_DEGREE, "bangdream", "馬橋心玖 简称"),
+    "心玖酱": _person(TIER_FIRST_DEGREE, "bangdream", "馬橋心玖 + ちゃん"),
+    "矢仓蓬咲": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock! Ba."),
+    "矢仓": _person(TIER_FIRST_DEGREE, "bangdream", "矢倉蓬咲 姓氏"),
+    "蓬咲": _person(TIER_FIRST_DEGREE, "bangdream", "矢倉蓬咲 简称"),
+    "蓬咲酱": _person(TIER_FIRST_DEGREE, "bangdream", "矢倉蓬咲 + ちゃん"),
+    "梅里千樱梨": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock! Dr."),
+    "梅里": _person(TIER_FIRST_DEGREE, "bangdream", "梅里ちえり 姓氏"),
+    "千樱梨": _person(TIER_FIRST_DEGREE, "bangdream", "梅里ちえり 简称"),
+    "千樱梨酱": _person(TIER_FIRST_DEGREE, "bangdream", "梅里ちえり + ちゃん"),
+    "四宫宁月": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock! Key."),
+    "四宫": _person(TIER_FIRST_DEGREE, "bangdream", "四宮寧月 姓氏"),
+    "宁月": _person(TIER_FIRST_DEGREE, "bangdream", "四宮寧月 简称"),
+    "宁月酱": _person(TIER_FIRST_DEGREE, "bangdream", "四宮寧月 + ちゃん"),
     "祥子": _person(TIER_FIRST_DEGREE, "bangdream", "豊川祥子"),
     "祥子酱": _person(TIER_FIRST_DEGREE, "bangdream", "豊川祥子"),
     "小祥": _person(TIER_FIRST_DEGREE, "bangdream", "豊川祥子（さきちゃん）"),
@@ -274,6 +311,17 @@ ENTITY_TARGETS: Dict[str, Tuple[str, ...]] = {
     'garupa': ('少女乐团派对',),
     'ournotes': ('Our Notes',),
     'toyokawa': ('丰川集团',),
+    'shiomi': ('汐见萤', '萤'),
+    'natsume': ('伊泽枣', '枣'),
+    'nagi': ('琴平凪', '凪'),
+    'mahoro': ('滨崎茉幌', '茉幌'),
+    'houka': ('和泉朋花', '朋花'),
+    'suga': ('须贺蕾叶', '须贺', '须贺桑', '蕾叶'),
+    'mahashi': ('马桥心玖', '马桥', '心玖'),
+    'yomogi': ('矢仓蓬咲', '矢仓', '蓬咲'),
+    'chieri': ('梅里千樱梨', '梅里', '千樱梨'),
+    'shizuku': ('四宫宁月', '四宫', '宁月'),
+    'ikka': ('一家Dumb Rock',),
 }
 TARGET_ENTITY: Dict[str, str] = {target: entity for entity, targets in ENTITY_TARGETS.items() for target in targets}
 
@@ -324,12 +372,20 @@ def entity_of(target: str) -> str:
     """Entity id for a canonical target (由乃/由乃酱/由乃亲 -> yuno).
 
     Unknown targets are their own entity, so the helper is always safe.
+    Dynamic honorific forms (都子酱/素世桑) resolve to their base target.
     """
     text = str(target or "").strip()
     if text in TARGET_ENTITY:
         return TARGET_ENTITY[text]
     if text in ENTITY_ALIASES:
         return ENTITY_ALIASES[text]
+    for suffix in ("桑", "酱"):
+        if text.endswith(suffix):
+            base = text[:-len(suffix)]
+            if base in TARGET_ENTITY:
+                return TARGET_ENTITY[base]
+            if base in ENTITY_ALIASES:
+                return ENTITY_ALIASES[base]
     return text
 
 
@@ -338,6 +394,12 @@ def profile_for(target: str) -> TermProfile:
     text = str(target or "").strip()
     profile = TARGETS.get(text)
     if profile is None:
+        for suffix in ("桑", "酱"):
+            if text.endswith(suffix):
+                base = TARGETS.get(text[:-len(suffix)])
+                if base is not None:
+                    return TermProfile(base.tier, base.kind, base.group,
+                                       base.note, entity_of(text))
         return TermProfile(TIER_CORE, KIND_UNKNOWN, DEFAULT_GROUP, "", text)
     if profile.entity:
         return profile
