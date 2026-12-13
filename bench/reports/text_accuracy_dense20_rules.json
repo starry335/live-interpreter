@@ -1,0 +1,292 @@
+{
+  "data": "dense20",
+  "mode": "rules",
+  "groups": null,
+  "max_tier": 2,
+  "summary": {
+    "pos": 85,
+    "hit": 40,
+    "recall": 0.4706,
+    "neg": 0,
+    "false": 0,
+    "precision": 0.0,
+    "f1": 0.0,
+    "per_group": {
+      "b_afterglow": {
+        "pos": 4,
+        "hit": 3
+      },
+      "b_avemujica": {
+        "pos": 9,
+        "hit": 7
+      },
+      "b_harohapi": {
+        "pos": 3,
+        "hit": 2
+      },
+      "b_mewtype": {
+        "pos": 9,
+        "hit": 6
+      },
+      "b_mygo": {
+        "pos": 3,
+        "hit": 1
+      },
+      "b_pastel": {
+        "pos": 5,
+        "hit": 5
+      },
+      "b_popipa": {
+        "pos": 3
+      },
+      "b_roselia": {
+        "pos": 9,
+        "hit": 8
+      },
+      "p_arale": {
+        "pos": 3,
+        "hit": 3
+      },
+      "p_miyako": {
+        "pos": 2,
+        "hit": 1
+      },
+      "p_nonoka": {
+        "pos": 1
+      },
+      "p_ritsu": {
+        "pos": 18
+      },
+      "p_yuno": {
+        "pos": 16,
+        "hit": 4
+      }
+    },
+    "false_targets": [],
+    "missed_targets": [
+      [
+        "律",
+        18
+      ],
+      [
+        "律酱",
+        18
+      ],
+      [
+        "师傅",
+        18
+      ],
+      [
+        "由乃",
+        12
+      ],
+      [
+        "由乃亲",
+        12
+      ],
+      [
+        "由乃酱",
+        12
+      ],
+      [
+        "梦限大MewType",
+        3
+      ],
+      [
+        "梦限大",
+        3
+      ],
+      [
+        "MewType",
+        3
+      ],
+      [
+        "梦限大Mewtype",
+        3
+      ],
+      [
+        "Mewtype",
+        3
+      ],
+      [
+        "Poppin'Party",
+        3
+      ],
+      [
+        "Poppin Party",
+        3
+      ],
+      [
+        "Popipa",
+        3
+      ],
+      [
+        "PoppinParty",
+        3
+      ],
+      [
+        "Ave Mujica",
+        2
+      ],
+      [
+        "AveMujica",
+        2
+      ],
+      [
+        "MyGO!!!!!",
+        2
+      ],
+      [
+        "MyGO",
+        2
+      ],
+      [
+        "Hello, Happy World!",
+        1
+      ]
+    ],
+    "decision_sentences": 0,
+    "decision_errors": 0,
+    "verdicts": {},
+    "per_word": [
+      {
+        "target": "律",
+        "pos": 18,
+        "hit": 0,
+        "neg": 0,
+        "false": 0,
+        "recall": 0.0,
+        "kind": "person",
+        "tier": 1
+      },
+      {
+        "target": "野乃花",
+        "pos": 1,
+        "hit": 0,
+        "neg": 0,
+        "false": 0,
+        "recall": 0.0,
+        "kind": "person",
+        "tier": 1
+      },
+      {
+        "target": "Poppin'Party",
+        "pos": 3,
+        "hit": 0,
+        "neg": 0,
+        "false": 0,
+        "recall": 0.0,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "由乃",
+        "pos": 16,
+        "hit": 4,
+        "neg": 0,
+        "false": 0,
+        "recall": 0.25,
+        "kind": "person",
+        "tier": 1
+      },
+      {
+        "target": "MyGO",
+        "pos": 3,
+        "hit": 1,
+        "neg": 0,
+        "false": 0,
+        "recall": 0.333,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "都子",
+        "pos": 2,
+        "hit": 1,
+        "neg": 0,
+        "false": 0,
+        "recall": 0.5,
+        "kind": "person",
+        "tier": 1
+      },
+      {
+        "target": "梦限大MewType",
+        "pos": 9,
+        "hit": 6,
+        "neg": 0,
+        "false": 0,
+        "recall": 0.667,
+        "kind": "band",
+        "tier": 1
+      },
+      {
+        "target": "Hello, Happy World!",
+        "pos": 3,
+        "hit": 2,
+        "neg": 0,
+        "false": 0,
+        "recall": 0.667,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "Afterglow",
+        "pos": 4,
+        "hit": 3,
+        "neg": 0,
+        "false": 0,
+        "recall": 0.75,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "Ave Mujica",
+        "pos": 9,
+        "hit": 7,
+        "neg": 0,
+        "false": 0,
+        "recall": 0.778,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "Roselia",
+        "pos": 9,
+        "hit": 8,
+        "neg": 0,
+        "false": 0,
+        "recall": 0.889,
+        "kind": "band",
+        "tier": 2
+      },
+      {
+        "target": "阿拉蕾",
+        "pos": 3,
+        "hit": 3,
+        "neg": 0,
+        "false": 0,
+        "recall": 1.0,
+        "kind": "person",
+        "tier": 1
+      },
+      {
+        "target": "Pastel*Palettes",
+        "pos": 5,
+        "hit": 5,
+        "neg": 0,
+        "false": 0,
+        "recall": 1.0,
+        "kind": "band",
+        "tier": 2
+      }
+    ]
+  },
+  "anon": {
+    "cases": 0,
+    "rows": []
+  },
+  "new_terms": {
+    "counts": {},
+    "examples": {}
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "data": "v04",
+  "mode": "rules",
+  "groups": null,
+  "max_tier": 2,
+  "summary": {
+    "pos": 42,
+    "hit": 9,
+    "recall": 0.2143,
+    "neg": 0,
+    "false": 0,
+    "precision": 0.0,
+    "f1": 0.0,
+    "per_group": {
+      "v04": {
+        "pos": 42,
+        "hit": 9
+      }
+    },
+    "false_targets": [],
+    "missed_targets": [
+      [
+        "乐奈",
+        12
+      ],
+      [
+        "由乃",
+        7
+      ],
+      [
+        "小灯",
+        6
+      ],
+      [
+        "律",
+        5
+      ],
+      [
+        "阿拉蕾",
+        2
+      ],
+      [
+        "立希",
+        1
+      ],
+      [
+        "MyGO!!!!!",
+        1
+      ]
+    ],
+    "decision_sentences": 0,
+    "decision_errors": 0,
+    "verdicts": {}
+  },
+  "anon": {
+    "cases": 1,
+    "rows": [
+      {
+        "id": "v04-377",
+        "text": "2人、ま、凸は0でしたけど 獲得すればしっかりね、あのんですか、スコアも伸びる感じになってるので楽しいですね。やっぱこっちの方がエネルギーキル",
+        "targets": [],
+        "expected": [],
+        "actions": []
+      }
+    ]
+  },
+  "new_terms": {
+    "counts": {
+      "Our Notes": 2
+    },
+    "examples": {
+      "Our Notes": [
+        {
+          "id": "v04-3",
+          "text": "現在無限代ミュタイプの アワーノーツでのイベントが開催中という"
+        },
+        {
+          "id": "v04-4",
+          "text": "アワーノーツでのイベントが開催中という ことで、はい、そちらをね、"
+        }
+      ]
+    }
+  }
+}
