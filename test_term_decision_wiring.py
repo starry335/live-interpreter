@@ -128,9 +128,9 @@ class TermVerdictTests(unittest.TestCase):
         calls = len(connection.core_decider.calls)
         self.assertEqual(calls, 1)
         self.assertIn("ritsu", connection.entity_memory)
-        # Same entity again: no second Decision call, verdict still published.
+        # Bare short kana is deliberately Decision-gated every time.
         text, info = connection._apply_core_decision("りつ、ありがとう", "s2")
-        self.assertEqual(len(connection.core_decider.calls), calls)
+        self.assertEqual(len(connection.core_decider.calls), calls + 1)
         self.assertIn("律", connection.term_confirmed.get("s2") or set())
 
     def test_memory_never_short_circuits_a_filler_hazard(self):

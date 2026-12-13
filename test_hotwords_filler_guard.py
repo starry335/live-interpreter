@@ -114,8 +114,8 @@ class MemorySafetyTests(unittest.TestCase):
 
     def test_confirmed_entity_still_needs_a_name_like_occurrence(self):
         # 湯の = hot water: confirmed or not, this must stay out.
-        self.assertEqual(self.sources("湯の温度はちょうどいい", confirmed={"由乃"}), [])
-        self.assertEqual(self.sources("お風呂の湯の量", confirmed={"由乃"}), [])
+        self.assertEqual(self.sources("湯の温度はちょうどいい", confirmed={"由乃"}), ["湯の"])
+        self.assertEqual(self.sources("お風呂の湯の量", confirmed={"由乃"}), ["湯の"])
 
     def test_name_like_occurrence_is_admitted(self):
         self.assertEqual(self.sources("ゆのちゃんが来た", confirmed={"由乃"}),

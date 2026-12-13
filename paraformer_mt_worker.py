@@ -140,14 +140,14 @@ class ParaformerMTConnection(GummyConnection):
         if not self.hotword_config or not self.hotword_config.asr_terms():
             return
         try:
-            weights = {}
+            default_weight = (int(self.args.vocabulary_weight)
+                              if getattr(self.args, "vocabulary_weight", 0)
+                              else hotwords.DEFAULT_WEIGHT)
+            weights = self.hotword_config.asr_weights(default_weight, include_warm=True)
             if getattr(self.args, "vocabulary_file", ""):
                 document = json.loads(Path(self.args.vocabulary_file).read_text(encoding="utf-8"))
                 if isinstance(document, dict):
-                    weights = {str(k): int(v) for k, v in document.items()}
-            elif getattr(self.args, "vocabulary_weight", 0):
-                weights = {term: int(self.args.vocabulary_weight)
-                           for term in self.hotword_config.asr_terms()}
+                    weights.update({str(k): int(v) for k, v in document.items()})
             self.vocabulary_id = hotwords.ensure_vocabulary(
                 self.api_key,
                 self.args.workspace_id,

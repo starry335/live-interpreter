@@ -5,11 +5,11 @@ import hotwords
 
 
 BANDS = {
-    "MyGO!!!!!": "MyGO",
+    "MyGO": "MyGO",
     "Ave Mujica": "Ave Mujica",
     "夢限大みゅーたいぷ": "梦限大MewType",
     "millsage": "millsage",
-    "一家Dumb Rock!": "一家Dumb Rock",
+    "一家Dumb Rock": "一家Dumb Rock",
 }
 
 MEMBERS = {

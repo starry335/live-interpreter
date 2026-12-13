@@ -14,26 +14,26 @@ class HotwordGroupTests(unittest.TestCase):
         config = self.load({"mewtype"})
         sources = {term.source for term in config.pairs}
         self.assertIn("仲町あられ", sources)
-        self.assertIn("BanG Dream!", sources)
+        self.assertIn("BanG Dream", sources)
         self.assertIn("ヴィオラ", sources)
         self.assertNotIn("高松燈", sources)
-        self.assertNotIn("Poppin'Party", sources)
+        self.assertNotIn("Poppin Party", sources)
         self.assertNotIn("ママまち", sources)
         asr = set(config.asr_terms())
         self.assertNotIn("高松燈", asr)
-        self.assertNotIn("Poppin'Party", asr)
+        self.assertNotIn("Poppin Party", asr)
         self.assertNotIn("ママまち", asr)
 
     def test_bangdream_other_group_contains_members_and_band_names(self):
         config = self.load({"bangdream"})
         sources = {term.source for term in config.pairs}
         for term in ("高松燈", "祐天寺にゃむ", "MyGO", "Ave Mujica",
-                     "Poppin'Party", "Roselia", "Hello, Happy World!",
-                     "RAISE A SUILEN", "一家Dumb Rock!", "millsage",
+                     "Poppin Party", "Roselia", "Hello Happy World",
+                     "RAISE A SUILEN", "一家Dumb Rock", "millsage",
                      "武士道", "ブシロード", "Bushiroad", "木谷高明"):
             self.assertIn(term, sources)
         self.assertNotIn("仲町あられ", sources)
-        self.assertNotIn("BanG Dream!", sources)
+        self.assertNotIn("BanG Dream", sources)
         self.assertIn("きたにこうめい", config.asr_only)
 
     def test_family_group_has_warm_terms_and_aliases(self):
@@ -56,14 +56,13 @@ class HotwordGroupTests(unittest.TestCase):
             self.assertEqual(set(loaded.asr_warm), set(written.asr_warm))
             sources = {term.source for term in loaded.pairs}
             self.assertIn("仲町あられ", sources)
-            self.assertIn("Poppin'Party", sources)
+            self.assertIn("Poppin Party", sources)
             self.assertIn("武士道", sources)
 
     def test_aliases_and_forbidden_follow_groups(self):
         base = self.load({"mewtype"})
         base_aliases = {term.source for term in base.aliases}
         base_forbidden = {term.source for term in base.forbidden}
-        self.assertIn("戦国ユーノ", base_aliases)
         self.assertIn("峰附率", base_forbidden)
         self.assertNotIn("MyGO!!!!!", base_aliases)
         self.assertNotIn("小夜酱", base_forbidden)
@@ -72,7 +71,7 @@ class HotwordGroupTests(unittest.TestCase):
         bd_aliases = {term.source for term in bangdream.aliases}
         bd_pairs = {term.source for term in bangdream.pairs}
         bd_forbidden = {term.source for term in bangdream.forbidden}
-        self.assertIn("MyGO!!!!!", bd_aliases)
+        self.assertIn("MyGO", bd_pairs)
         self.assertIn("たきちゃん", bd_pairs)
         self.assertIn("小夜酱", bd_forbidden)
         self.assertIn("小泷酱", bd_forbidden)

@@ -71,6 +71,11 @@ import hotword_taxonomy
 PARAFORMER_ASR_MODEL = "paraformer-realtime-v2"
 MAX_ASR_TERMS = 500
 MAX_ASR_CHARS = 15
+# Long proper nouns are safe to bias at a low weight: the recogniser is much
+# less likely to invent a five-character term than a 2-mora name.  Short
+# names keep the caller's normal weight and remain under the Decision gate.
+LONG_ASR_MIN_CHARS = 5
+LONG_ASR_WEIGHT = 1
 MIN_SURFACE_CHARS = 2
 MAX_MT_TERMS = 200
 MAX_MT_TERMS_PER_REQUEST = 48
@@ -78,6 +83,31 @@ MAX_PROMPT_CHARS = 2400
 MAX_TERM_CHARS = 80
 MAX_FILE_BYTES = 2 * 1024 * 1024
 DEFAULT_WEIGHT = 4
+# Hard in-domain reading rule.  In this project's live streams "無限大" is the
+# overwhelmingly likely ASR spelling of 夢限大; the user explicitly authorized
+# this exception.  The rule is applied to the MT input only, while the subtitle
+# source stays exactly as the ASR produced it.
+_HARD_MEWTYPE_RE = re.compile(
+    r"無限大(?:[^\s。、！？]{0,8}(?:タイプ|たいぷ|みゅー|ミュー|ミュウ|みゅう|みゅ))"
+)
+_HARD_MEWTYPE_ZH_RE = re.compile(
+    r"无限大(?:[^\s。，！？]{0,8}(?:类型|タイプ|暗|闇|缪|Mew|mew))"
+)
+
+
+def rewrite_hard_readings(text: str) -> str:
+    """Normalize the one user-authorized in-domain reading to its target.
+
+    ``無限大`` alone becomes ``夢限大``; a MewType suffix makes the whole
+    phrase ``夢限大MewType``.  Bare ``無限`` is deliberately left untouched.
+    """
+    value = str(text or "")
+    if "無限大" not in value and "无限大" not in value:
+        return value
+    value = _HARD_MEWTYPE_RE.sub("夢限大MewType", value)
+    value = _HARD_MEWTYPE_ZH_RE.sub("梦限大MewType", value)
+    value = value.replace("無限大", "夢限大").replace("无限大", "梦限大")
+    return value
 
 # Precision-first name policy: only these five cast members may be injected
 # from a bare 2-3 kana source name.  Everyone else needs an honorific or a
@@ -272,9 +302,22 @@ class HotwordConfig:
             values = list(self.asr_only)
         else:
             values = [term.source for term in self.pairs] + list(self.asr_only) + list(self.asr_warm)
+        # Long recall-only/alias surfaces are ASR-friendly: the recogniser
+        # cannot invent a five-character proper noun as easily as a 2-mora
+        # name, so bias towards them at weight 1 instead of letting the ASR
+        # silently produce a short homophone for the Decision layer.
+        long_values: List[str] = []
+        for term in [*self.candidates, *self.aliases]:
+            source = term.source.strip()
+            if len(source) < LONG_ASR_MIN_CHARS:
+                continue
+            if not (source.isascii() or _KANA_RE.search(source)):
+                # Do not put Chinese-only aliases into a Japanese ASR bias.
+                continue
+            long_values.append(source)
         result: List[str] = []
         seen = set()
-        for value in values:
+        for value in [*values, *long_values]:
             text = value.strip()
             if not text or text in seen:
                 continue
@@ -292,10 +335,13 @@ class HotwordConfig:
         return result
 
     def asr_weights(self, default_weight: int, include_warm: bool = True) -> Dict[str, int]:
-        """Hot terms keep the caller's weight; warm terms stay at 1."""
+        """Long proper nouns get weight 1; normal terms keep the caller's weight."""
         weights: Dict[str, int] = {}
         for term in self.asr_terms():
-            weights[term] = default_weight
+            weights[term] = (LONG_ASR_WEIGHT
+                             if (len(term.strip()) >= LONG_ASR_MIN_CHARS
+                                 or term.strip() == "無限大")
+                             else default_weight)
         if include_warm:
             for term in self.asr_warm:
                 term = term.strip()
@@ -810,7 +856,7 @@ class HotwordConfig:
 
     def postprocess(self, text: str) -> str:
         """Rewrite forbidden output forms to their canonical replacement."""
-        out = text
+        out = rewrite_hard_readings(text)
         # Known names + a gendered honorific must not become 先生/小姐.
         # さん is neutral: use 桑 for every established target.
         targets = sorted({term.target for term in (*self.pairs, *self.aliases)

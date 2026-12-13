@@ -8,22 +8,20 @@
 あられ => 阿拉蕾
 アラレ => 阿拉蕾
 あられちゃん => 阿拉蕾酱
-Arale => 阿拉蕾
 arl => 阿拉蕾
 宮永ののか => 宫永野乃花
 ののか => 野乃花
 ののちゃん => 野乃酱
-Nonoka => 野乃花
 峰月律 => 峰月律
 りつ => 律
 リツ => 律
 りっちゃん => 律酱
-Ritsu => 律
 リッシー => 律
 藤都子 => 藤都子
 みやこ => 都子
 みゃーこ => 都子
-Miyako => 都子
+# Confirmed live nickname: みあちゃん = みやこちゃん (都子).
+みあちゃん => 都子
 千石ユノ => 千石由乃
 ゆの => 由乃
 ユノ => 由乃
@@ -32,14 +30,11 @@ Miyako => 都子
 ユノち => 由乃亲
 ユノっち => 由乃亲
 ユノちゃん => 由乃酱
-Yuno => 由乃
 ゆのちゃん => 由乃酱
 夢限大みゅーたいぷ => 梦限大MewType
-夢限大ミュータイプ => 梦限大MewType
-夢限大ミュータイプ！ => 梦限大MewType
 夢限大 => 梦限大
-バンドリ => BanG Dream!
-BanG Dream! => BanG Dream!
+バンドリ => BanG Dream
+BanG Dream => BanG Dream
 # 邦多利其他（一度关系）里指向「游戏」的两条：都是作品/游戏名，不是人名，
 # Decision 判定时按 game 类别提问，避免被当成普通词或漏译。
 ガルパ => 少女乐团派对
@@ -47,11 +42,11 @@ BanG Dream! => BanG Dream!
 ガールズバンドパーティー => 少女乐团派对
 アワーノーツ => Our Notes
 アワーノート => Our Notes
-Poppin'Party => Poppin'Party
+Poppin Party => Poppin Party
 Afterglow => Afterglow
-Pastel*Palettes => Pastel*Palettes
+Pastel Palettes => Pastel Palettes
 Roselia => Roselia
-Hello, Happy World! => Hello, Happy World!
+Hello Happy World => Hello Happy World
 Morfonica => Morfonica
 RAISE A SUILEN => RAISE A SUILEN
 # 乐队名的日语通称（tier 2，kind=band）。直播里几乎只说片假名简称，
@@ -60,21 +55,21 @@ RAISE A SUILEN => RAISE A SUILEN
 アフターグロー => Afterglow
 ロゼリア => Roselia
 モルフォニカ => Morfonica
-パスパレ => Pastel*Palettes
-パステルパレット => Pastel*Palettes
-ポピパ => Poppin'Party
-ポッピンパーティー => Poppin'Party
-ポッピンパーティ => Poppin'Party
-ハロハピ => Hello, Happy World!
+パスパレ => Pastel Palettes
+パステルパレット => Pastel Palettes
+ポピパ => Poppin Party
+ポッピンパーティー => Poppin Party
+ポッピンパーティ => Poppin Party
+ハロハピ => Hello Happy World
 マイゴ => MyGO
 # 「迷子さん」才是指 MyGO 的粉丝叫法；裸「迷子」是普通词（迷路的小孩），不收录。
 迷子さん => MyGO
 ムジカ => Mujica
 # 夢みた 与 夢見た 同音，但汉字不同：只匹配平假名写法，避免「夢見た」误触。
 夢みた => 梦限大
-一家Dumb Rock! => 一家Dumb Rock
-一家団欒さん => 一家Dumb Rock
+一家Dumb Rock => 一家Dumb Rock
 一家ダムロック => 一家Dumb Rock
+一家Dumb Rockさん => 一家Dumb Rock桑
 豊川グループ => 丰川集团
 millsage => millsage
 ミルサージュ => millsage
@@ -141,7 +136,6 @@ Soyo => 素世
 千石さん => 千石桑
 千石由乃さん => 千石由乃桑
 戦国さん => 千石桑
-戦国へのさん => 千石桑
 由乃さん => 由乃桑
 あられさん => 阿拉蕾桑
 ののかさん => 野乃花桑
@@ -151,31 +145,23 @@ Soyo => 素世
 [aliases]
 峰つき率 => 峰月律
 峰つき律 => 峰月律
-無限大名タイプ => 梦限大MewType
-無限大名たいぷ => 梦限大MewType
 戦国 => 千石
 战国 => 千石
 せんごく => 千石
 せんごくゆの => 千石由乃
 戦国ユノ => 千石由乃
 戦国ゆの => 千石由乃
-戦国ユーノ => 千石由乃
 戦国由乃 => 千石由乃
-無限大みゆタイプ => 梦限大
-無限大みゆたいぷ => 梦限大
 # 别名（只改译文）：只在翻译阶段替换成目标写法，不送 ASR；适合 ASR 常见错写、异体写法。
 パパノ => 爸爸永
 ママノ => 妈妈永
 拉卡町奥露蕾 => 仲町阿拉蕾
 拉卡马奇奥尔雷 => 仲町阿拉蕾
 拉卡马奇奥卢雷 => 仲町阿拉蕾
-中町あろる => 仲町阿拉蕾
 仲町奥露蕾 => 仲町阿拉蕾
 中町奥露蕾 => 仲町阿拉蕾
 みやこののか => 宫永野乃花
-宮永アノノカ => 宫永野乃花
 みやながあノのか => 宫永野乃花
-宮永ののカ => 宫永野乃花
 野乃香 => 野乃花
 野乃美 => 野乃花
 乃乃花 => 野乃花
@@ -191,31 +177,28 @@ Soyo => 素世
 藤宫子 => 藤都子
 战国由乃 => 千石由乃
 千石优乃 => 千石由乃
-YUNO => 由乃
 优乃 => 由乃
 悠乃 => 由乃
 柚乃 => 由乃
 結乃 => 由乃
 结乃 => 由乃
 梦乃 => 由乃
-ラカマチオルレ => 仲町阿拉蕾
-無限大宮タイプ => 梦限大
-無限大みゅーたいぷ => 梦限大MewType
-無限大ミュータイプ => 梦限大
-無限大みゅータイプ => 梦限大
-無限大ミータイプ => 梦限大
-無限大宮うたいぷ => 梦限大
-無限大みゅうたいぷ => 梦限大MewType
-ムゲンダイミュウタイプ => 梦限大
-ムゲンダイみゅーたいぷ => 梦限大MewType
-夢限大宮タイプ => 梦限大
-夢限大ミュータイプ => 梦限大
-夢限大みゅータイプ => 梦限大
-MyGO!!!!! => MyGO
-ゆめ∞みた => 梦限大
-ゆめ∞みたー => 梦限大
 
 [candidates]
+# Recall-first ambiguous forms: ASR may emit the common-word spelling, but
+# the Decision layer must verify part of speech/context before injection.
+無限大 => 梦限大
+湯の => 由乃
+夢見た => 梦限大
+一家団欒 => 一家Dumb Rock
+無限大みゅーたいぷ => 梦限大MewType
+無限大ミュータイプ => 梦限大MewType
+無限大ミュウタイプ => 梦限大MewType
+無限大闇タイプ => 梦限大MewType
+無限大みゅうたいぷ => 梦限大MewType
+# Actual mixed ASR spellings; low-weight ASR recall, Decision-gated.
+夢限大ミュータイプ => 梦限大MewType
+ゆめみた => 梦限大
 # 由乃的粉丝称呼，本身是英文词，没有中文译名，按原样译（用户确认）。
 ゆのす => yunos
 ユノス => yunos
@@ -224,17 +207,19 @@ yunos => yunos
 # 常见名字。规则层不注入，交给 Decision 判定层看完上下文决定，避免「为了召回
 # 硬加进词表」带来的虚警。
 アフターグラウ => Afterglow
-ハローワールド => Hello, Happy World!
-ハローハッピーワールド => Hello, Happy World!
+ハローワールド => Hello Happy World
+ハローハッピーワールド => Hello Happy World
 みや子 => 都子
 みやコン => 都子
 ノンちゃん => 野乃花
+# Confirmed greeting variant: あ + ののか (野乃花).
+あののか => 野乃花
 # メタモルフォーゼ = 「变身」的普通词，和金标 Morfonica 冲突：两边都要不可兼得，
 # 2026-12 实测判定层会把它判成 Morfonica，在 neg 上造成 9 次虚警，故不收录。
 ミネつきリツ => 峰月律
 あられん => 阿拉蕾
 リツプルレア => 律
-ポッピン => Poppin'Party
+ポッピン => Poppin Party
 # レイズ 在游戏联动直播里常指角色「露易丝」，不是 RAISE A SUILEN。
 # 实测 92 分钟真实 ASR 流里造成 3 次虚警，故只做候选、由判定层决定。
 レイズ => RAISE A SUILEN
@@ -282,6 +267,7 @@ yunos => yunos
 
 [asr]
 # 仅识别（ASR-only）：只进 ASR 词表，不强制翻译；适合敬称、全名读音。
+無限大
 なかまちあられ
 みやながののか
 みねつきりつ

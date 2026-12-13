@@ -74,6 +74,8 @@ class CoreSpan:
     kind: str = taxonomy.KIND_PERSON
     # Surface is indistinguishable from a filler reading (あのん = あの+ん).
     filler_hazard: bool = False
+    # Span came from the recall-only [candidates] layer: ask for a POS check.
+    candidate: bool = False
 
     @property
     def proper(self) -> bool:
@@ -84,7 +86,8 @@ class CoreSpan:
         return {"surface": self.surface, "canonical": self.canonical,
                 "route": self.route, "start": self.start, "end": self.end,
                 "tier": self.tier, "kind": self.kind,
-                "filler_hazard": self.filler_hazard}
+                "filler_hazard": self.filler_hazard,
+                "candidate": self.candidate}
 
 
 # A proper-noun veto is only applied when the model is this sure the surface
@@ -315,6 +318,17 @@ class CoreNameDecider:
                         "如果其实是普通词、同音误识别或别的人，选对应类别。"),
                     "criteria": own,
                 }
+            if span.candidate:
+                # Recall-only terms are exactly where common-word homophones
+                # live (湯の=hot water, 無限大=infinity, 一家団欒=family
+                # gathering).  Ask for the part-of-speech reading explicitly.
+                questions[f"Q{index}_ordinary"] = {
+                    "type": "noul",
+                    "instructions": (
+                        f"『{span.surface}』在当前句里是否主要作普通名词、动词活用、"
+                        "形容词或语法成分，而不是在指某个人物/团体/专名？"
+                        "如果它明确是在称呼/讨论该专名，请给低概率。"),
+                }
             if not span.proper:
                 # Person names really do collide with ordinary words, so the
                 # ASR-error question stays — but phrased as a fact, not as a
@@ -409,6 +423,7 @@ class CoreNameDecider:
             context_prob = float((answers.get(f"Q{index}_context") or {}).get("noul") or 0.0)
             error_prob = float((answers.get(f"Q{index}_error") or {}).get("noul") or 0.0)
             filler = float((answers.get(f"Q{index}_filler") or {}).get("noul") or 0.0)
+            ordinary = float((answers.get(f"Q{index}_ordinary") or {}).get("noul") or 0.0)
             choice = str(identity.get("choice") or UNCERTAIN)
             confidence = float(identity.get("confidence") or 0.0)
             kind_choice = str(kind_answer.get("choice") or "")
@@ -420,7 +435,8 @@ class CoreNameDecider:
                                         negation=negation, contrast=contrast,
                                         explain=explain, kind_choice=kind_choice,
                                         kind_conf=kind_conf, filler=filler,
-                                        discourse=discourse, meta=meta)
+                                        discourse=discourse, meta=meta,
+                                        ordinary=ordinary)
             actions.append({"surface": span.surface, "canonical": span.canonical,
                             "action": action, "reason": reason,
                             "identity": choice, "identity_confidence": confidence,
@@ -430,6 +446,7 @@ class CoreNameDecider:
                             "quote": quote, "negation": negation,
                             "contrast": contrast, "self_explain": explain,
                             "filler": filler, "discourse": discourse,
+                            "ordinary": ordinary,
                             "meta": meta, "tier": span.tier, "kind": span.kind})
         return CoreDecision(actions=actions, latency_ms=latency)
 
@@ -440,9 +457,14 @@ class CoreNameDecider:
               negation: float = 0.0, contrast: float = 0.0,
               explain: float = 0.0, kind_choice: str = "", kind_conf: float = 0.0,
               filler: float = 0.0, discourse: float = 0.0,
-              meta: float = 0.0) -> tuple:
+              meta: float = 0.0, ordinary: float = 0.0) -> tuple:
         if dual == "secondary" and primary_only:
             return "drop", "unbiased ASR contradicts primary-only span"
+        if span.candidate and ordinary >= 0.75 and context_prob < 0.6 and quote < 0.6:
+            return "drop", f"ordinary POS/context dominates ordinary={ordinary:.2f}"
+        if span.candidate and ordinary >= 0.5 and error_prob >= 0.4:
+            return "drop", (f"ordinary POS + ASR error ordinary={ordinary:.2f} "
+                            f"err={error_prob:.2f}")
         if error_prob >= 0.65:
             return "drop", f"likely ASR bias insertion error={error_prob:.2f}"
         if negation >= 0.6 and error_prob >= 0.45:

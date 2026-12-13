@@ -144,7 +144,7 @@ class LauncherSettingsTests(unittest.TestCase):
         text = path.read_text(encoding="utf-8")
         self.assertIn("仲町あられ", text)
         self.assertIn("高松燈", text)
-        self.assertIn("Poppin'Party", text)
+        self.assertIn("Poppin Party", text)
         self.assertIn("武士道", text)
         self.assertNotIn("ママまち", text)
 

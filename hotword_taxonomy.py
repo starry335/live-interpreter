@@ -8,7 +8,7 @@ Decision judge has to ask a different question for each.  It also matters how
 
 ``tier 1``
     The five Yumemita members, MewType itself, and the always-on umbrella
-    (``BanG Dream!``).  These are "the person is talking about themselves".
+    (``BanG Dream``).  These are "the person is talking about themselves".
 ``tier 2``
     First-degree relations: the franchise they belong to, its other bands and
     cast, the mobile games, the parent company.  "邦多利其他" in the launcher.
@@ -182,22 +182,23 @@ TARGETS: Dict[str, TermProfile] = {
     "梦限大MewType": _band(TIER_CORE, "mewtype", "本团"),
     "MewType": _band(TIER_CORE, "mewtype", "本团"),
     # -- tier 2 but always-on in the launcher (umbrella) -------------------
-    "BanG Dream!": _work(TIER_FIRST_DEGREE, "mewtype", "企划总名，常驻上下文"),
+    "BanG Dream": _work(TIER_FIRST_DEGREE, "mewtype", "企划总名，常驻上下文"),
     "薇欧拉": _person(TIER_FIRST_DEGREE, "mewtype", "动画原创角色 ビオラ"),
     # --- tier 2: 邦多利其他 ----------------------------------------------
     "MyGO": _band(TIER_FIRST_DEGREE, "bangdream"),
     "Mujica": _band(TIER_FIRST_DEGREE, "bangdream"),
     "Ave Mujica": _band(TIER_FIRST_DEGREE, "bangdream"),
-    "Poppin'Party": _band(TIER_FIRST_DEGREE, "bangdream"),
+    "Poppin Party": _band(TIER_FIRST_DEGREE, "bangdream"),
     "Afterglow": _band(TIER_FIRST_DEGREE, "bangdream"),
-    "Pastel*Palettes": _band(TIER_FIRST_DEGREE, "bangdream"),
+    "Pastel Palettes": _band(TIER_FIRST_DEGREE, "bangdream"),
     "Roselia": _band(TIER_FIRST_DEGREE, "bangdream"),
-    "Hello, Happy World!": _band(TIER_FIRST_DEGREE, "bangdream"),
+    "Hello Happy World": _band(TIER_FIRST_DEGREE, "bangdream"),
     "Morfonica": _band(TIER_FIRST_DEGREE, "bangdream"),
     "RAISE A SUILEN": _band(TIER_FIRST_DEGREE, "bangdream"),
     "一家Dumb Rock": _band(TIER_FIRST_DEGREE, "bangdream"),
+    "一家Dumb Rock桑": _band(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock + さん"),
     "millsage": _band(TIER_FIRST_DEGREE, "bangdream"),
-    # Our Notes five bands: millsage / 一家Dumb Rock! members.
+    # Our Notes five bands: millsage / 一家Dumb Rock members.
     "汐见萤": _person(TIER_FIRST_DEGREE, "bangdream", "millsage Key.&Vo."),
     "萤": _person(TIER_FIRST_DEGREE, "bangdream", "汐見蛍 简称"),
     "萤酱": _person(TIER_FIRST_DEGREE, "bangdream", "汐見蛍 + ちゃん"),
@@ -213,24 +214,24 @@ TARGETS: Dict[str, TermProfile] = {
     "和泉朋花": _person(TIER_FIRST_DEGREE, "bangdream", "millsage Dr."),
     "朋花": _person(TIER_FIRST_DEGREE, "bangdream", "和泉朋花 简称"),
     "朋花酱": _person(TIER_FIRST_DEGREE, "bangdream", "和泉朋花 + ちゃん"),
-    "须贺蕾叶": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock! Gt.&Vo."),
+    "须贺蕾叶": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock Gt.&Vo."),
     "须贺": _person(TIER_FIRST_DEGREE, "bangdream", "須賀蕾叶 姓氏"),
     "须贺桑": _person(TIER_FIRST_DEGREE, "bangdream", "須賀さん / 菅さん 误听"),
     "蕾叶": _person(TIER_FIRST_DEGREE, "bangdream", "須賀蕾叶 简称"),
     "蕾叶酱": _person(TIER_FIRST_DEGREE, "bangdream", "須賀蕾叶 + ちゃん"),
-    "马桥心玖": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock! Gt.&Vo."),
+    "马桥心玖": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock Gt.&Vo."),
     "马桥": _person(TIER_FIRST_DEGREE, "bangdream", "馬橋心玖 姓氏"),
     "心玖": _person(TIER_FIRST_DEGREE, "bangdream", "馬橋心玖 简称"),
     "心玖酱": _person(TIER_FIRST_DEGREE, "bangdream", "馬橋心玖 + ちゃん"),
-    "矢仓蓬咲": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock! Ba."),
+    "矢仓蓬咲": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock Ba."),
     "矢仓": _person(TIER_FIRST_DEGREE, "bangdream", "矢倉蓬咲 姓氏"),
     "蓬咲": _person(TIER_FIRST_DEGREE, "bangdream", "矢倉蓬咲 简称"),
     "蓬咲酱": _person(TIER_FIRST_DEGREE, "bangdream", "矢倉蓬咲 + ちゃん"),
-    "梅里千樱梨": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock! Dr."),
+    "梅里千樱梨": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock Dr."),
     "梅里": _person(TIER_FIRST_DEGREE, "bangdream", "梅里ちえり 姓氏"),
     "千樱梨": _person(TIER_FIRST_DEGREE, "bangdream", "梅里ちえり 简称"),
     "千樱梨酱": _person(TIER_FIRST_DEGREE, "bangdream", "梅里ちえり + ちゃん"),
-    "四宫宁月": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock! Key."),
+    "四宫宁月": _person(TIER_FIRST_DEGREE, "bangdream", "一家Dumb Rock Key."),
     "四宫": _person(TIER_FIRST_DEGREE, "bangdream", "四宮寧月 姓氏"),
     "宁月": _person(TIER_FIRST_DEGREE, "bangdream", "四宮寧月 简称"),
     "宁月酱": _person(TIER_FIRST_DEGREE, "bangdream", "四宮寧月 + ちゃん"),
@@ -266,7 +267,7 @@ TARGETS: Dict[str, TermProfile] = {
     # --- tier 3: family + gags + collab extras ----------------------------
     "妈妈永": _person(TIER_DISTANT, "family", "母亲（ママまち）"),
     "爸爸永": _person(TIER_DISTANT, "family", "父亲（パパまち）"),
-    "Angel Beats!": _work(TIER_DISTANT, "family", "联动作品"),
+    "Angel Beats": _work(TIER_DISTANT, "family", "联动作品"),
     "Girls Dead Monster": _band(TIER_DISTANT, "family", "联动乐队"),
     "Gradient": _song(TIER_DISTANT, "family", "曲名"),
     "Kohaku": _song(TIER_DISTANT, "family", "コハク，あられ作词"),
@@ -326,6 +327,7 @@ ENTITY_TARGETS: Dict[str, Tuple[str, ...]] = {
 TARGET_ENTITY: Dict[str, str] = {target: entity for entity, targets in ENTITY_TARGETS.items() for target in targets}
 
 SOURCE_OVERRIDES: Dict[str, TermProfile] = {
+    "無限大": _band(TIER_CORE, "mewtype"),
     "なかまちあられ": _person(TIER_CORE, "mewtype"),
     "みやながののか": _person(TIER_CORE, "mewtype"),
     "みねつきりつ": _person(TIER_CORE, "mewtype"),

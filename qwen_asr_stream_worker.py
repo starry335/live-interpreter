@@ -902,12 +902,22 @@ class QwenASRStreamConnection(GummyConnection):
             self._publish_term_verdicts(sentence_id, cached[1])
             return cached
         memory_on = bool(getattr(self.args, "term_memory", True))
+        candidate_surfaces = ({term.source for term in self.hotword_config.candidates}
+                              if self.hotword_config else set())
+
+        def ambiguous_candidate(item) -> bool:
+            return (item.surface in candidate_surfaces
+                    or (self.hotword_config is not None
+                        and self.hotword_config.is_bare_kana_surface(item.surface, 2)))
+
         remembered: set = set()
         if memory_on and self.entity_memory:
             pending = []
             for item in candidates:
                 entity = hotword_taxonomy.entity_of(item.canonical)
-                if entity in self.entity_memory and not hotwords.is_filler_homophone(item.surface):
+                if (entity in self.entity_memory
+                        and not hotwords.is_filler_homophone(item.surface)
+                        and not ambiguous_candidate(item)):
                     remembered.add(item.canonical)
                 else:
                     pending.append(item)
@@ -930,7 +940,8 @@ class QwenASRStreamConnection(GummyConnection):
             start=item.start, end=item.end, route=item.route,
             tier=hotword_taxonomy.tier_of(item.canonical),
             kind=hotword_taxonomy.kind_of(item.canonical),
-            filler_hazard=hotwords.is_filler_homophone(item.surface))
+            filler_hazard=hotwords.is_filler_homophone(item.surface),
+            candidate=ambiguous_candidate(item))
             for item in candidates]
         evidence_items = []
         if bool(getattr(self.args, "core_reading_evidence", True)) and self.core_reading_table:
@@ -1012,6 +1023,11 @@ class QwenASRStreamConnection(GummyConnection):
                 if bool(getattr(self.args, "term_memory", True)):
                     self.entity_memory.add(
                         hotword_taxonomy.entity_of(span.canonical))
+                if span.candidate:
+                    # Same-sentence recall-only candidate: the judge just saw
+                    # the context and said keep, so it must be injectable now,
+                    # not only after a later entity-memory hit.
+                    confirmed_canonicals.add(span.canonical)
                 if span.filler_hazard:
                     # あのん: the judge saw the context and says it is the name.
                     confirmed_canonicals.add(span.canonical)
@@ -1532,6 +1548,9 @@ class QwenASRStreamConnection(GummyConnection):
                   _skip_guards: bool = False) -> str:
         if getattr(self.args, "correct_names", False) and self.hotword_config:
             text = self.hotword_config.correct_kana_surfaces(text)
+        # User-authorized hard in-domain reading rule: keep the source subtitle
+        # as ASR wrote it, but make sure MT always sees 夢限大 / 夢限大MewType.
+        text = hotwords.rewrite_hard_readings(text)
         recent = list(history) if history is not None else list(self.source_history[-4:])
         blocked, confirmed, forced = self._term_verdicts(sentence_id)
         terms = (self.hotword_config.select_mt_terms(
@@ -2033,7 +2052,7 @@ class QwenASRStreamConnection(GummyConnection):
                         sentence_id: str = "",
                         history: Optional[List[str]] = None) -> Optional[tuple]:
         """Translate a pause-split pair together; returns (prev, current) or None."""
-        combined = f"{previous_source}\n{current_source}"
+        combined = hotwords.rewrite_hard_readings(f"{previous_source}\n{current_source}")
         recent = list(history) if history is not None else list(self.source_history[-4:])
         terms = (self.hotword_config.select_mt_terms(
                      combined, history=recent,

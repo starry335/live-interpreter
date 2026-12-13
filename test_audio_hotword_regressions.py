@@ -9,11 +9,12 @@ class AudioHotwordRegressionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.config = hotwords.load(hotwords.builtin_path())
 
-    def terms(self, text):
-        return [(term.source, term.target) for term in self.config.select_mt_terms(text)]
+    def terms(self, text, **kwargs):
+        return [(term.source, term.target)
+                for term in self.config.select_mt_terms(text, **kwargs)]
 
     def test_mewtype_katakana_suffix_is_not_shortened(self):
-        self.assertEqual(self.terms("ああ、夢限大ミュータイプ。"),
+        self.assertEqual(self.terms("ああ、夢限大ミュータイプ。", confirmed={"梦限大MewType"}),
                          [("夢限大ミュータイプ", "梦限大MewType")])
 
     def test_saki_and_soyo_honorifics(self):
@@ -22,10 +23,17 @@ class AudioHotwordRegressionTests(unittest.TestCase):
         self.assertEqual(self.terms("これ そよさんの可能性高いぞ。"),
                          [("そよさん", "素世桑")])
 
+    def test_confirmed_live_nicknames(self):
+        # User-confirmed gold-v0.3 variants, not generic guesses.
+        self.assertEqual(self.terms("みあちゃん"), [("みあちゃん", "都子")])
+        self.assertEqual(self.terms("あののか", confirmed={"野乃花"}), [("あののか", "野乃花")])
+
     def test_family_band_and_toyokawa_group(self):
-        self.assertEqual(self.terms("一家団欒さんのファーストライブですか？"),
-                         [("一家団欒さん", "一家Dumb Rock")])
+        self.assertEqual(self.terms("一家Dumb Rockさんのファーストライブですか？"),
+                         [("一家Dumb Rockさん", "一家Dumb Rock桑")])
         self.assertEqual(self.terms("豊川グループ"), [("豊川グループ", "丰川集团")])
+        self.assertNotIn("一家団欒さん",
+                         [term.source for term in self.config.pairs + self.config.candidates])
 
     def test_surname_and_full_name_with_san(self):
         self.assertEqual(self.terms("千石さん"), [("千石さん", "千石桑")])

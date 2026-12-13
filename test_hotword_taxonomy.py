@@ -83,7 +83,7 @@ class TierTests(unittest.TestCase):
             self.assertNotIn(source, sources)
 
     def test_umbrella_work_is_always_on_but_first_degree(self):
-        profile = taxonomy.profile_for("BanG Dream!")
+        profile = taxonomy.profile_for("BanG Dream")
         self.assertEqual(profile.kind, taxonomy.KIND_WORK)
         self.assertEqual(profile.tier, taxonomy.TIER_FIRST_DEGREE)
         self.assertEqual(profile.group, "mewtype")
