@@ -12,6 +12,7 @@ Its verdicts have to survive the trip to ``translate()``:
 
 These use a fake decider, so they run on macOS without the API.
 """
+import time
 import unittest
 
 import core_name_decision as core
@@ -182,6 +183,11 @@ class TermVerdictTests(unittest.TestCase):
         self.assertNotIn("s1", connection.term_blocked)
 
     def test_multiple_publish_calls_merge_and_expire(self):
+        # Every stamp must live on the clock _publish_term_verdicts uses for
+        # its retention cutoff.  Anchoring the fixture at 0.0 hid a mixed-axis
+        # bug (time.monotonic() stamps vs a relative now-120 window) that
+        # made production evict each sentence the instant it was published.
+        now = time.monotonic()
         connection = make_connection({})
         connection._publish_term_verdicts("s1", {"term_blocked": ["少女乐团派对"]})
         connection._publish_term_verdicts("s1", {"term_confirmed": ["爱音酱"],
@@ -190,9 +196,19 @@ class TermVerdictTests(unittest.TestCase):
         self.assertIn("少女乐团派对", blocked)
         self.assertIn("爱音酱", confirmed)
         self.assertIn("あのん", forced)
-        connection.term_verdict_touched["s1"] = 0.0
+        connection.term_verdict_touched["s1"] = now - 600.0
         connection._publish_term_verdicts("s2", {"term_blocked": ["律"]})
         self.assertEqual(connection._term_verdicts("s1"), (set(), set(), set()))
+
+    def test_verdicts_survive_the_publish_that_created_them(self):
+        # Regression: a verdict published now must still be readable now, and
+        # must survive a fresh publish for another sentence.
+        connection = make_connection({})
+        connection._publish_term_verdicts("s1", {"term_blocked": ["少女乐团派对"]})
+        self.assertIn("少女乐团派对", connection._term_verdicts("s1")[0])
+        connection._publish_term_verdicts("s2", {"term_blocked": ["律"]})
+        self.assertIn("少女乐团派对", connection._term_verdicts("s1")[0])
+        self.assertIn("律", connection._term_verdicts("s2")[0])
 
     def test_tier_flag_defaults_to_first_degree(self):
         args = qwen.parse_args(["--no-asr-backup"])
