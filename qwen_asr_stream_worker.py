@@ -80,8 +80,16 @@ def discover_background_file(roots: Optional[Iterable[Path]] = None) -> Optional
     candidates = list(roots) if roots is not None else []
     if roots is None:
         candidates.append(Path(__file__).resolve().parent)
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidates.append(Path(meipass))
         executable = Path(sys.executable).resolve()
-        candidates.extend([executable.parent, executable.parent.parent])
+        candidates.extend([
+            executable.parent,
+            executable.parent.parent,
+            executable.parent.parent / "Resources",
+            executable.parent.parent.parent / "Resources",
+        ])
     for root in candidates:
         for relative in (Path("hotwords") / BACKGROUND_FILE, Path(BACKGROUND_FILE)):
             candidate = Path(root) / relative
