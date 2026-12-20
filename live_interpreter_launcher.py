@@ -464,13 +464,17 @@ class Launcher:
             if type(saved.get(name)) is bool:
                 getattr(self, name).set(saved[name])
         if self.asr_engine.get() in {"qwen3.5-live", "qwen3.8-live"}:
-            self.asr_engine.set("qwen3.1-audio" if self.aliyun_workspace_id.get().strip()
-                                else "paraformer-mt")
+            self.asr_engine.set(session_config.recommended_engine(
+                self.aliyun_workspace_id.get(), MAIN_ENGINE_CHOICES))
             self.add_log("Qwen LiveTranslate 实验引擎已移除，已切回可用引擎。")
         if self.asr_engine.get() not in MAIN_ENGINE_CHOICES:
-            self.add_log(f"上次的主 ASR 引擎 {self.asr_engine.get()} 不可用，已切回 Paraformer。")
-            self.asr_engine.set("paraformer-mt")
-        stored_backup = self.asr_backup_engine.get() or "paraformer-mt"
+            fallback = session_config.fallback_engine(MAIN_ENGINE_CHOICES)
+            self.add_log(f"上次的主 ASR 引擎 {self.asr_engine.get()} 不可用，已切回 "
+                         f"{engine_pairing.label_of(fallback)}。")
+            self.asr_engine.set(fallback)
+        stored_backup = (self.asr_backup_engine.get()
+                         or session_config.resolve_backup_engine(
+                             self.asr_engine.get(), ""))
         reconciled = engine_pairing.reconcile_backup(self.asr_engine.get(), stored_backup,
                                                      MAIN_ENGINE_CHOICES)
         if reconciled != stored_backup:
@@ -493,14 +497,11 @@ class Launcher:
             if raw_workspace and normalized != raw_workspace:
                 self.aliyun_workspace_id.set(normalized)
                 self.add_log(f"Workspace ID 已自动规范为 {normalized}（只保留 ws-...）。")
-            if self.aliyun_workspace_id.get().strip():
-                self.asr_engine.set("qwen3.1-audio")
-                self.gummy_max_end_silence.set("500")
-                self.add_log("0.4.3：检测到 Workspace ID，默认使用 3.1 + 500ms（质量档）。")
-            else:
-                self.asr_engine.set("paraformer-mt")
-                self.gummy_max_end_silence.set("500")
-                self.add_log("0.4.3：未填 Workspace ID，默认 Paraformer + 500ms（稳定档）。")
+            self.asr_engine.set(session_config.recommended_engine(
+                self.aliyun_workspace_id.get(), MAIN_ENGINE_CHOICES))
+            self.gummy_max_end_silence.set("500")
+            self.add_log("0.4.3：按 Workspace ID 选择默认引擎（有 ID 用 3.1，否则 Paraformer）"
+                         " + 500ms。")
         if saved.get("settings_version", 0) < 6 and not os.environ.get("LIVE_INTERPRETER_OVERLAY_MODE"):
             # The alpha surface uses GDI+ grayscale antialiasing, which is
             # smoother than Tk text on a colour-key window.

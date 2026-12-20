@@ -298,6 +298,34 @@ def backup_engine_for(engine: str) -> Optional[str]:
         engine, "", engine_pairing.ENGINE_LABELS) or None
 
 
+def fallback_engine(available: Sequence[str] = ()) -> str:
+    """The engine to fall back to when a stored choice is not legal.
+
+    The product default first: hardcoding Paraformer here (as the Tk shell did)
+    silently undid the "Qwen3.1 by default" decision whenever a solver migrated an
+    older settings file.
+    """
+    choices = list(available) or list(engine_pairing.main_choices())
+    if DEFAULT_ENGINE in choices:
+        return DEFAULT_ENGINE
+    return choices[0] if choices else DEFAULT_ENGINE
+
+
+def recommended_engine(workspace_id: str,
+                       available: Sequence[str] = ()) -> str:
+    """Which recogniser the product suggests for this setup.
+
+    A workspace endpoint is the stable, recommended path for Qwen3.1; without one
+    the streaming recogniser shares the busy public endpoint, so a fresh install
+    without a workspace starts on Paraformer instead.
+    """
+    choices = list(available) or list(engine_pairing.main_choices())
+    preferred = DEFAULT_ENGINE if str(workspace_id or "").strip() else "paraformer-mt"
+    if preferred in choices:
+        return preferred
+    return fallback_engine(choices)
+
+
 def backup_needs_local_runtime(engine: str, backup: str) -> bool:
     """True when this pairing would hand over to the local recogniser."""
     return backup == engine_pairing.LOCAL_ENGINE and engine != engine_pairing.LOCAL_ENGINE

@@ -605,3 +605,35 @@ class FrontendDefaultParityTests(unittest.TestCase):
             self.assertEqual(app.overlay_geometry.get(), self.contract["overlay_geometry"])
         finally:
             app.root.destroy()
+
+
+class EngineSelectionRuleTests(unittest.TestCase):
+    """The "which engine" rules live in the contract, not in a shell.
+
+    The Tk launcher used to spell them out: an unavailable engine fell back to
+    Paraformer (silently undoing the Qwen3.1 default) and the workspace rule was
+    duplicated in two migrations.
+    """
+
+    def test_an_illegal_stored_engine_falls_back_to_the_product_default(self):
+        self.assertEqual(config.fallback_engine(["qwen3.1-audio", "paraformer-mt"]),
+                         "qwen3.1-audio")
+        # ...and to something legal when the default itself is unavailable.
+        self.assertEqual(config.fallback_engine(["paraformer-mt"]), "paraformer-mt")
+
+    def test_a_workspace_is_the_reason_to_suggest_qwen(self):
+        self.assertEqual(config.recommended_engine("ws-123"), "qwen3.1-audio")
+        self.assertEqual(config.recommended_engine(""), "paraformer-mt")
+
+    def test_the_recommendation_degrades_gracefully(self):
+        self.assertEqual(config.recommended_engine("ws-123", ["paraformer-mt"]),
+                         "paraformer-mt")
+
+    def test_the_tk_shell_reads_the_rules_from_the_contract(self):
+        source = (ROOT / "live_interpreter_launcher.py").read_text(encoding="utf-8")
+        self.assertIn("session_config.recommended_engine(", source)
+        self.assertIn("session_config.fallback_engine(", source)
+        # The workspace rule used to be spelled out inline; a second copy is how
+        # the two migrations drifted apart.
+        self.assertTrue('"qwen3.1-audio" if self.aliyun_workspace_id' not in source,
+                        "the workspace->engine rule is duplicated in the shell")
