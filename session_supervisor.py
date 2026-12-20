@@ -143,9 +143,16 @@ class Session:
         guarantees the ProcessAudio taps go away even when the backend leaves
         them behind.
         """
+        pid = getattr(self.process, "pid", 0)
+        if os.name == "nt":
+            # Windows has no process groups: /T kills the whole tree instead.
+            if pid:
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               check=False)
+            return
         if os.name != "posix":
             return
-        pid = getattr(self.process, "pid", 0)
         if not pid:
             return
         try:
@@ -307,8 +314,9 @@ class Supervisor:
                     stderr=subprocess.STDOUT, bufsize=0, env=env,
                     # Own process group: the backend spawns capture helpers
                     # (ProcessAudio) and an orphaned helper keeps a process tap
-                    # open, which starves the next session of audio.
-                    start_new_session=True)
+                    # open, which starves the next session of audio. Ignored on
+                    # Windows, where _reap_group uses taskkill /T instead.
+                    start_new_session=(os.name != "nt"))
             except OSError as exc:
                 raise SupervisorError(f"无法启动后端：{exc}") from exc
             session = Session(process=process, argv=argv,

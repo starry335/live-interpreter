@@ -409,7 +409,8 @@ class HelperReclaimTests(unittest.TestCase):
 
     def test_the_session_is_spawned_in_its_own_process_group(self):
         source = (ROOT / "session_supervisor.py").read_text(encoding="utf-8")
-        self.assertIn("start_new_session=True", source)
+        # POSIX only: Windows gets its own group by reaping the tree instead.
+        self.assertIn('start_new_session=(os.name != "nt")', source)
 
     def test_stopping_reaps_the_whole_group(self):
         source = (ROOT / "session_supervisor.py").read_text(encoding="utf-8")
