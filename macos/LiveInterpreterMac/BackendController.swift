@@ -137,6 +137,17 @@ final class BackendController: ObservableObject {
     /// preference comes back when a backup is possible again.
     func reconcileEngineSelection() {
         let options = ASREnginePairing.backupOptions(main: settings.asr_engine)
+        // A Paraformer main still has a worker-side backup: the public endpoint,
+        // i.e. the same engine against a different endpoint. It is not a
+        // dropdown choice, but the switch must stay armed (the Python launcher
+        // keeps it too, and asr_fallback relies on it).
+        if settings.asr_engine == "paraformer-mt", settings.backupEngine.isEmpty {
+            if backupForced {
+                backupForced = false
+                settings.asr_backup = backupSaved
+            }
+            return
+        }
         settings.backupEngine = ASREnginePairing.reconcile(main: settings.asr_engine,
                                                           desired: settings.backupEngine)
         if options.isEmpty {

@@ -360,10 +360,20 @@ class OverlaySourceFallbackTests(unittest.TestCase):
             4, 8.0, 1200, now=2.0, allow_source=True)
         self.assertIn("追逐着", [unit.get("text") for unit in units])
 
-    def test_overlay_call_sites_enable_the_fallback(self):
+    def test_overlay_fallback_is_gated_on_translation_being_off(self):
+        # Showing the recognised text while a translation is merely queued
+        # leaked raw Japanese into a translated view (seen on a live stream).
+        import alpha_subtitle_window
+        import live_interpreter
+
+        def args(engine):
+            return live_interpreter.parse_args(["--translation-engine", engine])
+        self.assertTrue(alpha_subtitle_window.source_fallback_enabled(args("none")))
+        self.assertFalse(alpha_subtitle_window.source_fallback_enabled(args("qwen")))
+
         source = (ROOT / "alpha_subtitle_window.py").read_text(encoding="utf-8")
-        self.assertEqual(source.count("allow_source=True"), 2,
-                         "both overlay paths must request the fallback")
+        self.assertEqual(source.count("allow_source=source_fallback_enabled(args)"), 2,
+                         "both overlay paths must use the gated flag")
 
 
 class AppAudioLabelTests(unittest.TestCase):

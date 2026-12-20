@@ -553,6 +553,16 @@ def _estimate_text_width(text: str, font_size: float) -> float:
     return width
 
 
+def source_fallback_enabled(args) -> bool:
+    """Whether the overlay may show recognised text instead of a translation.
+
+    Only when translation is switched off entirely (zero-cost mode).  While a
+    translation is merely queued its slot stays empty on purpose: showing the
+    raw Japanese there leaked untranslated lines into a translated view.
+    """
+    return str(getattr(args, "translation_engine", "qwen") or "qwen") == "none"
+
+
 def _run_macos_alpha_subtitle_window(args, state, stop_event):
     from live_interpreter import compose_live_units, load_overlay_geometry
 
@@ -636,9 +646,7 @@ def _run_macos_alpha_subtitle_window(args, state, stop_event):
                 events, rows, args.overlay_hold_seconds,
                 args.overlay_live_max_chars, now=now,
                 merge_short_chars=int(getattr(args, "overlay_merge_short_chars", 4)),
-                # Without a translator (zero-cost local mode) the overlay would
-                # be blank while subtitles exist; fall back to the source text.
-                allow_source=True,
+                allow_source=source_fallback_enabled(args),
             )
             hold_ms = max(0, int(getattr(args, "overlay_final_hold_ms", 1200)))
             finals = [unit for unit in units if bool(unit.get("final"))]
@@ -805,7 +813,7 @@ def run_alpha_subtitle_window(args, state, stop_event):
             events, rows, args.overlay_hold_seconds, args.overlay_live_max_chars,
             now=now,
             merge_short_chars=int(getattr(args, "overlay_merge_short_chars", 4)),
-            allow_source=True,
+            allow_source=source_fallback_enabled(args),
         )
         hold_ms = max(0, int(getattr(args, "overlay_final_hold_ms", 1200)))
         finals = [unit for unit in units if bool(unit.get("final"))]
