@@ -163,9 +163,14 @@ def color_label(value: object) -> str:
 
 
 def normalize_font(value: object) -> str:
-    """Return a Windows font family for a label, key, or family name."""
+    """Return a font family for a label, key, or family name.
+
+    The empty fallback is platform-specific: an unset font on macOS must name a
+    Mac family, not "Microsoft YaHei", or the first launch renders with a
+    substitute face.
+    """
     if not isinstance(value, str) or not value.strip():
-        return DEFAULT_FONT
+        return platform_font_options()[0][1]
     text = value.strip()
     if text in FONT_BY_LABEL:
         return FONT_BY_LABEL[text]
@@ -177,7 +182,7 @@ def normalize_font(value: object) -> str:
     for family in FONT_LABEL_BY_FAMILY:
         if family.lower() == lowered:
             return family
-    return DEFAULT_FONT
+    return platform_font_options()[0][1]
 
 
 def font_label_for(value: object) -> str:

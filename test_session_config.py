@@ -1,0 +1,252 @@
+"""One definition of a session: schema, normalization and argv.
+
+These tests are the guard against the drift this module exists to remove.  The
+Windows launcher and the macOS app each used to own a copy of the settings list,
+the engine rules and the flag grid; the cases below fail if any of that is
+re-derived somewhere else.
+"""
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import engine_pairing
+import session_config as config
+
+ROOT = Path(__file__).resolve().parent
+
+
+class SchemaTests(unittest.TestCase):
+    def test_every_persisted_setting_is_declared_once(self):
+        names = [spec.name for spec in config._SETTINGS]
+        self.assertEqual(len(names), len(set(names)), "duplicate setting name")
+
+    def test_string_and_bool_key_lists_cover_the_schema(self):
+        self.assertEqual(set(config.STRING_KEYS) | set(config.BOOL_KEYS),
+                         {spec.name for spec in config._SETTINGS})
+
+    def test_schema_publishes_defaults_engine_tables_and_labels(self):
+        schema = config.schema("darwin")
+        self.assertEqual(schema["version"], config.SCHEMA_VERSION)
+        self.assertEqual(schema["defaults"]["audio_device"], config.LOOPBACK_LABEL_MACOS)
+        self.assertIn(engine_pairing.LOCAL_ENGINE, schema["engines"]["main"])
+        self.assertEqual(schema["labels"]["overlay_modes"][0]["value"], "alpha")
+
+    def test_engine_labels_are_all_offered_as_main_choices(self):
+        self.assertEqual(set(config.schema()["engines"]["main"]),
+                         set(engine_pairing.ENGINE_LABELS))
+
+
+class CoercionTests(unittest.TestCase):
+    def test_unknown_keys_are_ignored_and_missing_ones_default(self):
+        settings = config.coerce_settings({"asr_engine": "qwen3.1-audio", "bogus": 1})
+        self.assertEqual(settings["asr_engine"], "qwen3.1-audio")
+        self.assertNotIn("bogus", settings)
+        self.assertEqual(settings["mt_model"], "qwen3.8-max")
+
+    def test_wrong_types_fall_back_to_defaults(self):
+        settings = config.coerce_settings({"gummy_max_end_silence": 500,
+                                           "overlay_enabled": "yes"})
+        self.assertEqual(settings["gummy_max_end_silence"], "500")  # not a str: default
+        self.assertTrue(settings["overlay_enabled"])
+
+    def test_a_file_from_another_platform_still_loads(self):
+        settings = config.coerce_settings({"audio_device": config.LOOPBACK_LABEL_WINDOWS},
+                                         "darwin")
+        self.assertEqual(settings["audio_device"], config.LOOPBACK_LABEL_WINDOWS)
+
+
+class NormalizeTests(unittest.TestCase):
+    def test_ranges_are_clamped(self):
+        normalized = config.normalize({"gummy_max_end_silence": "99999",
+                                       "overlay_hold_seconds": "0.1"})
+        self.assertEqual(normalized.settings["gummy_max_end_silence"], "6000")
+        self.assertEqual(normalized.settings["overlay_hold_seconds"], "2")
+
+    def test_unknown_engine_falls_back_with_a_note(self):
+        normalized = config.normalize({"asr_engine": "nope"})
+        self.assertEqual(normalized.settings["asr_engine"], "paraformer-mt")
+        self.assertTrue(any("不可用" in note for note in normalized.notes))
+
+    def test_streaming_coerces_to_sensevoice_off_chinese(self):
+        normalized = config.normalize({"asr_engine": "streaming",
+                                       "source_language": "ja"})
+        self.assertEqual(normalized.settings["asr_engine"], "sensevoice")
+
+    def test_streaming_stays_for_chinese(self):
+        normalized = config.normalize({"asr_engine": "streaming",
+                                       "source_language": "zh"})
+        self.assertEqual(normalized.settings["asr_engine"], "streaming")
+
+    def test_edge_tab_audio_requires_a_cloud_engine(self):
+        normalized = config.normalize({
+            "asr_engine": "sensevoice",
+            "audio_device": config.edge_tab_label(sys.platform),
+        })
+        self.assertFalse(normalized.ok)
+        self.assertIn("Edge 标签页", normalized.errors[0])
+
+    def test_workspace_id_is_normalised(self):
+        normalized = config.normalize({
+            "aliyun_workspace_id": "https://ws-abc.cn-beijing.maas.aliyuncs.com/api/v1"})
+        self.assertEqual(normalized.settings["aliyun_workspace_id"], "ws-abc")
+
+
+class BackupPairingTests(unittest.TestCase):
+    """The rule that used to be maintained by hand in two languages."""
+
+    def test_qwen_pairs_with_paraformer(self):
+        normalized = config.normalize({"asr_engine": "qwen3.1-audio"})
+        self.assertEqual(normalized.settings["asr_backup_engine"], "paraformer-mt")
+        self.assertTrue(normalized.settings["asr_backup"])
+
+    def test_paraformer_main_keeps_the_worker_side_public_backup(self):
+        # Same engine name, different endpoint: the UI never offers it as an
+        # alternative, but the flag must still be armed.
+        normalized = config.normalize({"asr_engine": "paraformer-mt"})
+        self.assertEqual(normalized.settings["asr_backup_engine"], "paraformer-mt")
+        argv = config.build_backend_argv(normalized, audio_arg="dev")
+        self.assertIn("--asr-backup", argv)
+
+    def test_local_main_has_no_backup_and_says_so(self):
+        normalized = config.normalize({"asr_engine": "local-asr"})
+        self.assertEqual(normalized.settings["asr_backup_engine"], "")
+        self.assertFalse(normalized.settings["asr_backup"])
+        self.assertFalse(config.flag_eligibility(normalized.settings)["backup_available"])
+
+    def test_gummy_does_not_claim_a_backup(self):
+        normalized = config.normalize({"asr_engine": "gummy"})
+        self.assertFalse(config.flag_eligibility(normalized.settings)["backup_available"])
+
+    def test_switching_away_from_local_restores_paraformer(self):
+        # A stored "" (saved while the local engine was main) must not stick.
+        normalized = config.normalize({"asr_engine": "qwen3.1-audio",
+                                       "asr_backup_engine": ""})
+        self.assertEqual(normalized.settings["asr_backup_engine"], "paraformer-mt")
+
+    def test_illegal_stored_backup_is_reconciled(self):
+        normalized = config.normalize({"asr_engine": "qwen3.1-audio",
+                                       "asr_backup_engine": "gummy"})
+        self.assertEqual(normalized.settings["asr_backup_engine"], "paraformer-mt")
+
+
+class ArgvTests(unittest.TestCase):
+    def test_local_engine_disables_asr_hotwords_and_carries_no_glossary(self):
+        normalized = config.normalize({"asr_engine": "local-asr"})
+        argv = config.build_backend_argv(normalized, audio_arg="dev",
+                                         hotwords_argv=["--hotwords", "x.txt"])
+        self.assertIn("--hotwords-injection", argv)
+        self.assertEqual(argv[argv.index("--hotwords-injection") + 1], "off")
+        self.assertNotIn("--hotwords", argv)
+
+    def test_cloud_engine_keeps_the_glossary(self):
+        normalized = config.normalize({"asr_engine": "qwen3.1-audio"})
+        argv = config.build_backend_argv(normalized, audio_arg="dev",
+                                         hotwords_argv=["--hotwords", "x.txt"])
+        self.assertIn("--hotwords", argv)
+        self.assertNotIn("--hotwords-injection", argv)
+
+    def test_chunk_flags_only_for_the_streaming_engine(self):
+        qwen = config.build_backend_argv(
+            config.normalize({"asr_engine": "qwen3.1-audio"}), audio_arg="dev")
+        self.assertTrue({"--core-name-decision", "--chunk-commit",
+                         "--precision-hotwords"} <= set(qwen))
+        para = config.build_backend_argv(
+            config.normalize({"asr_engine": "paraformer-mt"}), audio_arg="dev")
+        self.assertFalse({"--core-name-decision", "--chunk-commit",
+                          "--precision-hotwords"} & set(para))
+
+    def test_translation_engine_none_when_translation_is_off(self):
+        argv = config.build_backend_argv(
+            config.normalize({"translate_enabled": False}), audio_arg="dev")
+        self.assertEqual(argv[argv.index("--translation-engine") + 1], "none")
+
+    def test_gradient_colour_becomes_a_style_flag(self):
+        import overlay_style
+        argv = config.build_backend_argv(
+            config.normalize({"overlay_color": overlay_style.GRADIENT_LABEL}),
+            audio_arg="dev")
+        self.assertEqual(argv[argv.index("--overlay-style") + 1], "gradient")
+        self.assertEqual(argv[argv.index("--overlay-color") + 1], "#FFFFFF")
+
+    def test_loopback_and_edge_labels_map_on_both_platforms(self):
+        for label in (config.LOOPBACK_LABEL_WINDOWS, config.LOOPBACK_LABEL_MACOS):
+            self.assertEqual(config.audio_device_argument(label), config.LOOPBACK_DEVICE)
+        for label in (config.EDGE_TAB_LABEL_WINDOWS, config.EDGE_TAB_LABEL_MACOS):
+            self.assertEqual(config.audio_device_argument(label), config.EDGE_TAB_DEVICE)
+
+    def test_application_device_wins_over_the_label(self):
+        arg = config.audio_device_argument(
+            "某应用", application_device=("某应用", "tap:123"))
+        self.assertEqual(arg, "tap:123")
+
+
+class ParityTests(unittest.TestCase):
+    """The macOS app and the launcher must not be able to disagree."""
+
+    def _bridge(self, *args) -> dict:
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "live_interpreter_backend.py"),
+             "--session-api", *args],
+            capture_output=True, text=True, timeout=120, cwd=str(ROOT))
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def test_backend_bridge_returns_the_same_argv_as_the_module(self):
+        raw = {"asr_engine": "qwen3.1-audio", "gummy_max_end_silence": "777"}
+        payload = self._bridge("argv", json.dumps(raw))
+        expected = config.build_backend_argv(
+            config.normalize(raw),
+            audio_arg=config.audio_device_argument(
+                str(config.normalize(raw).settings["audio_device"])))
+        self.assertEqual(payload["argv"], expected)
+
+    def test_backend_bridge_reports_validation_errors(self):
+        payload = self._bridge("argv", json.dumps({
+            "asr_engine": "sensevoice",
+            "audio_device": config.edge_tab_label(sys.platform)}))
+        self.assertFalse(payload["ok"])
+        self.assertTrue(payload["errors"])
+
+    def test_backend_bridge_publishes_the_schema(self):
+        payload = self._bridge("schema")
+        self.assertEqual(payload["version"], config.SCHEMA_VERSION)
+        self.assertIn("defaults", payload)
+
+
+class LauncherDelegationTests(unittest.TestCase):
+    """The Tk launcher must delegate, not re-derive."""
+
+    def test_launcher_command_matches_the_shared_argv(self):
+        import live_interpreter_launcher as launcher
+        with mock.patch.object(launcher, "runtime_script_path",
+                               return_value=Path(sys.executable)), \
+                mock.patch.object(launcher, "ENV_PYTHON", Path(sys.executable)), \
+                mock.patch.object(sys, "frozen", False, create=True):
+            app = launcher.Launcher.__new__(launcher.Launcher)
+            app.asr_engine = mock.Mock()
+            app.asr_engine.get.return_value = "qwen3.1-audio"
+            app.hotwords = mock.Mock()
+            app.hotwords.get.return_value = ""
+            app._application_device = None
+            app.add_log = lambda *unused: None
+            for name in config.STRING_KEYS:
+                if name in {"asr_engine", "hotwords"}:
+                    continue
+                setattr(app, name, mock.Mock())
+                getattr(app, name).get.return_value = config.default_settings()[name]
+            for name in config.BOOL_KEYS:
+                setattr(app, name, mock.Mock())
+                getattr(app, name).get.return_value = config.default_settings()[name]
+            app.hotwords_path = Path("/nonexistent/hotwords.json")
+            app.hotwords_arguments = lambda engine: []
+            argv = app.command()
+        expected = config.build_backend_argv(
+            config.normalize(config.default_settings() | {"asr_engine": "qwen3.1-audio"}),
+            audio_arg=config.audio_device_argument(config.default_settings()["audio_device"]))
+        self.assertEqual(argv[2:], expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

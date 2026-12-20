@@ -631,11 +631,20 @@ final class BackendController: ObservableObject {
         return env
     }
 
+    /// Resolve the backend command line through `session_config`.
+    ///
+    /// The flag grid used to be duplicated here in Swift while the Tk launcher
+    /// kept its own copy in Python; the two drifted.  Now the backend owns the
+    /// normalisation and the flags, and this method only supplies what is
+    /// genuinely macOS-local: the resolved audio device and the glossary file
+    /// the user picked.
     func buildBackendArguments(includeHotwords: Bool = true) -> [String] {
-        let preset = MemberColorPreset.all.first { $0.label == settings.overlay_color } ?? MemberColorPreset.all[0]
-        let isBrowser = settings.audio_device == Self.browserLabel
+        guard let (exe, prefix) = locateBackendCommand() else {
+            appendLog("找不到 LiveInterpreterBackend，无法生成启动参数。", level: .error)
+            return []
+        }
         let audioArg: String
-        if isBrowser {
+        if settings.audio_device == Self.browserLabel {
             audioArg = Self.browserDevice
         } else if settings.audio_device == Self.loopbackLabel {
             audioArg = Self.loopbackDevice
@@ -645,88 +654,108 @@ final class BackendController: ObservableObject {
             audioArg = settings.audio_device
         }
 
-        let overlayMode = settings.overlay_mode == "桌面透明悬浮窗" ? "desktop" : "alpha"
-        let silence = max(200, min(6000, Int(settings.gummy_max_end_silence) ?? 500))
-        let hold = max(2.0, min(30.0, Double(settings.overlay_hold_seconds) ?? 8.0))
-        let fontSize = max(15, min(256, Int(settings.overlay_font_size) ?? 32))
-        let port = Int(settings.port) ?? 8765
-        let engine = settings.asr_engine.isEmpty ? "qwen3.1-audio" : settings.asr_engine
-
-        var args: [String] = [
-            "--audio-device", audioArg,
-            "--source-language", settings.source_language.isEmpty ? "ja" : settings.source_language,
-            "--target-language", settings.target_language.isEmpty ? "Chinese" : settings.target_language,
-            "--asr-engine", engine,
-            "--gummy-max-end-silence", "\(silence)",
-            "--aliyun-workspace-id", normalizedWorkspaceID(settings.aliyun_workspace_id),
-            "--aliyun-region", settings.aliyun_region.isEmpty ? "beijing" : settings.aliyun_region,
-            "--chunk-seconds", settings.chunk_seconds.isEmpty ? "1" : settings.chunk_seconds,
-            "--streaming-chunk-stride", "10",
-            "--streaming-encoder-lookback", "4",
-            "--streaming-decoder-lookback", "1",
-            "--translation-max-new-tokens", "72",
-            "--overlay-geometry", settings.overlay_geometry.isEmpty ? "1080x260+180+620" : settings.overlay_geometry,
-            "--overlay-window-mode", overlayMode,
-            "--overlay-font-size", "\(fontSize)",
-            "--overlay-font", normalizedFontFamily(settings.overlay_font),
-            "--overlay-color", preset.isGradient ? "#FFFFFF" : preset.hex,
-            "--overlay-style", preset.isGradient ? "gradient" : "solid",
-            "--overlay-hold-seconds", String(format: "%g", hold),
-            "--overlay-batch-min-chars", "80",
-            "--overlay-batch-max-chars", "170",
-            "--overlay-live-mode",
-            "--overlay-live-events", "3",
-            "--overlay-live-max-events", "20",
-            "--overlay-live-max-chars", "1200",
-            "--port", "\(port)",
-            "--work-dir", activeWorkDir.path,
-        ]
-
-        if (isBrowser && overlayMode != "alpha") || !settings.overlay_enabled {
-            args.append("--no-overlay")
-        }
-        args.append(settings.overlay_show_source ? "--overlay-show-source" : "--overlay-hide-source")
-        if engine == "qwen3.1-audio" {
-            if settings.core_name_decision {
-                args.append(contentsOf: ["--core-name-decision", "--term-decision-tier", "2"])
-            }
-            args.append(settings.chunk_commit ? "--chunk-commit" : "--no-chunk-commit")
-            args.append(settings.precision_hotwords ? "--precision-hotwords" : "--no-precision-hotwords")
-        }
-        let useVisual = settings.visual_enabled && engine != "paraformer-mt" && engine != "qwen3.1-audio"
-        args.append(useVisual ? "--visual-input" : "--no-visual-input")
-        if !settings.translate_enabled {
-            args.append(contentsOf: ["--translation-engine", "none"])
-        }
-        // Main/backup are mutually exclusive; derive the legal backup here so a
-        // stale stored value can never pair an engine with itself.
-        let backupEngine = ASREnginePairing.reconcile(main: engine, desired: settings.backupEngine)
-        if engine == "paraformer-mt" || engine == "qwen3.1-audio" {
-            args.append(contentsOf: [
-                "--mt-model", settings.mt_model.isEmpty ? "qwen3.8-max" : settings.mt_model,
-                "--mt-mode", "reference",
-            ])
-            let backupOn = settings.asr_backup && !backupEngine.isEmpty
-            args.append(backupOn ? "--asr-backup" : "--no-asr-backup")
-            if backupOn {
-                args.append(contentsOf: ["--asr-backup-engine", backupEngine])
-            }
-        }
-
-        if engine == ASREnginePairing.localEngine {
-            // The local recogniser has no speech-biasing input: say so instead
-            // of forwarding a vocabulary it cannot use.
-            args.append(contentsOf: ["--hotwords-injection", "off"])
-        } else if includeHotwords {
+        var hotwordsArgv: [String] = []
+        if includeHotwords {
             let external = settings.hotwords.trimmingCharacters(in: .whitespacesAndNewlines)
             if !external.isEmpty {
-                let path = (external as NSString).expandingTildeInPath
-                args.append(contentsOf: ["--hotwords", path])
+                hotwordsArgv = ["--hotwords", (external as NSString).expandingTildeInPath]
             } else if let generated = writeSelectedHotwordsFile() {
-                args.append(contentsOf: ["--hotwords", generated.path])
+                hotwordsArgv = ["--hotwords", generated.path]
             }
         }
-        return args
+
+        let settingsJSON = (try? JSONSerialization.data(withJSONObject: settingsDictionary()))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let hotwordsJSON = (try? JSONSerialization.data(withJSONObject: hotwordsArgv))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        let overrideJSON = (try? JSONSerialization.data(withJSONObject: ["audio_arg": audioArg]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+
+        let proc = Process()
+        proc.executableURL = exe
+        proc.arguments = prefix + ["--session-api", "argv", settingsJSON, hotwordsJSON, overrideJSON]
+        proc.environment = childEnvironment(includeSecrets: false)
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = Pipe()
+        do {
+            try proc.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                appendLog("后端未返回启动参数。", level: .error)
+                return []
+            }
+            if let errors = object["errors"] as? [String], !errors.isEmpty {
+                for message in errors { appendLog(message, level: .error) }
+                return []
+            }
+            for note in object["notes"] as? [String] ?? [] { appendLog(note) }
+            if let normalized = object["settings"] as? [String: Any] {
+                applyNormalizedSettings(normalized)
+            }
+            return object["argv"] as? [String] ?? []
+        } catch {
+            appendLog("生成启动参数失败：\(error.localizedDescription)", level: .error)
+            return []
+        }
+    }
+
+    /// Mirror the values the backend normalised back into the form.
+    private func applyNormalizedSettings(_ normalized: [String: Any]) {
+        if let engine = normalized["asr_engine"] as? String, engine != settings.asr_engine {
+            settings.asr_engine = engine
+        }
+        if let backup = normalized["asr_backup_engine"] as? String {
+            settings.backupEngine = backup
+        }
+        if let backupOn = normalized["asr_backup"] as? Bool { settings.asr_backup = backupOn }
+        if let silence = normalized["gummy_max_end_silence"] as? String {
+            settings.gummy_max_end_silence = silence
+        }
+        if let hold = normalized["overlay_hold_seconds"] as? String {
+            settings.overlay_hold_seconds = hold
+        }
+        if let workspace = normalized["aliyun_workspace_id"] as? String {
+            settings.aliyun_workspace_id = workspace
+        }
+    }
+
+    /// The settings as a plain dictionary for the session bridge.
+    private func settingsDictionary() -> [String: Any] {
+        var values: [String: Any] = [:]
+        values["audio_device"] = settings.audio_device
+        values["source_language"] = settings.source_language
+        values["target_language"] = settings.target_language
+        values["asr_engine"] = settings.asr_engine
+        values["asr_backup_engine"] = settings.backupEngine
+        values["mt_model"] = settings.mt_model
+        values["aliyun_workspace_id"] = settings.aliyun_workspace_id
+        values["aliyun_region"] = settings.aliyun_region
+        values["gummy_max_end_silence"] = settings.gummy_max_end_silence
+        values["chunk_seconds"] = settings.chunk_seconds
+        values["overlay_geometry"] = settings.overlay_geometry
+        values["overlay_font_size"] = settings.overlay_font_size
+        values["overlay_hold_seconds"] = settings.overlay_hold_seconds
+        values["port"] = settings.port
+        values["overlay_mode"] = settings.overlay_mode
+        values["overlay_font"] = settings.overlay_font
+        values["overlay_color"] = settings.overlay_color
+        values["work_dir"] = activeWorkDir.path
+        values["hotwords"] = settings.hotwords
+        values["overlay_enabled"] = settings.overlay_enabled
+        values["overlay_show_source"] = settings.overlay_show_source
+        values["record_screen"] = settings.record_screen
+        values["translate_enabled"] = settings.translate_enabled
+        values["visual_enabled"] = settings.visual_enabled
+        values["asr_backup"] = settings.asr_backup
+        values["core_name_decision"] = settings.core_name_decision
+        values["chunk_commit"] = settings.chunk_commit
+        values["precision_hotwords"] = settings.precision_hotwords
+        values["hotword_mewtype"] = settings.hotword_mewtype
+        values["hotword_bangdream"] = settings.hotword_bangdream
+        values["hotword_family"] = settings.hotword_family
+        return values
     }
 
     // MARK: - Lifecycle: Start / Stop / Preview / Audio Test

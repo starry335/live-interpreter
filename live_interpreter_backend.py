@@ -65,6 +65,42 @@ def main() -> int:
             return 1
         print(json.dumps({"event": "done", **info}), flush=True)
         return 0
+    if args[:1] == ["--session-api"] and len(args) >= 2:
+        # Bridge for UI code that cannot import Python (currently the macOS
+        # Swift app).  Keeps one definition of the settings schema, the
+        # normalisation rules and the backend argv instead of a second copy in
+        # another language.
+        import json
+        import session_config
+
+        command = args[1]
+        if command == "schema":
+            print(json.dumps(session_config.schema(), ensure_ascii=False), flush=True)
+            return 0
+        if command == "argv" and len(args) >= 3:
+            raw = json.loads(args[2])
+            # A UI that resolved its own device (the macOS single-app tap) passes
+            # the final argv value; everything else is derived here.
+            override = json.loads(args[4]) if len(args) >= 5 else {}
+            normalized = session_config.normalize(raw)
+            payload = {
+                "ok": normalized.ok,
+                "errors": normalized.errors,
+                "notes": normalized.notes,
+                "settings": normalized.settings,
+                "flags": session_config.flag_eligibility(normalized.settings),
+                "argv": session_config.build_backend_argv(
+                    normalized,
+                    audio_arg=str(override.get("audio_arg") or
+                                  session_config.audio_device_argument(
+                                      str(normalized.settings["audio_device"]))),
+                    hotwords_argv=json.loads(args[3]) if len(args) >= 4 else []),
+            }
+            print(json.dumps(payload, ensure_ascii=False), flush=True)
+            return 0 if normalized.ok else 1
+        print(json.dumps({"ok": False, "errors": ["unknown session-api command"]}),
+              flush=True)
+        return 2
     return runtime_safety.guard("backend-main", live_interpreter.main, args)
 
 

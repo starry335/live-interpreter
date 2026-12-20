@@ -1,0 +1,409 @@
+"""One definition of a live session: settings schema, normalisation, argv.
+
+Why this module exists
+----------------------
+The Windows launcher and the macOS app each grew their own copy of the same
+three things: which settings exist, what a legal value is, and which backend
+flags that value produces.  They drifted (the backup engine had to be added
+twice, and the engines' flag grids were maintained by hand in two languages).
+
+This module is the single source of truth for all three.  A UI is expected to:
+
+1. render its widgets from :func:`schema`;
+2. collect values into a plain dict (the same keys everywhere);
+3. call :func:`normalize` and show its ``notes``;
+4. call :func:`build_backend_argv` to get the backend command line.
+
+Platform-specific *resolution* (which audio device label maps to which capture
+backend, how a hotword file gets written) stays with the caller and is passed
+in, so the decisions live here and only the side effects live there.
+"""
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+import engine_pairing
+import hotwords
+import overlay_style
+
+SCHEMA_VERSION = 1
+
+#: Platform-dependent UI labels.  Kept here so the backend argument mapping and
+#: both UIs agree on one spelling.
+LOOPBACK_LABEL_WINDOWS = "默认电脑声音 (WASAPI Loopback)"
+LOOPBACK_LABEL_MACOS = "默认电脑声音 (macOS 系统音频)"
+EDGE_TAB_LABEL_WINDOWS = "Edge 当前标签页 (浏览器扩展)"
+EDGE_TAB_LABEL_MACOS = "Chrome/Edge 当前标签页 (浏览器扩展)"
+LOOPBACK_DEVICE = "__wasapi_loopback__"
+EDGE_TAB_DEVICE = "__edge_tab_audio__"
+
+OVERLAY_MODE_LABELS: Tuple[Tuple[str, str], ...] = (
+    ("直播透明窗口（免抠像）", "alpha"),
+    ("桌面透明悬浮窗", "desktop"),
+)
+
+MIN_END_SILENCE, MAX_END_SILENCE = 200, 6000
+MIN_HOLD, MAX_HOLD = 2.0, 30.0
+
+#: Engines the Qwen3.1 streaming worker implements chunk/decision flags for.
+LIVE_CHUNK_ENGINES = ("qwen3.1-audio",)
+#: Engines that run as a cloud worker and translate inside that worker.
+TRANSLATING_ENGINES = ("paraformer-mt", "qwen3.1-audio")
+
+
+def loopback_label(platform: Optional[str] = None) -> str:
+    return LOOPBACK_LABEL_MACOS if (platform or sys.platform) == "darwin" else LOOPBACK_LABEL_WINDOWS
+
+
+def edge_tab_label(platform: Optional[str] = None) -> str:
+    return EDGE_TAB_LABEL_MACOS if (platform or sys.platform) == "darwin" else EDGE_TAB_LABEL_WINDOWS
+
+
+@dataclass(frozen=True)
+class SettingSpec:
+    """One user-facing setting: name, kind, default and, if applicable, choices."""
+
+    name: str
+    kind: str  # "str" | "bool"
+    default: object
+    choices: Tuple[str, ...] = ()
+    label: str = ""
+
+    def as_dict(self) -> Dict[str, object]:
+        return {"name": self.name, "kind": self.kind, "default": self.default,
+                "choices": list(self.choices), "label": self.label}
+
+
+#: The complete set of persisted settings.  Adding a field here is the only way
+#: to add one; both UIs render what they find and persist what they collect.
+_SETTINGS: Tuple[SettingSpec, ...] = (
+    SettingSpec("audio_device", "str", "", label="音频设备"),
+    SettingSpec("source_language", "str", "auto", ("ja", "auto", "en", "zh", "ko", "yue")),
+    SettingSpec("target_language", "str", "Chinese"),
+    SettingSpec("asr_engine", "str", "paraformer-mt",
+                tuple(engine_pairing.ENGINE_LABELS), label="识别引擎"),
+    SettingSpec("asr_backup_engine", "str", "paraformer-mt", label="备用识别引擎"),
+    SettingSpec("mt_model", "str", "qwen3.8-max", label="翻译模型"),
+    SettingSpec("aliyun_workspace_id", "str", ""),
+    SettingSpec("aliyun_region", "str", "beijing", ("beijing", "singapore")),
+    SettingSpec("gummy_max_end_silence", "str", "500"),
+    SettingSpec("chunk_seconds", "str", "1"),
+    SettingSpec("overlay_geometry", "str", "980x280+240+620"),
+    SettingSpec("overlay_font_size", "str", "15"),
+    SettingSpec("overlay_hold_seconds", "str", "8"),
+    SettingSpec("port", "str", "8765"),
+    SettingSpec("overlay_mode", "str", "直播透明窗口（免抠像）",
+                tuple(label for label, _ in OVERLAY_MODE_LABELS)),
+    SettingSpec("overlay_font", "str", ""),
+    SettingSpec("overlay_color", "str", ""),
+    SettingSpec("work_dir", "str", ""),
+    SettingSpec("hotwords", "str", ""),
+    SettingSpec("overlay_enabled", "bool", True),
+    SettingSpec("overlay_show_source", "bool", False),
+    SettingSpec("record_screen", "bool", False),
+    SettingSpec("translate_enabled", "bool", True),
+    SettingSpec("visual_enabled", "bool", False),
+    SettingSpec("asr_backup", "bool", True),
+    SettingSpec("core_name_decision", "bool", True),
+    SettingSpec("chunk_commit", "bool", True),
+    SettingSpec("precision_hotwords", "bool", True),
+    SettingSpec("hotword_mewtype", "bool", True),
+    SettingSpec("hotword_bangdream", "bool", False),
+    SettingSpec("hotword_family", "bool", False),
+)
+
+SETTINGS: Dict[str, SettingSpec] = {spec.name: spec for spec in _SETTINGS}
+STRING_KEYS: Tuple[str, ...] = tuple(spec.name for spec in _SETTINGS if spec.kind == "str")
+BOOL_KEYS: Tuple[str, ...] = tuple(spec.name for spec in _SETTINGS if spec.kind == "bool")
+
+
+def schema(platform: Optional[str] = None) -> Dict[str, object]:
+    """Machine-readable schema for a UI to render itself from."""
+    defaults = default_settings(platform)
+    return {
+        "version": SCHEMA_VERSION,
+        "settings": [spec.as_dict() for spec in _SETTINGS],
+        "defaults": defaults,
+        "engines": {
+            "main": list(engine_pairing.ENGINE_LABELS),
+            "backup_capable": list(engine_pairing.BACKUP_CAPABLE_ENGINES),
+            "hotword_capable": list(engine_pairing.ASR_HOTWORD_ENGINES),
+            "labels": dict(engine_pairing.ENGINE_LABELS),
+        },
+        "labels": {
+            "loopback": loopback_label(platform),
+            "edge_tab": edge_tab_label(platform),
+            "overlay_modes": [{"label": label, "value": value}
+                              for label, value in OVERLAY_MODE_LABELS],
+        },
+    }
+
+
+def default_settings(platform: Optional[str] = None) -> Dict[str, object]:
+    defaults = {spec.name: spec.default for spec in _SETTINGS}
+    defaults["audio_device"] = loopback_label(platform)
+    return defaults
+
+
+def coerce_settings(raw: Dict[str, object], platform: Optional[str] = None) -> Dict[str, object]:
+    """Fill missing keys from the schema and drop type mismatches.
+
+    Loading a settings file written by an older build is the common case: unknown
+    keys are ignored and absent ones take their default rather than failing.
+    """
+    settings = default_settings(platform)
+    for name, spec in SETTINGS.items():
+        if name not in raw:
+            continue
+        value = raw[name]
+        if spec.kind == "bool":
+            if isinstance(value, bool):
+                settings[name] = value
+        elif isinstance(value, str):
+            settings[name] = value
+    return settings
+
+
+@dataclass
+class Normalized:
+    """A session request after validation, ready to become argv."""
+
+    settings: Dict[str, object]
+    notes: List[str] = field(default_factory=list)
+    errors: List[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+
+def _as_float(value: object, fallback: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _as_int(value: object, fallback: int) -> int:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return fallback
+
+
+def normalize(raw: Dict[str, object], platform: Optional[str] = None) -> Normalized:
+    """Clamp values, coerce engines, reconcile the backup pairing.
+
+    Everything a UI would otherwise be tempted to re-derive per platform:
+    the silence/hold ranges, the streaming->sensevoice fallback, the
+    edge-tab-needs-cloud rule, and the main/backup mutual exclusion.
+    """
+    settings = coerce_settings(raw, platform)
+    notes: List[str] = []
+    errors: List[str] = []
+
+    engine = str(settings["asr_engine"] or "paraformer-mt")
+    if engine not in engine_pairing.ENGINE_LABELS:
+        notes.append(f"主 ASR 引擎 {engine} 不可用，已切回 Paraformer。")
+        engine = "paraformer-mt"
+
+    source_language = str(settings["source_language"] or "auto")
+    if engine == "streaming" and source_language not in ("zh", "cn", "Chinese", "chinese"):
+        engine = "sensevoice"
+        notes.append("streaming 只支持中文原声；当前源语言不是中文，已自动切换为 sensevoice。")
+
+    device = str(settings["audio_device"] or "")
+    if device == edge_tab_label(platform) and engine not in engine_pairing.CLOUD_TRANSLATING_ENGINES \
+            and engine != "gummy":
+        errors.append("Edge 标签页音频需要云端实时引擎，请选择 Paraformer、Qwen3.1 或 Gummy。")
+
+    silence = min(MAX_END_SILENCE, max(MIN_END_SILENCE,
+                                       _as_int(settings["gummy_max_end_silence"], 500)))
+    hold = min(MAX_HOLD, max(MIN_HOLD, _as_float(settings["overlay_hold_seconds"], 8.0)))
+    chunk_seconds = _as_float(settings["chunk_seconds"], 1.0)
+
+    backup_requested = bool(settings["asr_backup"])
+    backup_engine = resolve_backup_engine(
+        engine, str(settings["asr_backup_engine"] or ""))
+    if backup_requested and not backup_engine:
+        notes.append("当前主引擎没有可用的备用引擎，已关闭自动热备。")
+
+    settings.update({
+        "asr_engine": engine,
+        "asr_backup_engine": backup_engine,
+        "asr_backup": bool(backup_engine) and backup_requested,
+        "gummy_max_end_silence": str(silence),
+        "overlay_hold_seconds": f"{hold:g}",
+        "chunk_seconds": str(chunk_seconds),
+        "aliyun_workspace_id": hotwords.normalize_workspace_id(
+            str(settings["aliyun_workspace_id"] or "")),
+    })
+    return Normalized(settings=settings, notes=notes, errors=errors)
+
+
+def backup_engine_for(engine: str) -> Optional[str]:
+    """The engine that backs ``engine`` by default, or None when nothing does.
+
+    Two different things share the word "backup":
+
+    * a **worker-side** hand-over performed by ``asr_fallback`` inside the cloud
+      worker.  A workspace Paraformer main is backed by the *public* Paraformer
+      endpoint: same engine name, different endpoint.  The UI therefore never
+      offers it as an alternative, yet the flag must still be sent (pinned by
+      test_cloud_recovery.test_backup_is_enabled_for_a_workspace_paraformer_main);
+    * a **cross-engine** backup (Qwen3.1 -> Paraformer), which the UI does offer
+      as a choice.
+
+    Only the translating engines arm a backup today: Gummy keeps the fallback
+    code in its worker, but the launch path never sends it the flag.
+    """
+    if engine not in TRANSLATING_ENGINES:
+        return None
+    if engine == "paraformer-mt":
+        return "paraformer-mt"
+    return engine_pairing.reconcile_backup(
+        engine, "", engine_pairing.ENGINE_LABELS) or None
+
+
+def resolve_backup_engine(engine: str, desired: str) -> str:
+    """Honour ``desired`` when legal, else fall back to the default pairing."""
+    default = backup_engine_for(engine)
+    if default is None:
+        return ""  # this engine has no backup at all
+    options = engine_pairing.backup_options(engine, engine_pairing.ENGINE_LABELS)
+    if desired and desired in options:
+        return desired
+    if desired == default:
+        return desired
+    return options[0] if options else default
+
+
+def audio_device_argument(device: str, platform: Optional[str] = None,
+                          application_device: Optional[Sequence[str]] = None) -> str:
+    """Map a UI label to the backend's device id.
+
+    ``application_device`` is the ``(label, raw_device_spec)`` pair a UI gets
+    from the single-app picker; it wins over the plain label.
+
+    Both platforms' labels are accepted on either platform: a settings file
+    carried between machines keeps working instead of being treated as a raw
+    device name.
+    """
+    if application_device and len(application_device) == 2:
+        label, raw = application_device
+        if device == label:
+            return str(raw)
+    if device in (edge_tab_label("darwin"), edge_tab_label("win32")):
+        return EDGE_TAB_DEVICE
+    if device in (loopback_label("darwin"), loopback_label("win32")):
+        return LOOPBACK_DEVICE
+    return device
+
+
+def build_backend_argv(normalized: Normalized, *,
+                       audio_arg: str,
+                       hotwords_argv: Iterable[str] = (),
+                       platform: Optional[str] = None) -> List[str]:
+    """The backend command line for a normalised session.
+
+    ``hotwords_argv`` is whatever the caller resolved (``--hotwords PATH`` or
+    ``--hotwords-file PATH``, or nothing).  Passing it in keeps file side
+    effects with the UI while every *decision* that produces flags stays here.
+    """
+    settings = normalized.settings
+    engine = str(settings["asr_engine"])
+    gradient = str(settings["overlay_color"] or "") == overlay_style.GRADIENT_LABEL
+    overlay_mode = dict(OVERLAY_MODE_LABELS).get(
+        str(settings["overlay_mode"] or ""), "desktop")
+
+    argv: List[str] = [
+        "--audio-device", audio_arg,
+        "--source-language", str(settings["source_language"] or "auto"),
+        "--target-language", str(settings["target_language"] or "Chinese"),
+        "--asr-engine", engine,
+        "--gummy-max-end-silence", str(settings["gummy_max_end_silence"]),
+        "--aliyun-workspace-id", str(settings["aliyun_workspace_id"] or ""),
+        "--aliyun-region", str(settings["aliyun_region"] or "beijing"),
+        "--chunk-seconds", str(settings["chunk_seconds"]),
+        "--streaming-chunk-stride", "10",
+        "--streaming-encoder-lookback", "4",
+        "--streaming-decoder-lookback", "1",
+        "--translation-max-new-tokens", "72",
+        "--overlay-geometry", str(settings["overlay_geometry"] or "980x280+240+620"),
+        "--overlay-window-mode", overlay_mode,
+        "--overlay-font-size", str(settings["overlay_font_size"] or "15"),
+        "--overlay-font", overlay_style.normalize_font(str(settings["overlay_font"] or "")),
+        "--overlay-color", "#FFFFFF" if gradient else overlay_style.normalize(
+            str(settings["overlay_color"] or "")),
+        "--overlay-style", "gradient" if gradient else "solid",
+        "--overlay-hold-seconds", str(settings["overlay_hold_seconds"]),
+        "--overlay-batch-min-chars", "80",
+        "--overlay-batch-max-chars", "170",
+        "--overlay-live-mode",
+        "--overlay-live-events", "3",
+        "--overlay-live-max-events", "20",
+        "--overlay-live-max-chars", "1200",
+        "--port", str(settings["port"] or "8765"),
+        "--work-dir", str(settings["work_dir"] or ""),
+    ]
+
+    edge_tab_audio = audio_arg == EDGE_TAB_DEVICE
+    if (edge_tab_audio and overlay_mode != "alpha") or not bool(settings["overlay_enabled"]):
+        argv.append("--no-overlay")
+    argv.append("--overlay-show-source" if settings["overlay_show_source"]
+                else "--overlay-hide-source")
+    if settings["record_screen"]:
+        argv.append("--record-screen")
+
+    if engine in LIVE_CHUNK_ENGINES:
+        if settings["core_name_decision"]:
+            argv.extend(["--core-name-decision",
+                         # Also judge first-degree terms (other bands, cast,
+                         # ガルパ / アワーノーツ): their verdict withholds the
+                         # glossary term for that sentence instead of rewriting
+                         # the ASR source.
+                         "--term-decision-tier", "2"])
+        argv.append("--chunk-commit" if settings["chunk_commit"] else "--no-chunk-commit")
+        argv.append("--precision-hotwords" if settings["precision_hotwords"]
+                    else "--no-precision-hotwords")
+
+    use_visual = bool(settings["visual_enabled"]) and engine not in TRANSLATING_ENGINES
+    argv.append("--visual-input" if use_visual else "--no-visual-input")
+    if not settings["translate_enabled"]:
+        argv.extend(["--translation-engine", "none"])
+
+    if engine in TRANSLATING_ENGINES:
+        argv.extend(["--mt-model", str(settings["mt_model"] or "qwen3.8-max"),
+                     "--mt-mode", "reference"])
+        backup_engine = str(settings["asr_backup_engine"] or "")
+        argv.append("--asr-backup" if backup_engine and settings["asr_backup"]
+                    else "--no-asr-backup")
+        if backup_engine and settings["asr_backup"]:
+            argv.extend(["--asr-backup-engine", backup_engine])
+
+    if engine == engine_pairing.LOCAL_ENGINE:
+        # The local recogniser has no speech-biasing input; sending a
+        # vocabulary would promise an effect it cannot deliver.
+        argv.extend(["--hotwords-injection", "off"])
+    else:
+        argv.extend(hotwords_argv)
+    return argv
+
+
+def flag_eligibility(settings: Dict[str, object]) -> Dict[str, bool]:
+    """Which controls actually do something for the chosen engine.
+
+    A UI greys out what is false instead of presenting a switch that silently
+    changes nothing.
+    """
+    engine = str(settings.get("asr_engine") or "")
+    return {
+        "live_chunk": engine in LIVE_CHUNK_ENGINES,
+        "asr_hotwords": engine_pairing.hotwords_supported(engine),
+        "translating": engine in TRANSLATING_ENGINES,
+        "backup_available": bool(backup_engine_for(engine)),
+        "visual": engine not in TRANSLATING_ENGINES,
+        "needs_cloud_key": engine != engine_pairing.LOCAL_ENGINE,
+    }

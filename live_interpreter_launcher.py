@@ -21,6 +21,7 @@ from tkinter import ttk
 from hotword_memory import load_memory, parse_hotwords, save_memory
 import engine_pairing
 import hotword_groups
+import session_config
 import local_asr_download
 import hotwords
 import launcher_settings
@@ -1727,6 +1728,22 @@ class Launcher:
             os.startfile(path)
             self.add_log("请在 edge://extensions 开启开发人员模式，然后加载此解压缩目录。")
 
+    def current_settings(self) -> dict:
+        """Collect widget values into the shared settings dict.
+
+        The keys and their meaning are defined once in ``session_config``; this
+        method only moves Tk variables into that shape.
+        """
+        values = {name: getattr(self, name).get() for name in session_config.STRING_KEYS
+                  if hasattr(self, name)}
+        values.update({name: getattr(self, name).get() for name in session_config.BOOL_KEYS
+                       if hasattr(self, name)})
+        return values
+
+    def normalized_session(self) -> session_config.Normalized:
+        """Validate the widgets through the one shared normaliser."""
+        return session_config.normalize(self.current_settings())
+
     def command(self) -> list[str]:
         if getattr(sys, "frozen", False):
             backend = backend_executable_path()
@@ -1741,179 +1758,69 @@ class Launcher:
             if not script.exists():
                 raise RuntimeError(f"live_interpreter.py not found: {script}")
             command_prefix = [str(ENV_PYTHON), str(script)]
-        source_language = self.source_language.get() or "auto"
-        asr_engine = self.asr_engine.get() or "paraformer-mt"
-        edge_tab_audio = self.audio_device.get() == EDGE_TAB_LABEL
-        if edge_tab_audio and asr_engine not in CLOUD_ENGINES:
-            raise RuntimeError(
-                "Edge 标签页音频需要云端实时引擎，请选择 Paraformer、Qwen3.1 或 Gummy。"
-            )
-        if asr_engine == "streaming" and source_language not in ("zh", "cn", "Chinese", "chinese"):
-            asr_engine = "sensevoice"
-            self.asr_engine.set("sensevoice")
-            self.add_log("streaming 只支持中文原声；当前源语言不是中文，已自动切换为 sensevoice。")
-        try:
-            chunk_seconds = float(self.chunk_seconds.get() or "1")
-        except ValueError:
-            chunk_seconds = 1.0
-        try:
-            gummy_max_end_silence = int(self.gummy_max_end_silence.get() or "500")
-        except ValueError:
-            gummy_max_end_silence = 500
-        gummy_max_end_silence = max(200, min(6000, gummy_max_end_silence))
-        self.gummy_max_end_silence.set(str(gummy_max_end_silence))
-        try:
-            overlay_hold_seconds = float(self.overlay_hold_seconds.get() or "8")
-        except ValueError:
-            overlay_hold_seconds = 8.0
-        overlay_hold_seconds = max(2.0, min(30.0, overlay_hold_seconds))
-        self.overlay_hold_seconds.set(f"{overlay_hold_seconds:g}")
-        gradient = self.overlay_color.get() == overlay_style.GRADIENT_LABEL
-        cmd = [
-            *command_prefix,
-            "--audio-device",
-            (
-                EDGE_TAB_DEVICE
-                if edge_tab_audio
-                else LOOPBACK_DEVICE
-                if self.audio_device.get() == LOOPBACK_LABEL
-                else self.audio_device.get()
-            ),
-            "--source-language",
-            source_language,
-            "--target-language",
-            self.target_language.get() or "Chinese",
-            "--asr-engine",
-            asr_engine,
-            "--gummy-max-end-silence",
-            str(gummy_max_end_silence),
-            "--aliyun-workspace-id",
-            hotwords.normalize_workspace_id(self.aliyun_workspace_id.get()),
-            "--aliyun-region",
-            self.aliyun_region.get() or "beijing",
-            "--chunk-seconds",
-            str(chunk_seconds),
-            "--streaming-chunk-stride",
-            "10",
-            "--streaming-encoder-lookback",
-            "4",
-            "--streaming-decoder-lookback",
-            "1",
-            "--translation-max-new-tokens",
-            "72",
-            "--overlay-geometry",
-            self.overlay_geometry.get() or "980x280+240+620",
-            "--overlay-window-mode",
-            OVERLAY_MODES.get(self.overlay_mode.get(), "desktop"),
-            "--overlay-font-size",
-            self.overlay_font_size.get() or "15",
-            "--overlay-font",
-            overlay_style.normalize_font(self.overlay_font.get()),
-            "--overlay-color",
-            "#FFFFFF" if gradient else overlay_style.normalize(self.overlay_color.get()),
-            "--overlay-style",
-            "gradient" if gradient else "solid",
-            "--overlay-hold-seconds",
-            str(overlay_hold_seconds),
-            "--overlay-batch-min-chars",
-            "80",
-            "--overlay-batch-max-chars",
-            "170",
-            "--overlay-live-mode",
-            "--overlay-live-events",
-            "3",
-            "--overlay-live-max-events",
-            "20",
-            "--overlay-live-max-chars",
-            "1200",
-            "--port",
-            self.port.get() or "8765",
-            "--work-dir",
-            self.work_dir.get(),
-        ]
-        if (edge_tab_audio and OVERLAY_MODES.get(self.overlay_mode.get()) != "alpha") or not self.overlay_enabled.get():
-            cmd.append("--no-overlay")
-        if self.overlay_show_source.get():
-            cmd.append("--overlay-show-source")
-        else:
-            cmd.append("--overlay-hide-source")
-        if self.record_screen.get():
-            cmd.append("--record-screen")
-        # chunk/core-name/precision features exist only in the Qwen3.1
-        # streaming worker.  Paraformer, Gummy and local engines keep the
-        # legacy whole-sentence behavior instead of being sent flags their
-        # workers cannot parse.
-        live_chunk_capable = asr_engine == "qwen3.1-audio"
-        if live_chunk_capable:
-            if self.core_name_decision.get():
-                cmd.append("--core-name-decision")
-                # Also judge first-degree terms (邦多利其他: other bands, cast,
-                # ガルパ / アワーノーツ).  Their verdict withholds the glossary
-                # term for that sentence instead of rewriting the ASR source,
-                # and a filler-looking surface (あのん) is only re-admitted
-                # when the judge confirms it.
-                cmd.extend(["--term-decision-tier", "2"])
-            cmd.append("--chunk-commit" if self.chunk_commit.get() else "--no-chunk-commit")
-            cmd.append("--precision-hotwords" if self.precision_hotwords.get()
-                       else "--no-precision-hotwords")
-        else:
+
+        normalized = self.normalized_session()
+        if not normalized.ok:
+            raise RuntimeError("；".join(normalized.errors))
+        for note in normalized.notes:
+            self.add_log(note)
+        settings = normalized.settings
+        engine = str(settings["asr_engine"])
+        # The normaliser already coerced the engine; mirror it into the widget so
+        # the UI shows what will actually run.
+        if self.asr_engine.get() != engine:
+            self.asr_engine.set(engine)
+        self.gummy_max_end_silence.set(str(settings["gummy_max_end_silence"]))
+        self.overlay_hold_seconds.set(str(settings["overlay_hold_seconds"]))
+        if self.asr_backup_engine.get() != str(settings["asr_backup_engine"]):
+            self.asr_backup_engine.set(str(settings["asr_backup_engine"]))
+        if not session_config.flag_eligibility(settings)["live_chunk"]:
             self.add_log("当前引擎使用 legacy 整句字幕；低虚警/分块/精确热词仅 Qwen3.1 streaming 生效。")
-        cmd.append("--visual-input" if self.visual_enabled.get() and asr_engine not in {"paraformer-mt", "qwen3.1-audio"} else "--no-visual-input")
-        if not self.translate_enabled.get():
-            cmd.extend(["--translation-engine", "none"])
-        if asr_engine in {"paraformer-mt", "qwen3.1-audio"}:
-            # command() is called before/independently of the Tk callbacks, so
-            # the pairing is derived here from the variables, not from start().
-            backup_engine = self.selected_backup_engine()
-            cmd.extend(["--mt-model", self.mt_model.get() or "qwen3.8-max", "--mt-mode", "reference"])
-            cmd.append("--asr-backup" if backup_engine and self.asr_backup.get()
-                       else "--no-asr-backup")
-            if backup_engine and self.asr_backup.get():
-                cmd.extend(["--asr-backup-engine", backup_engine])
-        external_hotwords = self.hotwords.get().strip()
-        if asr_engine == engine_pairing.LOCAL_ENGINE:
-            # The local recogniser has no speech-biasing input.  Sending a
-            # vocabulary would make the launcher claim an effect it cannot
-            # deliver, so the option is withheld (GUI) and dropped here too.
-            cmd.extend(["--hotwords-injection", "off"])
+
+        audio_arg = session_config.audio_device_argument(
+            str(settings["audio_device"]), application_device=getattr(self, "_application_device", None))
+        cmd = [*command_prefix, *session_config.build_backend_argv(
+            normalized, audio_arg=audio_arg, hotwords_argv=self.hotwords_arguments(engine))]
+        return cmd
+
+    def hotwords_arguments(self, engine: str) -> list[str]:
+        """Resolve the glossary file for this engine.
+
+        Which engine gets ASR biasing is decided by ``session_config``; this only
+        decides *which file* to hand over, because that depends on files on disk
+        and on the group checkboxes.
+        """
+        if engine == engine_pairing.LOCAL_ENGINE:
             self.add_log("本地识别引擎：已关闭 ASR 阶段热词注入。")
-        elif external_hotwords:
+            return []
+        external_hotwords = self.hotwords.get().strip()
+        if external_hotwords:
             resolved = Path(external_hotwords).expanduser().resolve()
             custom = hotwords.load(resolved)
-            cmd.extend(["--hotwords", str(resolved)])
             self.add_log(f"热词表：外部 {resolved}（{len(custom.pairs)} 条译名 / "
                          f"{len(custom.asr_terms())} 条识别词）")
-        elif asr_engine in {"paraformer-mt", "qwen3.1-audio", "gummy"}:
-            selected_groups = self.selected_hotword_groups()
-            if selected_groups:
-                path, labels, grouped = self.write_selected_hotwords()
-                cmd.extend(["--hotwords", str(path)])
-                self.add_log(f"热词表：内置分组 {labels}（{len(grouped.pairs)} 条译名 / "
-                             f"{len(grouped.asr_terms())} 条识别词）")
-            elif self.hotwords_path.exists():
-                memory = load_memory(self.hotwords_path)
-                if memory["enabled"] and (memory["terms"] or memory["use_builtin"]):
-                    cmd.extend(["--hotwords-file", str(self.hotwords_path)])
-                    merged = hotwords.load(self.hotwords_path)
-                    self.add_log(f"热词表：界面记忆 {self.hotwords_path}（{len(merged.pairs)} 条译名 / "
-                                 f"{len(merged.asr_terms())} 条识别词）")
-                else:
-                    path, _, _ = self.write_selected_hotwords()
-                    cmd.extend(["--hotwords", str(path)])
-                    self.add_log("热词表：未勾选内置分组，且个人记忆为空。")
-            else:
-                path, _, _ = self.write_selected_hotwords()
-                cmd.extend(["--hotwords", str(path)])
-                self.add_log("热词表：未勾选内置分组，本次不加载热词。")
-        target = getattr(self, "_application_device", None)
-        if target:
-            try:
-                index = cmd.index("--audio-device") + 1
-                if cmd[index] == target[0]:
-                    cmd[index] = target[1]
-            except (ValueError, IndexError):
-                pass
-        return cmd
+            return ["--hotwords", str(resolved)]
+        if engine not in {"paraformer-mt", "qwen3.1-audio", "gummy"}:
+            return []
+        selected_groups = self.selected_hotword_groups()
+        if selected_groups:
+            path, labels, grouped = self.write_selected_hotwords()
+            self.add_log(f"热词表：内置分组 {labels}（{len(grouped.pairs)} 条译名 / "
+                         f"{len(grouped.asr_terms())} 条识别词）")
+            return ["--hotwords", str(path)]
+        if self.hotwords_path.exists():
+            memory = load_memory(self.hotwords_path)
+            if memory["enabled"] and (memory["terms"] or memory["use_builtin"]):
+                merged = hotwords.load(self.hotwords_path)
+                self.add_log(f"热词表：界面记忆 {self.hotwords_path}（{len(merged.pairs)} 条译名 / "
+                             f"{len(merged.asr_terms())} 条识别词）")
+                return ["--hotwords-file", str(self.hotwords_path)]
+            path, _, _ = self.write_selected_hotwords()
+            self.add_log("热词表：未勾选内置分组，且个人记忆为空。")
+            return ["--hotwords", str(path)]
+        path, _, _ = self.write_selected_hotwords()
+        self.add_log("热词表：未勾选内置分组，本次不加载热词。")
+        return ["--hotwords", str(path)]
 
     def audio_test_command(self) -> list[str]:
         cmd = self.command()
