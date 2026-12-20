@@ -105,9 +105,33 @@ cp "$ROOT/hotwords/yumemita_bangdream.txt" "$APP_BUNDLE/Contents/Resources/hotwo
 cp "$ROOT/hotwords/yumemita_background.md" "$APP_BUNDLE/Contents/Resources/hotwords/"
 cp -R "$ROOT/edge_extension/." "$APP_BUNDLE/Contents/Resources/edge_extension/"
 
-# 7. Ad-hoc codesign bundle cleanly (preserves TCC bundle identity on local machine)
+# 7. Codesign.
+#
+# macOS ties the Keychain ACL *and* the TCC grant ("record system audio") to the
+# signature. An ad-hoc signature changes on every rebuild, so those grants were
+# revoked each time -- one system prompt per rebuild, and no audio until it was
+# answered. A stable self-signed development identity fixes both; it is created
+# on demand in its own keychain (see macos/dev-signing.sh).
 echo "==> Codesigning ${APP_BUNDLE}..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+SIGN_IDENTITY="-"
+if [ "${LIVE_INTERPRETER_ADHOC:-0}" != "1" ] && [ -x "$ROOT/macos/dev-signing.sh" ]; then
+  DEV_KEYCHAIN="$("$ROOT/macos/dev-signing.sh" 2>/dev/null | tail -1)"
+  if [ -n "$DEV_KEYCHAIN" ] && [ -f "$DEV_KEYCHAIN" ]; then
+    DEV_PASSWORD="$(cat "$(dirname "$DEV_KEYCHAIN")/keychain-password" 2>/dev/null)"
+    security unlock-keychain -p "$DEV_PASSWORD" "$DEV_KEYCHAIN" >/dev/null 2>&1 || true
+    # codesign only looks in the user search list, so the development keychain has
+    # to be added to it (and left there: it holds no other secrets).
+    security list-keychains -d user -s "$DEV_KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 || true
+    if codesign --force --deep --sign "Live Interpreter Dev" "$APP_BUNDLE" 2>/dev/null; then
+      SIGN_IDENTITY="Live Interpreter Dev"
+    fi
+  fi
+fi
+if [ "$SIGN_IDENTITY" = "-" ]; then
+  echo "    (no stable identity; falling back to ad-hoc -- Keychain and audio"
+  echo "     permissions will be asked again after every rebuild)"
+  codesign --force --deep --sign - "$APP_BUNDLE"
+fi
 codesign --verify --deep --strict "$APP_BUNDLE"
 
 # 8. Build distributable DMG
