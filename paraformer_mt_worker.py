@@ -69,6 +69,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="Optional {term: weight 1..50} JSON overriding the ASR vocabulary weights.")
     parser.add_argument("--vocabulary-weight", type=int, default=0,
                         help="Give every ASR term this weight (0 keeps the built-in default).")
+    parser.add_argument("--asr-backup-engine", default="paraformer-mt",
+                        choices=["paraformer-mt", "local-asr"],
+                        help="Engine the backup controller starts on a stall.")
+    parser.add_argument("--asr-backup-max-end-silence", type=int, default=0,
+                        help="Silence used by a local backup engine; 0 = inherit.")
     parser.add_argument("--asr-backup", action=argparse.BooleanOptionalAction, default=True,
                         help="Start a public Paraformer backup when this ASR stalls.")
     args = parser.parse_args(argv)

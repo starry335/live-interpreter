@@ -371,6 +371,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="Snap near-miss kana name spellings onto known readings before MT.")
     parser.add_argument("--asr-warm", action=argparse.BooleanOptionalAction, default=True,
                         help="Send [asr-warm] terms at weight 1; --no-asr-warm keeps the hot list only.")
+    parser.add_argument("--asr-backup-engine", default="paraformer-mt",
+                        choices=["paraformer-mt", "local-asr"],
+                        help="Engine the backup controller starts on a stall.")
+    parser.add_argument("--asr-backup-max-end-silence", type=int, default=0,
+                        help="Silence used by a local backup engine; 0 = inherit.")
     parser.add_argument("--asr-backup", action=argparse.BooleanOptionalAction, default=True,
                         help="Start a public Paraformer backup when this ASR stalls.")
     args = parser.parse_args(argv)

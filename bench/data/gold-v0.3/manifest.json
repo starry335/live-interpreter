@@ -1,0 +1,2085 @@
+{
+  "schema": "yumemita-gold-audio-pack/v1",
+  "generated_at": "2026-11-21T14:11:15+08:00",
+  "generator": "tools/export_gold_audio_pack.py",
+  "selection_rule": "published release clip + at least one manual_corrected cue",
+  "audio": {
+    "format": "wav",
+    "codec": "pcm_s16le",
+    "sample_rate": 16000,
+    "channels": 1
+  },
+  "srt": {
+    "format": "srt",
+    "encoding": "utf-8",
+    "speaker_tag": "[speaker=<role>]"
+  },
+  "count": 32,
+  "total_duration_s": 5544.64,
+  "total_duration_min": 92.4,
+  "speakers": {
+    "arl": "仲町あられ",
+    "myk": "藤都子",
+    "nnk": "宮永ののか",
+    "ritsu": "峰月律",
+    "yuno": "千石由乃"
+  },
+  "items": [
+    {
+      "video_id": "2VKq21Xg-28",
+      "highlight_id": "hl03",
+      "standard_highlight": true,
+      "title_zh": "失眠后哭着吃意面",
+      "pair": [
+        "arl",
+        "yuno"
+      ],
+      "duration_s": 113.19,
+      "audio": "audio/2VKq21Xg-28_hl03_失眠后哭着吃意面.wav",
+      "audio_sha256": "1747f4d3f060620fe254ec5825b8ebc86e8f43d0f8e1cdc18dd3836c543fb698",
+      "audio_bytes": 3622158,
+      "srt": "srt/2VKq21Xg-28_hl03_失眠后哭着吃意面.srt",
+      "srt_sha256": "8fe034ea502e6ae410760b17164901c019c1d115c6af24b6d43c0c5995edb5c0",
+      "srt_cues": 32,
+      "srt_last_cue_end_s": 113.19,
+      "speaker_cue_counts": {
+        "yuno": 20,
+        "arl": 12
+      },
+      "manual_corrected_cues": 13,
+      "fine_split_cues": 3,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:08:19.538602+00:00",
+      "annotation_path": "data/simple/tasks/2VKq21Xg-28/manual_annotation/hl03/speaker_annotations.json",
+      "release_id": "rel-20261107T160808-68800f",
+      "clip_path": "outputs/simple_vtuber/2VKq21Xg-28/releases/rel-20261107T160808-68800f/03_失眠后哭着吃意面.mp4",
+      "clip_sha256": "a4ba4d8cc7fbd25917f17ce4ff9d0bfb8e4411f90a5aca3e69f55bc9af464979",
+      "clip_media_start": 1823.62,
+      "clip_media_end": 1936.81,
+      "title_category": "sincere_reveal",
+      "score": 89
+    },
+    {
+      "video_id": "2VKq21Xg-28",
+      "highlight_id": "hl05",
+      "standard_highlight": true,
+      "title_zh": "被断头蜻蜓击沉的由乃",
+      "pair": [
+        "arl",
+        "yuno"
+      ],
+      "duration_s": 200.25,
+      "audio": "audio/2VKq21Xg-28_hl05_被断头蜻蜓击沉的由乃.wav",
+      "audio_sha256": "c7ecc3e1267bdb91596d8019a5f56c06d35802c00b34052b77395b998343bf9d",
+      "audio_bytes": 6408078,
+      "srt": "srt/2VKq21Xg-28_hl05_被断头蜻蜓击沉的由乃.srt",
+      "srt_sha256": "bb67660e68d73276ec0bc30e9896e522c9dae255540b6a7267835ad3cc844177",
+      "srt_cues": 58,
+      "srt_last_cue_end_s": 200.25,
+      "speaker_cue_counts": {
+        "yuno": 36,
+        "arl": 22
+      },
+      "manual_corrected_cues": 26,
+      "fine_split_cues": 1,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:08:19.595349+00:00",
+      "annotation_path": "data/simple/tasks/2VKq21Xg-28/manual_annotation/hl05/speaker_annotations.json",
+      "release_id": "rel-20261107T160808-68800f",
+      "clip_path": "outputs/simple_vtuber/2VKq21Xg-28/releases/rel-20261107T160808-68800f/05_被断头蜻蜓击沉的由乃.mp4",
+      "clip_sha256": "d85342e8c8b8870ebd2ace81043370fdf54936556c687024758314cea6c1d3f6",
+      "clip_media_start": 3170.09,
+      "clip_media_end": 3370.34,
+      "title_category": "character_contrast",
+      "score": 86
+    },
+    {
+      "video_id": "7hDnyRaVfSU",
+      "highlight_id": "hl05",
+      "standard_highlight": true,
+      "title_zh": "双马尾定义危机",
+      "pair": [
+        "arl"
+      ],
+      "duration_s": 132.1,
+      "audio": "audio/7hDnyRaVfSU_hl05_双马尾定义危机.wav",
+      "audio_sha256": "3d33cce83a128e96aa12986d1eba35d598bf01c4ccb064b04a991eb79b614344",
+      "audio_bytes": 4227278,
+      "srt": "srt/7hDnyRaVfSU_hl05_双马尾定义危机.srt",
+      "srt_sha256": "49a5ac8eb3456ad2eff5614b55a5af89ee3c96716b1bc2fb209a26a710a06103",
+      "srt_cues": 22,
+      "srt_last_cue_end_s": 131.8,
+      "speaker_cue_counts": {
+        "arl": 22
+      },
+      "manual_corrected_cues": 2,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-06T08:36:13.770917+00:00",
+      "annotation_path": "data/simple/tasks/7hDnyRaVfSU/manual_annotation/hl05/speaker_annotations.json",
+      "release_id": "rel-20261106T083604-b0e0cc",
+      "clip_path": "outputs/simple_vtuber/7hDnyRaVfSU/releases/rel-20261106T083604-b0e0cc/05_双马尾定义危机.mp4",
+      "clip_sha256": "425d56ad4c7fc1c900d270d82c36c20ce1138f23228e2dbf8f0f407607414ee9",
+      "clip_media_start": 1995.19,
+      "clip_media_end": 2127.29,
+      "title_category": "comedy_event",
+      "score": 87
+    },
+    {
+      "video_id": "9u5-VQG61So",
+      "highlight_id": "hl04",
+      "standard_highlight": true,
+      "title_zh": "11天热量结算：1律≈4由乃",
+      "pair": [
+        "ritsu",
+        "yuno"
+      ],
+      "duration_s": 991.25,
+      "audio": "audio/9u5-VQG61So_hl04_11天热量结算：1律≈4由乃.wav",
+      "audio_sha256": "f86d0934af52603104a5d0f6beba420563359edc6467dfef0bfe5d7a5b716c99",
+      "audio_bytes": 31720078,
+      "srt": "srt/9u5-VQG61So_hl04_11天热量结算：1律≈4由乃.srt",
+      "srt_sha256": "1aa42d1922d7dc84b15d5ee25944d73b54322ba3df8ed288e933d2278b44694b",
+      "srt_cues": 249,
+      "srt_last_cue_end_s": 991.25,
+      "speaker_cue_counts": {
+        "yuno": 134,
+        "ritsu": 115
+      },
+      "manual_corrected_cues": 66,
+      "fine_split_cues": 31,
+      "text_edited_cues": 27,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-09T07:54:55.545Z",
+      "annotation_path": "data/simple/tasks/9u5-VQG61So/manual_annotation/hl04/speaker_annotations.json",
+      "release_id": "rel-20261108T130349-b55eef",
+      "clip_path": "outputs/simple_vtuber/9u5-VQG61So/releases/rel-20261108T130349-b55eef/04_11天热量结算：1律≈4由乃.mp4",
+      "clip_sha256": "bd74e7395793d2f02e318f907b6ee542c7383a944f23693d9352129be025df73",
+      "clip_media_start": 1137.6,
+      "clip_media_end": 2128.85,
+      "title_category": "thematic_story",
+      "score": 97
+    },
+    {
+      "video_id": "9u5-VQG61So",
+      "highlight_id": "hl08",
+      "standard_highlight": true,
+      "title_zh": "贵族与全身紧身衣",
+      "pair": [
+        "ritsu",
+        "yuno"
+      ],
+      "duration_s": 259.75,
+      "audio": "audio/9u5-VQG61So_hl08_贵族与全身紧身衣.wav",
+      "audio_sha256": "75f3de1d85ce500e159ed5c5283dc71362f95cbd30894f4dfb7b08d8e8926a3c",
+      "audio_bytes": 8312078,
+      "srt": "srt/9u5-VQG61So_hl08_贵族与全身紧身衣.srt",
+      "srt_sha256": "1b5bfda939648398d669606b6a5ed449d722cce09c561d10e2be64219f1cef4f",
+      "srt_cues": 69,
+      "srt_last_cue_end_s": 259.48,
+      "speaker_cue_counts": {
+        "yuno": 37,
+        "ritsu": 32
+      },
+      "manual_corrected_cues": 8,
+      "fine_split_cues": 2,
+      "text_edited_cues": 1,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-09T08:01:46.663Z",
+      "annotation_path": "data/simple/tasks/9u5-VQG61So/manual_annotation/hl08/speaker_annotations.json",
+      "release_id": "rel-20261108T130349-b55eef",
+      "clip_path": "outputs/simple_vtuber/9u5-VQG61So/releases/rel-20261108T130349-b55eef/08_贵族与全身紧身衣.mp4",
+      "clip_sha256": "33d98d1c6f8ce51d8b86985e16a2e178aaa86dafeae82de5cb765b5dfe508b5b",
+      "clip_media_start": 2604.64,
+      "clip_media_end": 2864.39,
+      "title_category": "relationship",
+      "score": 94
+    },
+    {
+      "video_id": "A6Agw2mcEpA",
+      "highlight_id": "hl07",
+      "standard_highlight": true,
+      "title_zh": "一千千卡蛋包饭计划",
+      "pair": [
+        "arl"
+      ],
+      "duration_s": 133.47,
+      "audio": "audio/A6Agw2mcEpA_hl07_一千千卡蛋包饭计划.wav",
+      "audio_sha256": "ff0c90e13259468bedae9a917a1e7b6d12bc122e37adf144f989a0b3f31ecd80",
+      "audio_bytes": 4271118,
+      "srt": "srt/A6Agw2mcEpA_hl07_一千千卡蛋包饭计划.srt",
+      "srt_sha256": "4500bb818891cb8926e9b7d8fa55ed67dfa20e39b4f5c907da562d56143997e1",
+      "srt_cues": 23,
+      "srt_last_cue_end_s": 133.17,
+      "speaker_cue_counts": {
+        "arl": 23
+      },
+      "manual_corrected_cues": 2,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T15:51:15.369446+00:00",
+      "annotation_path": "data/simple/tasks/A6Agw2mcEpA/manual_annotation/hl07/speaker_annotations.json",
+      "release_id": "rel-20261107T155103-1ddde6",
+      "clip_path": "outputs/simple_vtuber/A6Agw2mcEpA/releases/rel-20261107T155103-1ddde6/07_一千千卡蛋包饭计划.mp4",
+      "clip_sha256": "221155d9992923685704860bdfedf0d8f941b0203169f7d8995e84a308e6987e",
+      "clip_media_start": 2680.08,
+      "clip_media_end": 2813.55,
+      "title_category": "relationship",
+      "score": 87
+    },
+    {
+      "video_id": "A6Agw2mcEpA",
+      "highlight_id": "hl10",
+      "standard_highlight": true,
+      "title_zh": "别看别人",
+      "pair": [
+        "arl"
+      ],
+      "duration_s": 81.21,
+      "audio": "audio/A6Agw2mcEpA_hl10_别看别人.wav",
+      "audio_sha256": "922ccec3a4b4ee784037d7c0eb3b45a849960c9f2bdc5f01c40453d8086dd1a3",
+      "audio_bytes": 2598798,
+      "srt": "srt/A6Agw2mcEpA_hl10_别看别人.srt",
+      "srt_sha256": "42c2f9d6c1c66e6527d365e0d6992dad23e17515f7732e122bc83744b8dc9a98",
+      "srt_cues": 11,
+      "srt_last_cue_end_s": 80.91,
+      "speaker_cue_counts": {
+        "arl": 11
+      },
+      "manual_corrected_cues": 1,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T15:51:15.504865+00:00",
+      "annotation_path": "data/simple/tasks/A6Agw2mcEpA/manual_annotation/hl10/speaker_annotations.json",
+      "release_id": "rel-20261107T155103-1ddde6",
+      "clip_path": "outputs/simple_vtuber/A6Agw2mcEpA/releases/rel-20261107T155103-1ddde6/10_别看别人.mp4",
+      "clip_sha256": "0e52f71c7e7d4f8a161be942baacac2c658bbe01fa0d6d4d6a5ba022e9d40b44",
+      "clip_media_start": 3630.03,
+      "clip_media_end": 3711.24,
+      "title_category": "character_contrast",
+      "score": 85
+    },
+    {
+      "video_id": "C5C_RwOhfC8",
+      "highlight_id": "hl01",
+      "standard_highlight": true,
+      "title_zh": "都子绘画课开局",
+      "pair": [
+        "myk",
+        "yuno"
+      ],
+      "duration_s": 125.77,
+      "audio": "audio/C5C_RwOhfC8_hl01_都子绘画课开局.wav",
+      "audio_sha256": "135ef42833668565d452b3581a7e62e3c5f65a460fdcc5ecc025af7100dfa8e1",
+      "audio_bytes": 4024718,
+      "srt": "srt/C5C_RwOhfC8_hl01_都子绘画课开局.srt",
+      "srt_sha256": "2d06f3be0ebc0c6a9c863523fa185062f56545cecb1e9b5793432fe1955846ae",
+      "srt_cues": 36,
+      "srt_last_cue_end_s": 125.77,
+      "speaker_cue_counts": {
+        "myk": 24,
+        "yuno": 12
+      },
+      "manual_corrected_cues": 10,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T15:47:43.293520+00:00",
+      "annotation_path": "data/simple/tasks/C5C_RwOhfC8/manual_annotation/hl01/speaker_annotations.json",
+      "release_id": "rel-20261018T055303-41ccc7",
+      "clip_path": "outputs/simple_vtuber/C5C_RwOhfC8/releases/rel-20261018T055303-41ccc7/01_都子绘画课开局.mp4",
+      "clip_sha256": "c5b91352db3f9ce0f1e3986af2ed87ef9c3022908549428443d0305f5c5e2cab",
+      "clip_media_start": 144.29,
+      "clip_media_end": 270.06,
+      "title_category": "comedy_event",
+      "score": 88
+    },
+    {
+      "video_id": "C5C_RwOhfC8",
+      "highlight_id": "hl02",
+      "standard_highlight": true,
+      "title_zh": "可怜咲子误会",
+      "pair": [
+        "myk",
+        "yuno"
+      ],
+      "duration_s": 112.12,
+      "audio": "audio/C5C_RwOhfC8_hl02_可怜咲子误会.wav",
+      "audio_sha256": "c0b3553dbbd0035de3628d60f4aea8bbea9e3c50f3b7309865e0f1ff80dce1d5",
+      "audio_bytes": 3587918,
+      "srt": "srt/C5C_RwOhfC8_hl02_可怜咲子误会.srt",
+      "srt_sha256": "0406e7842470c660d7ec53f969f06ab526eebbcb650a2e326dbc242d5fa40bf1",
+      "srt_cues": 27,
+      "srt_last_cue_end_s": 112.12,
+      "speaker_cue_counts": {
+        "yuno": 10,
+        "myk": 17
+      },
+      "manual_corrected_cues": 2,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T15:47:43.327353+00:00",
+      "annotation_path": "data/simple/tasks/C5C_RwOhfC8/manual_annotation/hl02/speaker_annotations.json",
+      "release_id": "rel-20261018T141058-55fe63",
+      "clip_path": "outputs/simple_vtuber/C5C_RwOhfC8/releases/rel-20261018T141058-55fe63/02_可怜咲子误会.mp4",
+      "clip_sha256": "820a8b2efd1c8013348c3ee098f1298a8224674b9beb3adbf31afe399c61ba90",
+      "clip_media_start": 447.28,
+      "clip_media_end": 559.4,
+      "title_category": "comedy_event",
+      "score": 93
+    },
+    {
+      "video_id": "C5C_RwOhfC8",
+      "highlight_id": "hl03",
+      "standard_highlight": true,
+      "title_zh": "躲避球贵族由乃",
+      "pair": [
+        "myk",
+        "yuno"
+      ],
+      "duration_s": 211.84,
+      "audio": "audio/C5C_RwOhfC8_hl03_躲避球贵族由乃.wav",
+      "audio_sha256": "d942501185c832202d659b3fc7a4dfc042a81c09f1748e33c25f092e8fb51041",
+      "audio_bytes": 6778958,
+      "srt": "srt/C5C_RwOhfC8_hl03_躲避球贵族由乃.srt",
+      "srt_sha256": "c433e9b0a45c5508ba1515e46cd62be57fd471fe2bee85c31b69ab6933fd2052",
+      "srt_cues": 64,
+      "srt_last_cue_end_s": 211.84,
+      "speaker_cue_counts": {
+        "myk": 33,
+        "yuno": 31
+      },
+      "manual_corrected_cues": 13,
+      "fine_split_cues": 1,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:10:20.965572+00:00",
+      "annotation_path": "data/simple/tasks/C5C_RwOhfC8/manual_annotation/hl03/speaker_annotations.json",
+      "release_id": "rel-20261107T161017-877590",
+      "clip_path": "outputs/simple_vtuber/C5C_RwOhfC8/releases/rel-20261107T161017-877590/03_躲避球贵族由乃.mp4",
+      "clip_sha256": "10b8a91a8c0fcc4d202000d1b419dd84e7ab5ec22576806447622c2105c46bf8",
+      "clip_media_start": 999.25,
+      "clip_media_end": 1211.09,
+      "title_category": "character_contrast",
+      "score": 90
+    },
+    {
+      "video_id": "C5C_RwOhfC8",
+      "highlight_id": "hl04",
+      "standard_highlight": true,
+      "title_zh": "颜色感知不说谎",
+      "pair": [
+        "myk",
+        "yuno"
+      ],
+      "duration_s": 158.87,
+      "audio": "audio/C5C_RwOhfC8_hl04_颜色感知不说谎.wav",
+      "audio_sha256": "dd4187ea51e1760a89d1881caef07568b5afaf541c8c40b726d1a0049811fe8c",
+      "audio_bytes": 5083918,
+      "srt": "srt/C5C_RwOhfC8_hl04_颜色感知不说谎.srt",
+      "srt_sha256": "593077364dfc923f73cee694861a82ac04ca836444721375177874f0356bfcd7",
+      "srt_cues": 42,
+      "srt_last_cue_end_s": 158.87,
+      "speaker_cue_counts": {
+        "yuno": 17,
+        "myk": 25
+      },
+      "manual_corrected_cues": 14,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T15:47:43.361603+00:00",
+      "annotation_path": "data/simple/tasks/C5C_RwOhfC8/manual_annotation/hl04/speaker_annotations.json",
+      "release_id": "rel-20261018T141226-466acb",
+      "clip_path": "outputs/simple_vtuber/C5C_RwOhfC8/releases/rel-20261018T141226-466acb/04_颜色感知不说谎.mp4",
+      "clip_sha256": "4f9dbde1924902aca1e8500f7ba3a00c20d76b37d33482e2905486b1694448ad",
+      "clip_media_start": 1861.66,
+      "clip_media_end": 2020.53,
+      "title_category": "sincere_reveal",
+      "score": 91
+    },
+    {
+      "video_id": "C5C_RwOhfC8",
+      "highlight_id": "hl05",
+      "standard_highlight": true,
+      "title_zh": "画里最重要的是爱",
+      "pair": [
+        "myk",
+        "yuno"
+      ],
+      "duration_s": 211.7,
+      "audio": "audio/C5C_RwOhfC8_hl05_画里最重要的是爱.wav",
+      "audio_sha256": "023f764f8746985be93b68bff2651509ddb615ace90319628b0af596ed3eca0d",
+      "audio_bytes": 6774478,
+      "srt": "srt/C5C_RwOhfC8_hl05_画里最重要的是爱.srt",
+      "srt_sha256": "5c5e47859a1ff2a26dd139ecb9d5b9c52e68d36bc8f23fd8db8c032721e50e18",
+      "srt_cues": 56,
+      "srt_last_cue_end_s": 211.7,
+      "speaker_cue_counts": {
+        "myk": 34,
+        "yuno": 22
+      },
+      "manual_corrected_cues": 21,
+      "fine_split_cues": 7,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:10:21.035535+00:00",
+      "annotation_path": "data/simple/tasks/C5C_RwOhfC8/manual_annotation/hl05/speaker_annotations.json",
+      "release_id": "rel-20261107T161017-877590",
+      "clip_path": "outputs/simple_vtuber/C5C_RwOhfC8/releases/rel-20261107T161017-877590/05_画里最重要的是爱.mp4",
+      "clip_sha256": "47f4c10ae542c53b13bfcbd97d49c7a61653eefe4cd90d2ae3aa69d8a6e538a2",
+      "clip_media_start": 3332.6,
+      "clip_media_end": 3544.3,
+      "title_category": "comedy_event",
+      "score": 92
+    },
+    {
+      "video_id": "Fd47-ZE1GVs",
+      "highlight_id": "hl05",
+      "standard_highlight": true,
+      "title_zh": "圣诞就在雏见泽过",
+      "pair": [
+        "ritsu",
+        "yuno"
+      ],
+      "duration_s": 293.61,
+      "audio": "audio/Fd47-ZE1GVs_hl05_圣诞就在雏见泽过.wav",
+      "audio_sha256": "b9ab6f112182e65e6028ad02d082bd401af38eb034109c178a9b024d90f9906c",
+      "audio_bytes": 9395598,
+      "srt": "srt/Fd47-ZE1GVs_hl05_圣诞就在雏见泽过.srt",
+      "srt_sha256": "59f1b742f9133ab91e8c81d25f427da39c041ac8a8759e656ea055d1ab72b5d2",
+      "srt_cues": 108,
+      "srt_last_cue_end_s": 293.61,
+      "speaker_cue_counts": {
+        "yuno": 50,
+        "ritsu": 58
+      },
+      "manual_corrected_cues": 43,
+      "fine_split_cues": 5,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:35:58.074491+00:00",
+      "annotation_path": "data/simple/tasks/Fd47-ZE1GVs/manual_annotation/hl05/speaker_annotations.json",
+      "release_id": "rel-20261107T163548-full",
+      "clip_path": "outputs/simple_vtuber/Fd47-ZE1GVs/releases/rel-20261107T163548-full/05_圣诞就在雏见泽过.mp4",
+      "clip_sha256": "d769578db58d3d38ef6f2171cfc6df12ceed19e5347f1d31f85d0367741176c8",
+      "clip_media_start": 3065.94,
+      "clip_media_end": 3359.55,
+      "title_category": "comedy_event",
+      "score": 93
+    },
+    {
+      "video_id": "Fd47-ZE1GVs",
+      "highlight_id": "hl06",
+      "standard_highlight": true,
+      "title_zh": "由乃记得的守护承诺",
+      "pair": [
+        "ritsu",
+        "yuno"
+      ],
+      "duration_s": 299.49,
+      "audio": "audio/Fd47-ZE1GVs_hl06_由乃记得的守护承诺.wav",
+      "audio_sha256": "e6c296df4dd6518ca00c95526ba5414e8f90cefb6a7f7286f90cef14c3ff26cf",
+      "audio_bytes": 9583758,
+      "srt": "srt/Fd47-ZE1GVs_hl06_由乃记得的守护承诺.srt",
+      "srt_sha256": "a44a71e7c89ae3c532713aaa2e8f133af2b285f56edfd08278b599ca3f800070",
+      "srt_cues": 80,
+      "srt_last_cue_end_s": 298.97,
+      "speaker_cue_counts": {
+        "ritsu": 51,
+        "yuno": 29
+      },
+      "manual_corrected_cues": 44,
+      "fine_split_cues": 6,
+      "text_edited_cues": 0,
+      "review_status": "human_verified_partial",
+      "annotation_updated_at": "2026-11-07T16:35:58.145527+00:00",
+      "annotation_path": "data/simple/tasks/Fd47-ZE1GVs/manual_annotation/hl06/speaker_annotations.json",
+      "release_id": "rel-20261107T163548-full",
+      "clip_path": "outputs/simple_vtuber/Fd47-ZE1GVs/releases/rel-20261107T163548-full/06_由乃记得的守护承诺.mp4",
+      "clip_sha256": "e39a78e8c1a56e23804d0b9b6bc1c4859036eff025ee8e5d92019f25218b9a29",
+      "clip_media_start": 3701.65,
+      "clip_media_end": 4000.62,
+      "title_category": "relationship",
+      "score": 97
+    },
+    {
+      "video_id": "Fd47-ZE1GVs",
+      "highlight_id": "hl09",
+      "standard_highlight": true,
+      "title_zh": "不喜欢就不会碰你",
+      "pair": [
+        "ritsu",
+        "yuno"
+      ],
+      "duration_s": 144.76,
+      "audio": "audio/Fd47-ZE1GVs_hl09_不喜欢就不会碰你.wav",
+      "audio_sha256": "8ce563ff89bbbc0fb473a3ab1a00eb4af979218da5f0d7c65e52d98482fa5ee7",
+      "audio_bytes": 4632398,
+      "srt": "srt/Fd47-ZE1GVs_hl09_不喜欢就不会碰你.srt",
+      "srt_sha256": "ee5cfae9dd27480a0cc1b2629d128422a10bedb53b1f8de9ffe5cddd0f2708ae",
+      "srt_cues": 53,
+      "srt_last_cue_end_s": 144.76,
+      "speaker_cue_counts": {
+        "ritsu": 26,
+        "yuno": 27
+      },
+      "manual_corrected_cues": 27,
+      "fine_split_cues": 3,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:35:58.313546+00:00",
+      "annotation_path": "data/simple/tasks/Fd47-ZE1GVs/manual_annotation/hl09/speaker_annotations.json",
+      "release_id": "rel-20261107T163548-full",
+      "clip_path": "outputs/simple_vtuber/Fd47-ZE1GVs/releases/rel-20261107T163548-full/09_不喜欢就不会碰你.mp4",
+      "clip_sha256": "fee2be6046806d1504bb0741d0f9718ddcb9fdc6bccc397d169104665a54bf23",
+      "clip_media_start": 4686.37,
+      "clip_media_end": 4831.13,
+      "title_category": "relationship",
+      "score": 94
+    },
+    {
+      "video_id": "HSf4Sg78yMM",
+      "highlight_id": "hl01",
+      "standard_highlight": true,
+      "title_zh": "莽劲通关法",
+      "pair": [
+        "ritsu",
+        "yuno"
+      ],
+      "duration_s": 48.43,
+      "audio": "audio/HSf4Sg78yMM_hl01_莽劲通关法.wav",
+      "audio_sha256": "b04def7ab78e523906d1c5e7a1de76c47e7d17f5c6c38725ca6516dbc92efbbe",
+      "audio_bytes": 1549838,
+      "srt": "srt/HSf4Sg78yMM_hl01_莽劲通关法.srt",
+      "srt_sha256": "5be2270fc145ed110f28bb71b2366dcc5168f2e2b09dcb9e27e88c0e8d40b5f8",
+      "srt_cues": 16,
+      "srt_last_cue_end_s": 48.43,
+      "speaker_cue_counts": {
+        "yuno": 9,
+        "ritsu": 7
+      },
+      "manual_corrected_cues": 1,
+      "fine_split_cues": 1,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:10:39.638510+00:00",
+      "annotation_path": "data/simple/tasks/HSf4Sg78yMM/manual_annotation/hl01/speaker_annotations.json",
+      "release_id": "rel-20261107T161037-b37f02",
+      "clip_path": "outputs/simple_vtuber/HSf4Sg78yMM/releases/rel-20261107T161037-b37f02/01_莽劲通关法.mp4",
+      "clip_sha256": "b419cefcd7d43d280f6fca49bb87986070b144c4d9a8acbc4cf42cd26d8c774e",
+      "clip_media_start": 780.17,
+      "clip_media_end": 828.6,
+      "title_category": "comedy_event",
+      "score": 90
+    },
+    {
+      "video_id": "HSf4Sg78yMM",
+      "highlight_id": "hl02",
+      "standard_highlight": true,
+      "title_zh": "独轮车失控现场",
+      "pair": [
+        "ritsu",
+        "yuno"
+      ],
+      "duration_s": 83.18,
+      "audio": "audio/HSf4Sg78yMM_hl02_独轮车失控现场.wav",
+      "audio_sha256": "c4c2d4d2ad97e9ecd9aef2599e3598ec77b08d596739a326ced07bff57abbc16",
+      "audio_bytes": 2661838,
+      "srt": "srt/HSf4Sg78yMM_hl02_独轮车失控现场.srt",
+      "srt_sha256": "fe1a86e546a0cf6b97125876601ee5d5d06d54ff1b89fe1fb5bff74799ba9ae6",
+      "srt_cues": 32,
+      "srt_last_cue_end_s": 83.18,
+      "speaker_cue_counts": {
+        "ritsu": 17,
+        "yuno": 15
+      },
+      "manual_corrected_cues": 11,
+      "fine_split_cues": 8,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:10:39.673896+00:00",
+      "annotation_path": "data/simple/tasks/HSf4Sg78yMM/manual_annotation/hl02/speaker_annotations.json",
+      "release_id": "rel-20261107T161037-b37f02",
+      "clip_path": "outputs/simple_vtuber/HSf4Sg78yMM/releases/rel-20261107T161037-b37f02/02_独轮车失控现场.mp4",
+      "clip_sha256": "d31d2a0b7a723ca878d40f7eb1ff39c04b6bebcb1e7e362185ff29690dcbf0f5",
+      "clip_media_start": 831.36,
+      "clip_media_end": 914.54,
+      "title_category": "comedy_event",
+      "score": 88
+    },
+    {
+      "video_id": "NRywom_W8sE",
+      "highlight_id": "hl01",
+      "standard_highlight": true,
+      "title_zh": "互换身份互相拆台",
+      "pair": [
+        "myk",
+        "nnk"
+      ],
+      "duration_s": 50.9,
+      "audio": "audio/NRywom_W8sE_hl01_互换身份互相拆台.wav",
+      "audio_sha256": "dc07210bf2d8d45dbdb9bc882c5c25d4972b673ad18fc4e936b36a7b844b8545",
+      "audio_bytes": 1628878,
+      "srt": "srt/NRywom_W8sE_hl01_互换身份互相拆台.srt",
+      "srt_sha256": "fca2e636beeef114863dd644ec315790830cb97a710783e0e7d2b92507d39076",
+      "srt_cues": 17,
+      "srt_last_cue_end_s": 50.9,
+      "speaker_cue_counts": {
+        "nnk": 5,
+        "myk": 12
+      },
+      "manual_corrected_cues": 6,
+      "fine_split_cues": 1,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:11:16.643031+00:00",
+      "annotation_path": "data/simple/tasks/NRywom_W8sE/manual_annotation/hl01/speaker_annotations.json",
+      "release_id": "rel-20261107T161113-ed2bce",
+      "clip_path": "outputs/simple_vtuber/NRywom_W8sE/releases/rel-20261107T161113-ed2bce/01_互换身份互相拆台.mp4",
+      "clip_sha256": "4aea8393c184d135ce99d26da40b923d8e3ce56e9f18c79b85b54e36da44b9df",
+      "clip_media_start": 200.52,
+      "clip_media_end": 251.42,
+      "title_category": "comedy_event",
+      "score": 87
+    },
+    {
+      "video_id": "NRywom_W8sE",
+      "highlight_id": "hl03",
+      "standard_highlight": true,
+      "title_zh": "Milmil睡衣派对与捕食现场",
+      "pair": [
+        "myk",
+        "nnk"
+      ],
+      "duration_s": 92.24,
+      "audio": "audio/NRywom_W8sE_hl03_Milmil睡衣派对与捕食现场.wav",
+      "audio_sha256": "bf6829492bc49e46ec658daaa2d31dd02294abdb4775f04f3559d9a0b2bef0ea",
+      "audio_bytes": 2951758,
+      "srt": "srt/NRywom_W8sE_hl03_Milmil睡衣派对与捕食现场.srt",
+      "srt_sha256": "a1afbdd79b005da3272d7e786179dd5fa99932b2aea1c19dbdee489662c4235d",
+      "srt_cues": 30,
+      "srt_last_cue_end_s": 92.24,
+      "speaker_cue_counts": {
+        "nnk": 16,
+        "myk": 14
+      },
+      "manual_corrected_cues": 3,
+      "fine_split_cues": 1,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:11:16.677592+00:00",
+      "annotation_path": "data/simple/tasks/NRywom_W8sE/manual_annotation/hl03/speaker_annotations.json",
+      "release_id": "rel-20261107T161113-ed2bce",
+      "clip_path": "outputs/simple_vtuber/NRywom_W8sE/releases/rel-20261107T161113-ed2bce/03_Milmil睡衣派对与捕食现场.mp4",
+      "clip_sha256": "90c7027f1461b81879e1c89fb55e9a00cfec1ad961373f2633a6c00a1bdcbf9c",
+      "clip_media_start": 933.05,
+      "clip_media_end": 1025.29,
+      "title_category": "comedy_event",
+      "score": 89
+    },
+    {
+      "video_id": "NRywom_W8sE",
+      "highlight_id": "hl05",
+      "standard_highlight": true,
+      "title_zh": "橡果吉祥物与商标回避",
+      "pair": [
+        "myk",
+        "nnk"
+      ],
+      "duration_s": 197.84,
+      "audio": "audio/NRywom_W8sE_hl05_橡果吉祥物与商标回避.wav",
+      "audio_sha256": "1143829bf1bd1998c6b6cd9534ada9ce6108002d648dccfdfc73b2741b4fa4d0",
+      "audio_bytes": 6330958,
+      "srt": "srt/NRywom_W8sE_hl05_橡果吉祥物与商标回避.srt",
+      "srt_sha256": "683d826691acaceb6c87ee7f9382bad35be2cd5513f33d08ab1c5c04b3761306",
+      "srt_cues": 66,
+      "srt_last_cue_end_s": 197.84,
+      "speaker_cue_counts": {
+        "nnk": 33,
+        "myk": 33
+      },
+      "manual_corrected_cues": 9,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T15:54:10.652122+00:00",
+      "annotation_path": "data/simple/tasks/NRywom_W8sE/manual_annotation/hl05/speaker_annotations.json",
+      "release_id": "rel-20261107T155403-527247",
+      "clip_path": "outputs/simple_vtuber/NRywom_W8sE/releases/rel-20261107T155403-527247/05_橡果吉祥物与商标回避.mp4",
+      "clip_sha256": "a1319779dea2123d1ef517874d0f86eef4cc633451b55fcb3ee3b687c273563f",
+      "clip_media_start": 3310.93,
+      "clip_media_end": 3508.77,
+      "title_category": "comedy_event",
+      "score": 88
+    },
+    {
+      "video_id": "T21-iC2OUlg",
+      "highlight_id": "hl01",
+      "standard_highlight": true,
+      "title_zh": "BPM195先吓坏教练",
+      "pair": [
+        "arl",
+        "myk"
+      ],
+      "duration_s": 149.21,
+      "audio": "audio/T21-iC2OUlg_hl01_BPM195先吓坏教练.wav",
+      "audio_sha256": "a69c0b0c58b612f2417524f9dea5650a638d4e32f6b57dd381a942724a50059f",
+      "audio_bytes": 4774798,
+      "srt": "srt/T21-iC2OUlg_hl01_BPM195先吓坏教练.srt",
+      "srt_sha256": "452c0bf553e78cea7b8a2adc7c888151d7c712086ea4d6f4eb74b4d4f8e097b5",
+      "srt_cues": 45,
+      "srt_last_cue_end_s": 149.21,
+      "speaker_cue_counts": {
+        "arl": 18,
+        "myk": 27
+      },
+      "manual_corrected_cues": 11,
+      "fine_split_cues": 2,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:13:38.159717+00:00",
+      "annotation_path": "data/simple/tasks/T21-iC2OUlg/manual_annotation/hl01/speaker_annotations.json",
+      "release_id": "rel-20261107T161333-c60659",
+      "clip_path": "outputs/simple_vtuber/T21-iC2OUlg/releases/rel-20261107T161333-c60659/01_BPM195先吓坏教练.mp4",
+      "clip_sha256": "9f568f3c10a8bb57d8d63169e77f7f2b08cd9f0aac30763dac94067c44cec92c",
+      "clip_media_start": 309.02,
+      "clip_media_end": 458.23,
+      "title_category": "comedy_event",
+      "score": 92
+    },
+    {
+      "video_id": "T21-iC2OUlg",
+      "highlight_id": "hl03",
+      "standard_highlight": true,
+      "title_zh": "都教练的迪士尼特训",
+      "pair": [
+        "arl",
+        "myk"
+      ],
+      "duration_s": 211.62,
+      "audio": "audio/T21-iC2OUlg_hl03_都教练的迪士尼特训.wav",
+      "audio_sha256": "4120c8e8eec01d77320c60de510a17adf54fb4bc9116a0a329386c999b4c2c66",
+      "audio_bytes": 6771918,
+      "srt": "srt/T21-iC2OUlg_hl03_都教练的迪士尼特训.srt",
+      "srt_sha256": "f45e4a1ecb0c1b34284eab3b96165634a42b3e53adee9f65dc0b7c7cba67b448",
+      "srt_cues": 74,
+      "srt_last_cue_end_s": 211.63,
+      "speaker_cue_counts": {
+        "arl": 27,
+        "myk": 47
+      },
+      "manual_corrected_cues": 25,
+      "fine_split_cues": 4,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:17:44.118680+00:00",
+      "annotation_path": "data/simple/tasks/T21-iC2OUlg/manual_annotation/hl03/speaker_annotations.json",
+      "release_id": "rel-20261107T161740-16f639",
+      "clip_path": "outputs/simple_vtuber/T21-iC2OUlg/releases/rel-20261107T161740-16f639/03_都教练的迪士尼特训.mp4",
+      "clip_sha256": "9e1daac8dc667c1f79896bb468cbc4bf1c11a99768329848e1dab9bbc482028b",
+      "clip_media_start": 1306.65,
+      "clip_media_end": 1518.27,
+      "title_category": "comedy_event",
+      "score": 95
+    },
+    {
+      "video_id": "ebBet1ULGoc",
+      "highlight_id": "hl01",
+      "standard_highlight": true,
+      "title_zh": "一小时睡眠照样开播",
+      "pair": [
+        "arl"
+      ],
+      "duration_s": 85.95,
+      "audio": "audio/ebBet1ULGoc_hl01_一小时睡眠照样开播.wav",
+      "audio_sha256": "da6d820c992b7d7ff6d8147b22534cf879edff3e077a4651e458e13f859aec95",
+      "audio_bytes": 2750478,
+      "srt": "srt/ebBet1ULGoc_hl01_一小时睡眠照样开播.srt",
+      "srt_sha256": "9cafe43875efe89599b5f188af79f8ec2640dd3ff05476d51ee327765143cc4a",
+      "srt_cues": 20,
+      "srt_last_cue_end_s": 85.95,
+      "speaker_cue_counts": {
+        "arl": 20
+      },
+      "manual_corrected_cues": 1,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-06T09:20:31.373680+00:00",
+      "annotation_path": "data/simple/tasks/ebBet1ULGoc/manual_annotation/hl01/speaker_annotations.json",
+      "release_id": "rel-20261106T092022-9408b0",
+      "clip_path": "outputs/simple_vtuber/ebBet1ULGoc/releases/rel-20261106T092022-9408b0/01_一小时睡眠照样开播.mp4",
+      "clip_sha256": "249a650e35502aae8ec52a381c0ee5e4e15fcf712d841a1510e5f461de6dd3e3",
+      "clip_media_start": 248.6,
+      "clip_media_end": 334.55,
+      "title_category": "cute_moment",
+      "score": 90
+    },
+    {
+      "video_id": "ebBet1ULGoc",
+      "highlight_id": "hl06",
+      "standard_highlight": true,
+      "title_zh": "大嗓门原来是生存技能",
+      "pair": [
+        "arl"
+      ],
+      "duration_s": 267.44,
+      "audio": "audio/ebBet1ULGoc_hl06_大嗓门原来是生存技能.wav",
+      "audio_sha256": "808d6556391e0816557a14cbd70c4c29ee927fad99ea434e98913b7f95d842e5",
+      "audio_bytes": 8558158,
+      "srt": "srt/ebBet1ULGoc_hl06_大嗓门原来是生存技能.srt",
+      "srt_sha256": "b56ac9aa745ebc88b61a2918ca6bfe2ec9d7c69ca8c5907989d77c46f01cff04",
+      "srt_cues": 38,
+      "srt_last_cue_end_s": 267.14,
+      "speaker_cue_counts": {
+        "arl": 38
+      },
+      "manual_corrected_cues": 7,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-06T09:20:31.421676+00:00",
+      "annotation_path": "data/simple/tasks/ebBet1ULGoc/manual_annotation/hl06/speaker_annotations.json",
+      "release_id": "rel-20261106T092022-9408b0",
+      "clip_path": "outputs/simple_vtuber/ebBet1ULGoc/releases/rel-20261106T092022-9408b0/06_大嗓门原来是生存技能.mp4",
+      "clip_sha256": "f7fa2afeecba124b7f5c67dccd619cdc4995033653570678807b486e57d23a95",
+      "clip_media_start": 2313.81,
+      "clip_media_end": 2581.25,
+      "title_category": "character_contrast",
+      "score": 94
+    },
+    {
+      "video_id": "ebBet1ULGoc",
+      "highlight_id": "hl10",
+      "standard_highlight": true,
+      "title_zh": "萝莉声线越练越失控",
+      "pair": [
+        "arl"
+      ],
+      "duration_s": 134.91,
+      "audio": "audio/ebBet1ULGoc_hl10_萝莉声线越练越失控.wav",
+      "audio_sha256": "da5cc3c3b35cddae45f973bfba5a00fef4221458971521d36591e79b0eead421",
+      "audio_bytes": 4317198,
+      "srt": "srt/ebBet1ULGoc_hl10_萝莉声线越练越失控.srt",
+      "srt_sha256": "6aaebf98e19e5ffd6cb3df44b0aaab120a14e039cee684adadb7b3fca6f5fb45",
+      "srt_cues": 18,
+      "srt_last_cue_end_s": 134.61,
+      "speaker_cue_counts": {
+        "arl": 18
+      },
+      "manual_corrected_cues": 9,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T15:56:19.743673+00:00",
+      "annotation_path": "data/simple/tasks/ebBet1ULGoc/manual_annotation/hl10/speaker_annotations.json",
+      "release_id": "rel-20261107T155612-ff60b4",
+      "clip_path": "outputs/simple_vtuber/ebBet1ULGoc/releases/rel-20261107T155612-ff60b4/10_萝莉声线越练越失控.mp4",
+      "clip_sha256": "7e0d4844c95ae0a16835e30af4e6fe7f60e1c5c85f1863ad007a8175fb4b12a1",
+      "clip_media_start": 3485.45,
+      "clip_media_end": 3620.36,
+      "title_category": "comedy_event",
+      "score": 91
+    },
+    {
+      "video_id": "hSsz_-vJ7zs",
+      "highlight_id": "hl01",
+      "standard_highlight": true,
+      "title_zh": "卡机换站立立牌",
+      "pair": [
+        "nnk",
+        "ritsu"
+      ],
+      "duration_s": 82.37,
+      "audio": "audio/hSsz_-vJ7zs_hl01_卡机换站立立牌.wav",
+      "audio_sha256": "30db4113fb86d3f021b8235519dd77fca89cfb86323d582c139f97f077e7995c",
+      "audio_bytes": 2635918,
+      "srt": "srt/hSsz_-vJ7zs_hl01_卡机换站立立牌.srt",
+      "srt_sha256": "6023503dacf0feff78f314f283c35e0a75cf8a0c73e96d30410921753511dfac",
+      "srt_cues": 16,
+      "srt_last_cue_end_s": 82.37,
+      "speaker_cue_counts": {
+        "ritsu": 13,
+        "nnk": 3
+      },
+      "manual_corrected_cues": 1,
+      "fine_split_cues": 1,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:14:04.527048+00:00",
+      "annotation_path": "data/simple/tasks/hSsz_-vJ7zs/manual_annotation/hl01/speaker_annotations.json",
+      "release_id": "rel-20261107T161400-e6db04",
+      "clip_path": "outputs/simple_vtuber/hSsz_-vJ7zs/releases/rel-20261107T161400-e6db04/01_卡机换站立立牌.mp4",
+      "clip_sha256": "e9eff5d62ca7db42619609dee17676e486a24eb470b8768cbfae553b10f75af9",
+      "clip_media_start": 365.68,
+      "clip_media_end": 447.69,
+      "title_category": "comedy_event",
+      "score": 92
+    },
+    {
+      "video_id": "hSsz_-vJ7zs",
+      "highlight_id": "hl02",
+      "standard_highlight": true,
+      "title_zh": "等级一百四十五",
+      "pair": [
+        "nnk",
+        "ritsu"
+      ],
+      "duration_s": 94.24,
+      "audio": "audio/hSsz_-vJ7zs_hl02_等级一百四十五.wav",
+      "audio_sha256": "441312f6deb587edf964ab42734e95753eb415a4fda89af905052e38c6c820f2",
+      "audio_bytes": 3015758,
+      "srt": "srt/hSsz_-vJ7zs_hl02_等级一百四十五.srt",
+      "srt_sha256": "b6edebb99af14dd357be01748b120de07174ecd4724402b0c90f7dda301f80bc",
+      "srt_cues": 38,
+      "srt_last_cue_end_s": 94.24,
+      "speaker_cue_counts": {
+        "nnk": 21,
+        "ritsu": 17
+      },
+      "manual_corrected_cues": 20,
+      "fine_split_cues": 7,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:14:04.582924+00:00",
+      "annotation_path": "data/simple/tasks/hSsz_-vJ7zs/manual_annotation/hl02/speaker_annotations.json",
+      "release_id": "rel-20261107T161400-e6db04",
+      "clip_path": "outputs/simple_vtuber/hSsz_-vJ7zs/releases/rel-20261107T161400-e6db04/02_等级一百四十五.mp4",
+      "clip_sha256": "6f43ca1855d270b84d99c6f6110da09e5cd6882cd2c311c3176e64946292587d",
+      "clip_media_start": 992.07,
+      "clip_media_end": 1086.31,
+      "title_category": "comedy_event",
+      "score": 95
+    },
+    {
+      "video_id": "hSsz_-vJ7zs",
+      "highlight_id": "hl04",
+      "standard_highlight": true,
+      "title_zh": "生肉也敢吃",
+      "pair": [
+        "nnk",
+        "ritsu"
+      ],
+      "duration_s": 59.61,
+      "audio": "audio/hSsz_-vJ7zs_hl04_生肉也敢吃.wav",
+      "audio_sha256": "db87e68aeb5aade8bb58e8b9c7d6fb9c6293a5505a9d045c64cf30e43f5f6734",
+      "audio_bytes": 1907598,
+      "srt": "srt/hSsz_-vJ7zs_hl04_生肉也敢吃.srt",
+      "srt_sha256": "d46dc487854eeb198527bdaa574316999e6b28fbfd0bf7337d7cd79f3fa138e5",
+      "srt_cues": 16,
+      "srt_last_cue_end_s": 59.61,
+      "speaker_cue_counts": {
+        "ritsu": 9,
+        "nnk": 7
+      },
+      "manual_corrected_cues": 1,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T15:56:59.974248+00:00",
+      "annotation_path": "data/simple/tasks/hSsz_-vJ7zs/manual_annotation/hl04/speaker_annotations.json",
+      "release_id": "rel-20261107T155655-bc1616",
+      "clip_path": "outputs/simple_vtuber/hSsz_-vJ7zs/releases/rel-20261107T155655-bc1616/04_生肉也敢吃.mp4",
+      "clip_sha256": "eb8e5d47af803d42fc209d80b8c0bca3e1a05d423b1515a67d47b2d7cce57547",
+      "clip_media_start": 2474.12,
+      "clip_media_end": 2533.65,
+      "title_category": "comedy_event",
+      "score": 90
+    },
+    {
+      "video_id": "hSsz_-vJ7zs",
+      "highlight_id": "hl05",
+      "standard_highlight": true,
+      "title_zh": "鲨鱼礼物翻车",
+      "pair": [
+        "nnk",
+        "ritsu"
+      ],
+      "duration_s": 46.07,
+      "audio": "audio/hSsz_-vJ7zs_hl05_鲨鱼礼物翻车.wav",
+      "audio_sha256": "0593125597f742ea82caf7e19af92887e4d518a1622327ca1089a73f70157bda",
+      "audio_bytes": 1474318,
+      "srt": "srt/hSsz_-vJ7zs_hl05_鲨鱼礼物翻车.srt",
+      "srt_sha256": "6e2f3027da20f074680a2fafe1fb4afe7daa1af4c29802f5d56644a9a9bcccba",
+      "srt_cues": 11,
+      "srt_last_cue_end_s": 46.07,
+      "speaker_cue_counts": {
+        "ritsu": 5,
+        "nnk": 6
+      },
+      "manual_corrected_cues": 1,
+      "fine_split_cues": 0,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T15:57:00.030584+00:00",
+      "annotation_path": "data/simple/tasks/hSsz_-vJ7zs/manual_annotation/hl05/speaker_annotations.json",
+      "release_id": "rel-20261107T155655-bc1616",
+      "clip_path": "outputs/simple_vtuber/hSsz_-vJ7zs/releases/rel-20261107T155655-bc1616/05_鲨鱼礼物翻车.mp4",
+      "clip_sha256": "5b4fcdc76a0c146ccc4fbb80ecbade9d98f43ec6f3d81d8ad2dac8d37109e968",
+      "clip_media_start": 2561.53,
+      "clip_media_end": 2607.4,
+      "title_category": "relationship",
+      "score": 91
+    },
+    {
+      "video_id": "wpbPnxo4a2o",
+      "highlight_id": "hl03",
+      "standard_highlight": true,
+      "title_zh": "吸血前摸鱼被前辈抓",
+      "pair": [
+        "myk",
+        "yuno"
+      ],
+      "duration_s": 133.92,
+      "audio": "audio/wpbPnxo4a2o_hl03_吸血前摸鱼被前辈抓.wav",
+      "audio_sha256": "c9a74ed14d26f528091dded20b1dc608a12ffdda06a44d0b03ec20d90ed1310c",
+      "audio_bytes": 4285518,
+      "srt": "srt/wpbPnxo4a2o_hl03_吸血前摸鱼被前辈抓.srt",
+      "srt_sha256": "05baec5afd7b1893704ae4d5101be32f146bf0b7471cf06c80c2448a6efd2ad3",
+      "srt_cues": 52,
+      "srt_last_cue_end_s": 133.92,
+      "speaker_cue_counts": {
+        "myk": 36,
+        "yuno": 16
+      },
+      "manual_corrected_cues": 21,
+      "fine_split_cues": 6,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:16:01.394157+00:00",
+      "annotation_path": "data/simple/tasks/wpbPnxo4a2o/manual_annotation/hl03/speaker_annotations.json",
+      "release_id": "rel-20261107T161554-2b0d31",
+      "clip_path": "outputs/simple_vtuber/wpbPnxo4a2o/releases/rel-20261107T161554-2b0d31/03_吸血前摸鱼被前辈抓.mp4",
+      "clip_sha256": "2cf7bb610d1d814f30d5bbb2b2a61e31ea670a495afc5fb84a5e3a228133a7e6",
+      "clip_media_start": 569.62,
+      "clip_media_end": 703.54,
+      "title_category": "relationship",
+      "score": 90
+    },
+    {
+      "video_id": "wpbPnxo4a2o",
+      "highlight_id": "hl07",
+      "standard_highlight": true,
+      "title_zh": "都子的危险血源排名",
+      "pair": [
+        "myk",
+        "yuno"
+      ],
+      "duration_s": 72.06,
+      "audio": "audio/wpbPnxo4a2o_hl07_都子的危险血源排名.wav",
+      "audio_sha256": "eb7b2e828c45144781b2eae4c89b6fe49269f6268cb6ff226ecc7ac61f44c483",
+      "audio_bytes": 2305998,
+      "srt": "srt/wpbPnxo4a2o_hl07_都子的危险血源排名.srt",
+      "srt_sha256": "2591c4fd93cc79c22c60ccc8b3c15d97fdc8cf2a2ca2b24dafbf890ed68c4fa4",
+      "srt_cues": 23,
+      "srt_last_cue_end_s": 72.06,
+      "speaker_cue_counts": {
+        "myk": 14,
+        "yuno": 9
+      },
+      "manual_corrected_cues": 4,
+      "fine_split_cues": 2,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:16:01.446222+00:00",
+      "annotation_path": "data/simple/tasks/wpbPnxo4a2o/manual_annotation/hl07/speaker_annotations.json",
+      "release_id": "rel-20261107T161554-2b0d31",
+      "clip_path": "outputs/simple_vtuber/wpbPnxo4a2o/releases/rel-20261107T161554-2b0d31/07_都子的危险血源排名.mp4",
+      "clip_sha256": "58ab6d27eaae6452db0bf6915e063b322faf64a2dbbc17a04e90f3bf45fdd6c3",
+      "clip_media_start": 2410.56,
+      "clip_media_end": 2482.62,
+      "title_category": "character_contrast",
+      "score": 88
+    },
+    {
+      "video_id": "wpbPnxo4a2o",
+      "highlight_id": "hl10",
+      "standard_highlight": true,
+      "title_zh": "喝上头的前辈差点出事",
+      "pair": [
+        "myk",
+        "yuno"
+      ],
+      "duration_s": 265.27,
+      "audio": "audio/wpbPnxo4a2o_hl10_喝上头的前辈差点出事.wav",
+      "audio_sha256": "1681eddac758d848711791a7a8b8c1a6548683621ca89221711ef9bb73872510",
+      "audio_bytes": 8488718,
+      "srt": "srt/wpbPnxo4a2o_hl10_喝上头的前辈差点出事.srt",
+      "srt_sha256": "662e2de8d3498d522e4a9322e52c519d54763099edde3c2ac7bcecea820b3b55",
+      "srt_cues": 83,
+      "srt_last_cue_end_s": 265.27,
+      "speaker_cue_counts": {
+        "myk": 50,
+        "yuno": 33
+      },
+      "manual_corrected_cues": 39,
+      "fine_split_cues": 12,
+      "text_edited_cues": 0,
+      "review_status": "in_progress",
+      "annotation_updated_at": "2026-11-07T16:16:01.490577+00:00",
+      "annotation_path": "data/simple/tasks/wpbPnxo4a2o/manual_annotation/hl10/speaker_annotations.json",
+      "release_id": "rel-20261107T161554-2b0d31",
+      "clip_path": "outputs/simple_vtuber/wpbPnxo4a2o/releases/rel-20261107T161554-2b0d31/10_喝上头的前辈差点出事.mp4",
+      "clip_sha256": "856bd52a58e74f5966926300195fd9fd010b47adf6673c0f5c1abedcc0cc1981",
+      "clip_media_start": 2963.3,
+      "clip_media_end": 3228.57,
+      "title_category": "comedy_event",
+      "score": 91
+    }
+  ],
+  "excluded": [
+    {
+      "video_id": "2VKq21Xg-28",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "2VKq21Xg-28",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "2VKq21Xg-28",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "2VKq21Xg-28",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "2VKq21Xg-28",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "2VKq21Xg-28",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "2VKq21Xg-28",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "2VKq21Xg-28",
+      "highlight_id": "hl10",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "7hDnyRaVfSU",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "7hDnyRaVfSU",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "7hDnyRaVfSU",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "7hDnyRaVfSU",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "7hDnyRaVfSU",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "7hDnyRaVfSU",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "7hDnyRaVfSU",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "7hDnyRaVfSU",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "7hDnyRaVfSU",
+      "highlight_id": "hl10",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "9u5-VQG61So",
+      "highlight_id": "hl02",
+      "reason": "annotation has no manual correction"
+    },
+    {
+      "video_id": "9u5-VQG61So",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "9u5-VQG61So",
+      "highlight_id": "hl10",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "A6Agw2mcEpA",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "A6Agw2mcEpA",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "A6Agw2mcEpA",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "A6Agw2mcEpA",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "A6Agw2mcEpA",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "A6Agw2mcEpA",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "A6Agw2mcEpA",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "A6Agw2mcEpA",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "C8CbxqQeCTQ",
+      "highlight_id": "hl01",
+      "reason": "annotation has no manual correction"
+    },
+    {
+      "video_id": "C8CbxqQeCTQ",
+      "highlight_id": "hl02",
+      "reason": "annotation has no manual correction"
+    },
+    {
+      "video_id": "C8CbxqQeCTQ",
+      "highlight_id": "hl03",
+      "reason": "annotation has no manual correction"
+    },
+    {
+      "video_id": "C8CbxqQeCTQ",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "C8CbxqQeCTQ",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "C8CbxqQeCTQ",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "C8CbxqQeCTQ",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "C8CbxqQeCTQ",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "C8CbxqQeCTQ",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "C8CbxqQeCTQ",
+      "highlight_id": "hl10",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Fd47-ZE1GVs",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Fd47-ZE1GVs",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Fd47-ZE1GVs",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Fd47-ZE1GVs",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Fd47-ZE1GVs",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Fd47-ZE1GVs",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Fd47-ZE1GVs",
+      "highlight_id": "hl10",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "HSf4Sg78yMM",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "HSf4Sg78yMM",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "HSf4Sg78yMM",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Kcn150Fer6o",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Kcn150Fer6o",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Kcn150Fer6o",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Kcn150Fer6o",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Kcn150Fer6o",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Kcn150Fer6o",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Kcn150Fer6o",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "Kcn150Fer6o",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "NRywom_W8sE",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "NRywom_W8sE",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "NueOgJNTMbI",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "NueOgJNTMbI",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "NueOgJNTMbI",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "NueOgJNTMbI",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "NueOgJNTMbI",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "NueOgJNTMbI",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "NueOgJNTMbI",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "NueOgJNTMbI",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "NueOgJNTMbI",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "OUUTtrConI0",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "OUUTtrConI0",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "OUUTtrConI0",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "OUUTtrConI0",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "OUUTtrConI0",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "OUUTtrConI0",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "OUUTtrConI0",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "OUUTtrConI0",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "P7i47fqzCVk",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "P7i47fqzCVk",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "P7i47fqzCVk",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "P7i47fqzCVk",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "P7i47fqzCVk",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "P7i47fqzCVk",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "P7i47fqzCVk",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "P7i47fqzCVk",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "T21-iC2OUlg",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "T21-iC2OUlg",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "T21-iC2OUlg",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "X6Tpz1nAgrg",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "X6Tpz1nAgrg",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "X6Tpz1nAgrg",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "X6Tpz1nAgrg",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "X6Tpz1nAgrg",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "X6Tpz1nAgrg",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_mossfix_o-Iq7PwYEj0",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_mossfix_o-Iq7PwYEj0",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_mossfix_o-Iq7PwYEj0",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_mossfix_o-Iq7PwYEj0",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytcfix_hSsz_-vJ7zs",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytcfix_hSsz_-vJ7zs",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytcfix_hSsz_-vJ7zs",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytcfix_hSsz_-vJ7zs",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytcfix_hSsz_-vJ7zs",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytcfix_o-Iq7PwYEj0",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytcfix_o-Iq7PwYEj0",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytcfix_o-Iq7PwYEj0",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytcfix_o-Iq7PwYEj0",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytcfix_o-Iq7PwYEj0",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytsel_hSsz_-vJ7zs",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytsel_hSsz_-vJ7zs",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytsel_hSsz_-vJ7zs",
+      "highlight_id": "hl03",
+      "reason": "annotation has no manual correction"
+    },
+    {
+      "video_id": "_ytsel_hSsz_-vJ7zs",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytsel_hSsz_-vJ7zs",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytsel_hSsz_-vJ7zs",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytsel_hSsz_-vJ7zs",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytsel_hSsz_-vJ7zs",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytsel_hSsz_-vJ7zs",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "_ytsel_hSsz_-vJ7zs",
+      "highlight_id": "hl10",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "a3RlrkQ-wug",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "a3RlrkQ-wug",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "a3RlrkQ-wug",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "a3RlrkQ-wug",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "a3RlrkQ-wug",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eFQMQi2W0J4",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eFQMQi2W0J4",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eFQMQi2W0J4",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eFQMQi2W0J4",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eFQMQi2W0J4",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eFQMQi2W0J4",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eFQMQi2W0J4",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eFQMQi2W0J4",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eFQMQi2W0J4",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eFQMQi2W0J4",
+      "highlight_id": "hl10",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eIwUqtUsVjE",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eIwUqtUsVjE",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eIwUqtUsVjE",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eIwUqtUsVjE",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "eIwUqtUsVjE",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "ebBet1ULGoc",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "ebBet1ULGoc",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "ebBet1ULGoc",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "ebBet1ULGoc",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "ebBet1ULGoc",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "ebBet1ULGoc",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "ebBet1ULGoc",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "hSsz_-vJ7zs",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "kOGLIsGSfhI",
+      "highlight_id": "hl01",
+      "reason": "annotation has no manual correction"
+    },
+    {
+      "video_id": "kOGLIsGSfhI",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "kOGLIsGSfhI",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "kOGLIsGSfhI",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "kOGLIsGSfhI",
+      "highlight_id": "hl05",
+      "reason": "annotation has no manual correction"
+    },
+    {
+      "video_id": "kOGLIsGSfhI",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "kOGLIsGSfhI",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "kOGLIsGSfhI",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "kOGLIsGSfhI",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "kOGLIsGSfhI",
+      "highlight_id": "hl10",
+      "reason": "annotation has no manual correction"
+    },
+    {
+      "video_id": "mi1Fjs0PS8U",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "mi1Fjs0PS8U",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "mi1Fjs0PS8U",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "mi1Fjs0PS8U",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "mi1Fjs0PS8U",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "mi1Fjs0PS8U",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "mi1Fjs0PS8U",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "mi1Fjs0PS8U",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "o-Iq7PwYEj0",
+      "highlight_id": "hl01",
+      "reason": "annotation has no manual correction"
+    },
+    {
+      "video_id": "o-Iq7PwYEj0",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "o-Iq7PwYEj0",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "o-Iq7PwYEj0",
+      "highlight_id": "hl04",
+      "reason": "annotation has no manual correction"
+    },
+    {
+      "video_id": "o-Iq7PwYEj0",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "o-Iq7PwYEj0",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "o-Iq7PwYEj0",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "o-Iq7PwYEj0",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "o-Iq7PwYEj0",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "o-Iq7PwYEj0",
+      "highlight_id": "hl10",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "w6b469CfSb0",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "w6b469CfSb0",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "w6b469CfSb0",
+      "highlight_id": "hl03",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "w6b469CfSb0",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "w6b469CfSb0",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "w6b469CfSb0",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "w6b469CfSb0",
+      "highlight_id": "hl07",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "w6b469CfSb0",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "w6b469CfSb0",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "w6b469CfSb0",
+      "highlight_id": "hl10",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "wpbPnxo4a2o",
+      "highlight_id": "hl01",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "wpbPnxo4a2o",
+      "highlight_id": "hl02",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "wpbPnxo4a2o",
+      "highlight_id": "hl04",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "wpbPnxo4a2o",
+      "highlight_id": "hl05",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "wpbPnxo4a2o",
+      "highlight_id": "hl06",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "wpbPnxo4a2o",
+      "highlight_id": "hl08",
+      "reason": "no manual annotation"
+    },
+    {
+      "video_id": "wpbPnxo4a2o",
+      "highlight_id": "hl09",
+      "reason": "no manual annotation"
+    }
+  ],
+  "warnings": []
+}

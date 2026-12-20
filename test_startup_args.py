@@ -74,3 +74,64 @@ class StartupArgumentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LocalEngineStartupTests(unittest.TestCase):
+    """The local recogniser rides the worker channel but needs no cloud key."""
+
+    def _capture(self, extra):
+        with tempfile.TemporaryDirectory() as directory:
+            args = parse_args(["--work-dir", directory, *extra])
+            stop = threading.Event()
+            with mock.patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test"}), mock.patch(
+                "live_interpreter.run_cloud_session", side_effect=lambda *unused: stop.set()
+            ) as session:
+                cloud_stream_loop(args, State(), stop, {"proc": None}, {"proc": None},
+                                  BrowserAudioInput())
+            return session.call_args.args[7]
+
+    def test_local_engine_uses_its_own_worker_and_skips_hotwords(self):
+        command = self._capture([
+            "--asr-engine", "local-asr",
+            "--audio-device", "__edge_tab_audio__",
+            "--hotwords", "hotwords/yumemita_bangdream_strict.txt",
+        ])
+        self.assertTrue(any("haas_local_worker.py" in str(part) for part in command), command)
+        self.assertIn("--no-translation", command)
+        self.assertNotIn("--hotwords", command, command)
+        self.assertNotIn("--asr-backup", command)
+
+    def test_local_engine_needs_no_api_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = parse_args(["--asr-engine", "local-asr", "--work-dir", directory,
+                               "--audio-device", "__edge_tab_audio__"])
+            stop = threading.Event()
+            with mock.patch.dict(os.environ, {}, clear=False), mock.patch(
+                "live_interpreter.run_cloud_session", side_effect=lambda *unused: stop.set()
+            ) as session:
+                os.environ.pop("DASHSCOPE_API_KEY", None)
+                cloud_stream_loop(args, State(), stop, {"proc": None}, {"proc": None},
+                                  BrowserAudioInput())
+            self.assertTrue(session.called)
+
+    def test_backup_engine_is_forwarded_and_never_self_paired(self):
+        command = self._capture([
+            "--asr-engine", "qwen3.1-audio",
+            "--asr-backup-engine", "paraformer-mt",
+        ])
+        self.assertIn("--asr-backup", command)
+        self.assertEqual(command[command.index("--asr-backup-engine") + 1], "paraformer-mt")
+
+        same = parse_args(["--asr-engine", "paraformer-mt",
+                           "--asr-backup-engine", "paraformer-mt"])
+        self.assertEqual(same.asr_engine, same.asr_backup_engine)
+
+    def test_local_backup_engine_switches_the_fallback_command(self):
+        import asr_fallback
+        import argparse
+        args = argparse.Namespace(asr_backup_engine="local-asr", asr_backup_max_end_silence=500,
+                                  gummy_max_end_silence=300)
+        self.assertEqual(asr_fallback.backup_engine_of(args), "local-asr")
+        command = asr_fallback.build_backup_command(args, None)
+        self.assertTrue(any("haas_local_worker.py" in str(part) for part in command), command)
+        self.assertIn("500", command)

@@ -10,6 +10,7 @@ import logging
 import os
 import queue
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -32,18 +33,62 @@ import subtitle_units
 
 APP_AUDIO_PATTERN = re.compile(r"^应用音频 \[(\d+):(\d+)\] .+$")
 ROOT = Path(__file__).resolve().parent
-PROCESS_AUDIO_HELPER = ROOT / "backend" / "ProcessAudio.exe"
+PROCESS_AUDIO_NAME = "ProcessAudio" if sys.platform == "darwin" else "ProcessAudio.exe"
+PROCESS_AUDIO_HELPER = ROOT / "backend" / PROCESS_AUDIO_NAME
 FUNASR_ROOT = Path(os.environ.get("FUNASR_ROOT", r"E:\FunAsr"))
 ENV_ROOT = Path(os.environ.get("LIVE_INTERPRETER_ENV", r"E:\ANACONDA\envs\funasr_py38"))
 GUMMY_WORKER = ROOT / "gummy_realtime_worker.py"
 QWEN_LIVE_WORKER = ROOT / "qwen_livetranslate_worker.py"
 PARAFORMER_MT_WORKER = ROOT / "paraformer_mt_worker.py"
 QWEN_ASR_WORKER = ROOT / "qwen_asr_stream_worker.py"
+
+
+def local_asr_model_path() -> Optional[Path]:
+    """Locate the installed local recogniser archive (shared with the launcher).
+
+    The backend is launched directly by scripts and the benchmark harness, so it
+    cannot assume the Tk launcher imported anything: duplicate the lookup here
+    rather than importing ``live_interpreter_launcher`` (which needs a display).
+    """
+    env = os.environ.get("LIVE_INTERPRETER_LOCAL_ASR_MODEL", "").strip()
+    candidates = [Path(env).expanduser()] if env else []
+    if sys.platform == "darwin":
+        candidates.append(Path.home() / "Library" / "Application Support" / "LiveInterpreter"
+                          / "models" / LOCAL_ASR_MODEL_FILENAME)
+    elif os.name == "nt":
+        candidates.append(Path(os.environ.get("LOCALAPPDATA", "")) / "LiveInterpreter"
+                          / "models" / LOCAL_ASR_MODEL_FILENAME)
+    for candidate in candidates:
+        if candidate and candidate.is_file():
+            return candidate
+    return None
+LOCAL_ASR_WORKER = ROOT / "haas_local_worker.py"
+LOCAL_ASR_MODEL_FILENAME = "haas-ja-ternary.safetensors"
 QWEN_ASR_MODEL = "qwen-audio-3.1-asr-flash-streaming"
 QWEN_LIVE_MODELS = {
     "qwen3.5-live": "qwen3.5-livetranslate-flash-realtime",
 }
-FFMPEG = ENV_ROOT / "Library" / "bin" / "ffmpeg.exe"
+
+
+def _resolve_ffmpeg() -> Path:
+    if sys.platform != "darwin" and os.name == "nt":
+        return ENV_ROOT / "Library" / "bin" / "ffmpeg.exe"
+    found = shutil.which("ffmpeg")
+    if found:
+        return Path(found)
+    for candidate in (
+        Path.home() / ".local" / "bin" / "ffmpeg",
+        Path("/opt/homebrew/bin/ffmpeg"),
+        Path("/usr/local/bin/ffmpeg"),
+        ROOT / "tools" / "ffmpeg",
+        Path(sys.executable).resolve().parent.parent / "Resources" / "tools" / "ffmpeg",
+    ):
+        if candidate.is_file():
+            return candidate
+    return Path("ffmpeg")
+
+
+FFMPEG = _resolve_ffmpeg()
 LOOPBACK_DEVICE = "__wasapi_loopback__"
 BROWSER_DEVICE = "__edge_tab_audio__"
 MODEL_CACHE = FUNASR_ROOT / "models"
@@ -489,7 +534,55 @@ def record_wasapi_loopback(
         ole32.CoUninitialize()
 
 
+def _list_avfoundation_audio_devices() -> List[Tuple[str, str]]:
+    """Return [(index_str, device_name), ...] for macOS AVFoundation audio inputs."""
+    if not FFMPEG.exists():
+        return []
+    proc = subprocess.run(
+        [str(FFMPEG), "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    output = proc.stdout.decode("utf-8", errors="replace")
+    devices: List[Tuple[str, str]] = []
+    in_audio = False
+    for line in output.splitlines():
+        if "AVFoundation audio devices:" in line:
+            in_audio = True
+            continue
+        if "AVFoundation video devices:" in line:
+            in_audio = False
+            continue
+        if in_audio:
+            match = re.search(r"\[(\d+)\]\s+(.+?)\s*$", line)
+            if match:
+                devices.append((match.group(1), match.group(2).strip()))
+    return devices
+
+
+def _resolve_avfoundation_audio_spec(audio_device: str) -> str:
+    """Resolve an AVFoundation device name or index into ffmpeg `-i :<index>` spec."""
+    text = str(audio_device or "").strip()
+    if text.startswith(":"):
+        return text
+    if re.fullmatch(r"\d+", text):
+        return f":{text}"
+    m = re.match(r"^\[(\d+)\]\s*", text)
+    if m:
+        return f":{m.group(1)}"
+    for index, name in _list_avfoundation_audio_devices():
+        if name == text or name.lower() == text.lower():
+            return f":{index}"
+    return f":{text}"
+
+
 def list_devices() -> int:
+    if sys.platform == "darwin":
+        print("macOS audio devices detected:\n")
+        print("  --audio-device \"__wasapi_loopback__\"  (macOS 系统声音 / CoreAudio Process Tap)")
+        for index, name in _list_avfoundation_audio_devices():
+            print(f"  [{index}] {name}")
+        return 0
     print("DirectShow devices detected by FFmpeg:\n")
     proc = subprocess.run(
         [str(FFMPEG), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
@@ -1479,7 +1572,7 @@ def draw_outlined_text(
 
 
 def run_overlay_window(args: argparse.Namespace, state: State, stop_event: threading.Event) -> None:
-    if args.overlay_window_mode == "alpha":
+    if args.overlay_window_mode == "alpha" or sys.platform == "darwin":
         from alpha_subtitle_window import run_alpha_subtitle_window
         run_alpha_subtitle_window(args, state, stop_event)
         return
@@ -2368,6 +2461,30 @@ def start_audio_capture(audio_device: str, chunks_dir: Path, chunk_seconds: floa
         threading.Thread(target=pump, name="app-audio-chunks", daemon=True).start()
         return child
     if audio_device == LOOPBACK_DEVICE:
+        if sys.platform == "darwin":
+            chunks_dir.mkdir(parents=True, exist_ok=True)
+            child = _start_macos_system_audio()
+            size = max(1, int(round(16000 * chunk_seconds)) * 2)
+
+            def pump_sys() -> None:
+                index = 0
+                while True:
+                    data = child.stdout.read(size) if child.stdout else b""
+                    if not data:
+                        break
+                    output = chunks_dir / f"chunk_{index:06d}.wav"
+                    try:
+                        with wave.open(str(output), "wb") as wav:
+                            wav.setnchannels(1)
+                            wav.setsampwidth(2)
+                            wav.setframerate(16000)
+                            wav.writeframes(data)
+                    except OSError:
+                        break
+                    index += 1
+
+            threading.Thread(target=pump_sys, name="macos-sys-audio-chunks", daemon=True).start()
+            return child
         return subprocess.Popen(
             self_command(
                 "--loopback-capture",
@@ -2384,15 +2501,17 @@ def start_audio_capture(audio_device: str, chunks_dir: Path, chunk_seconds: floa
             **bundled_child_options(),
         )
     pattern = str(chunks_dir / "chunk_%06d.wav")
+    input_fmt = "avfoundation" if sys.platform == "darwin" else "dshow"
+    input_spec = _resolve_avfoundation_audio_spec(audio_device) if sys.platform == "darwin" else f"audio={audio_device}"
     args = [
         "-hide_banner",
         "-loglevel",
         "warning",
         "-y",
         "-f",
-        "dshow",
+        input_fmt,
         "-i",
-        f"audio={audio_device}",
+        input_spec,
         "-ac",
         "1",
         "-ar",
@@ -2417,21 +2536,44 @@ def _app_audio_target(device: str) -> Optional[re.Match]:
 
 
 def _process_audio_helper() -> Path:
-    candidates = [PROCESS_AUDIO_HELPER,
-                  ROOT / "tools" / "ProcessAudio.exe",
-                  ROOT / "ProcessAudio.exe",
-                  Path(sys.executable).resolve().parent / "backend" / "ProcessAudio.exe",
-                  Path(sys.executable).resolve().parent / "tools" / "ProcessAudio.exe"]
+    exe_dir = Path(sys.executable).resolve().parent
+    meipass = getattr(sys, "_MEIPASS", None)
+    candidates = [
+        PROCESS_AUDIO_HELPER,
+        ROOT / "tools" / PROCESS_AUDIO_NAME,
+        ROOT / PROCESS_AUDIO_NAME,
+        exe_dir / "backend" / PROCESS_AUDIO_NAME,
+        exe_dir / "tools" / PROCESS_AUDIO_NAME,
+        exe_dir.parent / "Resources" / "tools" / PROCESS_AUDIO_NAME,
+        exe_dir.parent.parent / "Resources" / "tools" / PROCESS_AUDIO_NAME,
+    ]
+    if meipass:
+        candidates.append(Path(meipass) / "tools" / PROCESS_AUDIO_NAME)
     for candidate in candidates:
         if candidate.exists():
             return candidate
     return candidates[0]
 
 
+def _start_macos_system_audio(seconds: float = 0.0) -> subprocess.Popen:
+    helper = _process_audio_helper()
+    if not helper.exists():
+        raise RuntimeError(f"找不到 {PROCESS_AUDIO_NAME}，无法采集 macOS 系统音频。")
+    args = [str(helper), "--system", str(os.getpid()), str(max(0, int(round(seconds * 1000))))]
+    return subprocess.Popen(
+        args,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        **bundled_child_options(),
+    )
+
+
 def _start_process_audio(target: re.Match, seconds: float = 0.0) -> subprocess.Popen:
     helper = _process_audio_helper()
     if not helper.exists():
-        raise RuntimeError("找不到 ProcessAudio.exe，无法按应用采集音频。")
+        raise RuntimeError(f"找不到 {PROCESS_AUDIO_NAME}，无法按应用采集音频。")
     args = [str(helper), *target.groups(), str(os.getpid()),
             str(max(0, int(round(seconds * 1000))))]
     return subprocess.Popen(
@@ -2449,6 +2591,8 @@ def start_pcm_audio_capture(audio_device: str) -> subprocess.Popen:
     if target is not None:
         return _start_process_audio(target)
     if audio_device == LOOPBACK_DEVICE:
+        if sys.platform == "darwin":
+            return _start_macos_system_audio()
         return subprocess.Popen(
             self_command("--loopback-pcm-stream"),
             stdout=subprocess.PIPE,
@@ -2458,6 +2602,8 @@ def start_pcm_audio_capture(audio_device: str) -> subprocess.Popen:
         )
     if not FFMPEG.exists():
         raise RuntimeError(f"FFmpeg not found: {FFMPEG}")
+    input_fmt = "avfoundation" if sys.platform == "darwin" else "dshow"
+    input_spec = _resolve_avfoundation_audio_spec(audio_device) if sys.platform == "darwin" else f"audio={audio_device}"
     return subprocess.Popen(
         [
             str(FFMPEG),
@@ -2465,9 +2611,9 @@ def start_pcm_audio_capture(audio_device: str) -> subprocess.Popen:
             "-loglevel",
             "warning",
             "-f",
-            "dshow",
+            input_fmt,
             "-i",
-            f"audio={audio_device}",
+            input_spec,
             "-ac",
             "1",
             "-ar",
@@ -2512,11 +2658,36 @@ def test_audio_device(audio_device: str, work_dir: Path, seconds: float = 3.0) -
         rms, peak = wav_level(output)
         return rms, peak, output
     if audio_device == LOOPBACK_DEVICE:
+        if sys.platform == "darwin":
+            output = work_dir / "audio_probe.wav"
+            child = _start_macos_system_audio(seconds)
+            try:
+                try:
+                    data, errors = child.communicate(timeout=max(1.0, seconds + 12))
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.communicate()
+                    raise RuntimeError("macOS 系统音频采集超时，请检查「系统设置 → 隐私与安全性 → 屏幕与系统录音」权限。")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+            if child.returncode or not data:
+                message = (errors or b"").decode("utf-8", errors="replace").strip()
+                raise RuntimeError(message or "未收到系统音频")
+            with wave.open(str(output), "wb") as wav:
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(16000)
+                wav.writeframes(data)
+            rms, peak = wav_level(output)
+            return rms, peak, output
         record_wasapi_loopback(work_dir, seconds, max_chunks=1)
         output = work_dir / "chunk_000000.wav"
         rms, peak = wav_level(output)
         return rms, peak, output
     output = work_dir / "audio_probe.wav"
+    input_fmt = "avfoundation" if sys.platform == "darwin" else "dshow"
+    input_spec = _resolve_avfoundation_audio_spec(audio_device) if sys.platform == "darwin" else f"audio={audio_device}"
     proc = subprocess.run(
         [
             str(FFMPEG),
@@ -2525,11 +2696,11 @@ def test_audio_device(audio_device: str, work_dir: Path, seconds: float = 3.0) -
             "error",
             "-y",
             "-f",
-            "dshow",
+            input_fmt,
             "-t",
             str(seconds),
             "-i",
-            f"audio={audio_device}",
+            input_spec,
             "-ac",
             "1",
             "-ar",
@@ -2806,17 +2977,20 @@ def cloud_stream_loop(
     is_qwen_live = args.asr_engine in QWEN_LIVE_MODELS
     is_paraformer_mt = args.asr_engine == "paraformer-mt"
     is_qwen_asr = args.asr_engine == "qwen3.1-audio"
+    is_local_asr = args.asr_engine == "local-asr"
     engine_name = (
         f"Paraformer + {args.mt_model}" if is_paraformer_mt else
         f"Qwen ASR 3.1 + {args.mt_model}" if is_qwen_asr else
+        "本地识别 (Haas-ja)" if is_local_asr else
         args.asr_engine.replace("qwen", "Qwen").replace("-live", " LiveTranslate") if is_qwen_live else "Gummy"
     )
     worker_path = (
         PARAFORMER_MT_WORKER if is_paraformer_mt else
         QWEN_ASR_WORKER if is_qwen_asr else
+        LOCAL_ASR_WORKER if is_local_asr else
         QWEN_LIVE_WORKER if is_qwen_live else GUMMY_WORKER
     )
-    if not os.environ.get("DASHSCOPE_API_KEY", "").strip():
+    if not is_local_asr and not os.environ.get("DASHSCOPE_API_KEY", "").strip():
         state.set_status("missing Alibaba Cloud API key")
         print("Missing DASHSCOPE_API_KEY. Enter the API key in the launcher.", file=sys.stderr, flush=True)
         stop_event.set()
@@ -2856,7 +3030,19 @@ def cloud_stream_loop(
         "--target-language",
         gummy_language_code(args.target_language),
     ])
-    if is_qwen_live:
+    if is_local_asr:
+        command.extend(["--max-end-silence", str(int(args.gummy_max_end_silence))])
+        model_path = local_asr_model_path()
+        if model_path is not None:
+            command.extend(["--model", str(model_path)])
+        repo = os.environ.get("HAAS_REPO", "").strip()
+        if repo:
+            command.extend(["--haas-repo", repo])
+        threads = os.environ.get("LIVE_INTERPRETER_LOCAL_ASR_THREADS", "").strip()
+        if threads:
+            command.extend(["--threads", threads])
+        command.append("--no-translation")
+    elif is_qwen_live:
         command.extend(
             [
                 "--model",
@@ -2905,7 +3091,20 @@ def cloud_stream_loop(
         # Qwen main model gets a public Paraformer backup.
         backup_allowed = bool(getattr(args, "asr_backup", True)) and not (
             is_paraformer_mt and not args.aliyun_workspace_id.strip())
-        command.append("--asr-backup" if backup_allowed else "--no-asr-backup")
+        backup_engine = str(getattr(args, "asr_backup_engine", "paraformer-mt") or "")
+        if backup_engine and backup_engine == args.asr_engine:
+            # Mutual exclusion is a launcher invariant, but the backend is also
+            # reachable from scripts: a self-pairing is not a backup.
+            #
+            # The worker-side backup of a Paraformer main *is* a Paraformer: it
+            # is a SECOND endpoint (public vs workspace), not the same stream,
+            # so it keeps the long-standing behaviour.  Only the local engine
+            # would collide with a local main, and the launcher never pairs it.
+            backup_engine = "paraformer-mt" if args.asr_engine == "paraformer-mt" else ""
+        command.append("--asr-backup" if backup_allowed and backup_engine else "--no-asr-backup")
+        if backup_allowed and backup_engine:
+            command.extend(["--asr-backup-engine", backup_engine,
+                            "--asr-backup-max-end-silence", str(int(args.gummy_max_end_silence))])
     if is_qwen_asr:
         if bool(getattr(args, "core_name_decision", False)):
             command.append("--core-name-decision")
@@ -2915,7 +3114,11 @@ def cloud_stream_loop(
             getattr(args, "precision_hotwords", False)) else "--no-precision-hotwords")
         command.extend(["--term-decision-tier",
                         str(max(1, int(getattr(args, "term_decision_tier", 2) or 2)))])
-    if args.hotwords:
+    if is_local_asr or str(getattr(args, "hotwords_injection", "auto")) == "off":
+        # The local recogniser has no speech-biasing: do not forward a
+        # vocabulary that cannot take effect (the worker would reject it).
+        pass
+    elif args.hotwords:
         command.extend(["--hotwords", str(Path(args.hotwords).expanduser().resolve())])
     elif args.hotwords_file:
         command.extend(["--hotwords-file", args.hotwords_file])
@@ -3018,7 +3221,9 @@ def run_cloud_session(
             state,
             ready,
             connection_state,
-            args.asr_engine in QWEN_LIVE_MODELS or args.asr_engine == "qwen3.1-audio" or args.translation_engine != "none",
+            args.asr_engine in QWEN_LIVE_MODELS
+            or args.asr_engine in {"qwen3.1-audio", "local-asr"}
+            or args.translation_engine != "none",
             engine_name,
             session_id,
         ),
@@ -3035,6 +3240,10 @@ def run_cloud_session(
         # Vocabulary list/create requests can take up to 30s before the WebSocket opens.
         startup_timeout = 90 if args.asr_engine in {"paraformer-mt", "qwen3.1-audio"} and (
         args.hotwords or args.hotwords_file) else 25
+        if args.asr_engine == "local-asr":
+            # No websocket and no vocabulary upload, but torch import plus a
+            # 176 MB archive unpack can take a few seconds on a cold start.
+            startup_timeout = 45
         deadline = time.monotonic() + startup_timeout
         while not ready.wait(0.1):
             if stop_event.is_set():
@@ -3258,8 +3467,23 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--source-language", default="auto", help="FunASR language: auto, zh, en, ja, ko, yue.")
     parser.add_argument(
         "--asr-engine",
-        choices=[*QWEN_LIVE_MODELS, "gummy", "paraformer-mt", "qwen3.1-audio", "streaming", "sensevoice"],
+        choices=[*QWEN_LIVE_MODELS, "gummy", "paraformer-mt", "qwen3.1-audio",
+                 "local-asr", "streaming", "sensevoice"],
         default="paraformer-mt",
+    )
+    parser.add_argument(
+        "--asr-backup-engine",
+        choices=["paraformer-mt", "local-asr"],
+        default="paraformer-mt",
+        help="Engine the primary hands over to when it stalls.  Main and backup are "
+             "mutually exclusive; the launcher keeps them distinct.",
+    )
+    parser.add_argument(
+        "--hotwords-injection",
+        choices=["auto", "off"],
+        default="auto",
+        help="'off' disables ASR-stage glossary injection (the local engine has no "
+             "speech-biasing input); the MT glossary is unaffected.",
     )
     parser.add_argument("--target-language", default="Chinese", help="Translation target language.")
     parser.add_argument("--translation-engine", choices=["qwen", "none"], default="qwen")
@@ -3447,8 +3671,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     audio_holder: Dict[str, Optional[subprocess.Popen]] = {"proc": None}
     cloud_holder: Dict[str, Optional[subprocess.Popen]] = {"proc": None}
     screen_proc: Optional[subprocess.Popen] = None
-    cloud_engines = {"gummy", "paraformer-mt", "qwen3.1-audio", *QWEN_LIVE_MODELS}
-    if args.asr_engine in cloud_engines:
+    # The local recogniser speaks the same stdout contract as the cloud workers
+    # (result/source_final/ready), so it rides the same supervisor loop.  It is
+    # deliberately NOT in cloud_engines: that set also gates Edge-tab audio and
+    # API-key requirements, which must not apply to an offline engine.
+    worker_channel_engines = {"gummy", "paraformer-mt", "qwen3.1-audio", "local-asr", *QWEN_LIVE_MODELS}
+    if args.asr_engine in worker_channel_engines:
         worker = threading.Thread(
             target=cloud_stream_loop,
             args=(args, state, stop_event, audio_holder, cloud_holder, browser_audio),

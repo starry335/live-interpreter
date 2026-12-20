@@ -97,6 +97,47 @@ class PcmRing:
             self._size = 0
 
 
+LOCAL_BACKUP_ENGINE = "local-asr"
+
+
+def backup_engine_of(args) -> str:
+    """Which engine the ``asr_fallback`` controller starts.
+
+    Defaults to the public Paraformer endpoint.  ``local-asr`` is offered for
+    the case the cloud itself is unreachable; the launcher never pairs it with
+    a local main engine, so a self-hand-over cannot happen.
+    """
+    engine = str(getattr(args, "asr_backup_engine", "") or "paraformer-mt")
+    return engine if engine in {"paraformer-mt", LOCAL_BACKUP_ENGINE} else "paraformer-mt"
+
+
+def build_local_command(args, work_dir: Optional[Path]) -> List[str]:
+    """Local recogniser as the backup engine (offline, no ASR biasing)."""
+    import live_interpreter
+
+    # The primary worker parses --asr-backup-max-end-silence; the fallback
+    # engine keeps the same silence so a hand-over does not change the rhythm.
+    silence = int(getattr(args, "asr_backup_max_end_silence", 0)
+                  or getattr(args, "gummy_max_end_silence", 600) or 600)
+    arguments = ["--max-end-silence", str(silence), "--no-translation"]
+    model = live_interpreter.local_asr_model_path()
+    if model is not None:
+        arguments.extend(["--model", str(model)])
+    repo = os.environ.get("HAAS_REPO", "").strip()
+    if repo:
+        arguments.extend(["--haas-repo", repo])
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--local-asr-worker", *arguments]
+    script = Path(__file__).resolve().with_name("haas_local_worker.py")
+    return [sys.executable, str(script), *arguments]
+
+
+def build_backup_command(args, work_dir: Optional[Path]) -> List[str]:
+    if backup_engine_of(args) == LOCAL_BACKUP_ENGINE:
+        return build_local_command(args, work_dir)
+    return build_paraformer_command(args, work_dir)
+
+
 def build_paraformer_command(args, work_dir: Optional[Path]) -> List[str]:
     """Public-endpoint Paraformer worker with the same languages and glossary."""
     arguments = [
@@ -157,7 +198,7 @@ class ParaformerBackup:
                 return True
             if self.proc is not None:
                 self.stop()
-            command = self.command or build_paraformer_command(self.args, self.work_dir)
+            command = self.command or build_backup_command(self.args, self.work_dir)
             env = os.environ.copy()
             fallback_dir = self.work_dir / "fallback"
             env["LIVE_INTERPRETER_WORK_DIR"] = str(fallback_dir)
@@ -246,7 +287,8 @@ class ParaformerBackup:
             return False
         emit_payload = {
             "event": "asr_fallback",
-            "engine": "Paraformer (public)",
+            "engine": ("Local recogniser" if backup_engine_of(self.args) == LOCAL_BACKUP_ENGINE
+                       else "Paraformer (public)"),
             "replayed_ms": round(len(payload) / BYTES_PER_MS),
             "ring_from_ms": round(offset / BYTES_PER_MS),
         }
