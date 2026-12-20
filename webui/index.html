@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Interpreter</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo"></span>
+      <div>
+        <h1>Live Interpreter</h1>
+        <p id="engineSummary" class="muted">—</p>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="startBtn" class="primary">启动同传</button>
+      <button id="stopBtn" disabled>停止</button>
+      <span id="statusPill" class="pill idle">未启动</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>识别与翻译引擎</h2>
+      <div class="grid">
+        <label>识别引擎<select id="asrEngine"></select></label>
+        <label>备用识别<select id="backupEngine"></select></label>
+        <label>翻译模型<input id="mtModel" type="text" /></label>
+        <label>源语言<select id="sourceLanguage"></select></label>
+        <label>目标语言<input id="targetLanguage" type="text" /></label>
+        <label>服务地域<select id="region"></select></label>
+        <label>断句静音 (ms)<input id="endSilence" type="number" min="200" max="6000" /></label>
+        <label>端口<input id="port" type="number" /></label>
+      </div>
+      <p id="localNotice" class="notice hidden"></p>
+      <button id="installLocal" class="hidden">安装本地识别引擎</button>
+      <div id="installProgress" class="progress hidden">
+        <div class="bar"><span id="installBar"></span></div>
+        <p id="installText" class="muted"></p>
+      </div>
+      <p id="hotwordNote" class="muted"></p>
+    </section>
+
+    <section class="card">
+      <h2>字幕预览</h2>
+      <div id="subtitles" class="subtitles">
+        <p class="muted empty">启动同传后，这里会出现实时字幕。</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>运行日志</h2>
+      <pre id="logs" class="logs"></pre>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

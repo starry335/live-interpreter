@@ -259,10 +259,71 @@ class Supervisor:
         thread.start()
         self._readers.append(thread)
 
+    def events(self) -> Dict[str, object]:
+        """Subtitle events from the running session, or an idle snapshot."""
+        with self._lock:
+            session = self.session
+            running = bool(session and session.running)
+            port = session.port if session else ""
+        if not running or not port:
+            return {"status": "idle", "events": []}
+        import urllib.error
+        import urllib.request
+        try:
+            with urllib.request.urlopen(
+                    f"http://{LOOPBACK}:{port}/events", timeout=2.0) as response:
+                payload = json.loads(response.read() or b"{}")
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            return {"status": "connecting", "events": [], "error": str(exc)[:200]}
+        payload.setdefault("status", "running")
+        payload.setdefault("events", [])
+        return payload
+
+    def prepare_local_engine(self):
+        """Run the one-shot installer and yield its JSONL progress lines."""
+        import subprocess as _sp
+        # The frozen binary dispatches the flag itself; a source run goes
+        # through the backend module so both paths share one entry point.
+        command = [sys.executable, "--prepare-local-engine"]
+        if not getattr(sys, "frozen", False):
+            command = [sys.executable,
+                       str(Path(__file__).resolve().with_name("live_interpreter_backend.py")),
+                       "--prepare-local-engine"]
+        process = _sp.Popen(command, stdout=_sp.PIPE, stderr=_sp.STDOUT,
+                            env=child_environment(), bufsize=1, text=True,
+                            encoding="utf-8", errors="replace")
+        assert process.stdout is not None
+        for line in process.stdout:
+            line = line.strip()
+            if line:
+                yield line
+        process.wait()
+
     def logs_since(self, since: int = 0) -> Tuple[List[str], int]:
         with self._lock:
             start = max(0, len(self._logs) - (self._log_seq - since)) if since else 0
             return list(self._logs[start:]), self._log_seq
+
+
+WEBUI_DIR = Path(__file__).resolve().parent / "webui"
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+}
+
+
+def webui_file(url_path: str) -> Optional[Tuple[Path, str]]:
+    """Map a URL to a file under webui/, refusing anything outside it."""
+    relative = "index.html" if url_path in ("/", "/index.html") else url_path.lstrip("/")
+    if ".." in Path(relative).parts:
+        return None
+    candidate = WEBUI_DIR / relative
+    if not candidate.is_file():
+        return None
+    content_type = CONTENT_TYPES.get(candidate.suffix, "application/octet-stream")
+    return candidate, content_type
 
 
 def child_environment() -> Dict[str, str]:
@@ -381,6 +442,12 @@ def make_handler(supervisor: Supervisor, token: str):
             if path == "/api/status":
                 self._send(200, supervisor.status())
                 return
+            if path == "/api/events":
+                self._send(200, supervisor.events())
+                return
+            if path == "/api/prepare-local-engine":
+                self._send(405, {"error": "use POST"})
+                return
             if path == "/api/logs":
                 since = 0
                 for part in query.split("&"):
@@ -392,7 +459,49 @@ def make_handler(supervisor: Supervisor, token: str):
                 lines, cursor = supervisor.logs_since(since)
                 self._send(200, {"lines": lines, "next": cursor})
                 return
+            asset = webui_file(path)
+            if asset is not None:
+                self._serve_asset(*asset)
+                return
             self._send(404, {"error": "unknown endpoint"})
+
+        def _serve_asset(self, path: Path, content_type: str) -> None:
+            """Serve the page with the session token injected.
+
+            A same-origin page gets exactly the token it is allowed to use; a
+            page from any other origin can neither read this response nor the
+            file it comes from.
+            """
+            if path.name == "index.html":
+                try:
+                    html = path.read_text(encoding="utf-8").replace(
+                        "</head>",
+                        f'  <meta name="supervisor-token" content="{token}" />\n</head>', 1)
+                except OSError:
+                    self._send(404, {"error": "not found"})
+                    return
+                body = html.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self._serve_file(path, content_type)
+
+        def _serve_file(self, path: Path, content_type: str) -> None:
+            try:
+                body = path.read_bytes()
+            except OSError:
+                self._send(404, {"error": "not found"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
         def do_PUT(self) -> None:  # noqa: N802
             self._mutate(lambda: supervisor.update_settings(self._body()))
@@ -405,7 +514,26 @@ def make_handler(supervisor: Supervisor, token: str):
             if path == "/api/stop":
                 self._mutate(supervisor.stop)
                 return
+            if path == "/api/prepare-local-engine":
+                if not self._authorised():
+                    self._send(403, {"error": "missing or wrong session token"})
+                    return
+                self._stream_prepare_local_engine()
+                return
             self._send(404, {"error": "unknown endpoint"})
+
+        def _stream_prepare_local_engine(self) -> None:
+            """Proxy the installer's progress stream line by line."""
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                for line in supervisor.prepare_local_engine():
+                    self.wfile.write((line + "\n").encode("utf-8"))
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
 
         def _mutate(self, action) -> None:
             if not self._authorised():

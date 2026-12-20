@@ -197,3 +197,56 @@ class TokenTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class WebUiTests(unittest.TestCase):
+    """The supervisor serves the unified UI; nothing else may read the token."""
+
+    TOKEN = "ui-token"
+
+    def setUp(self):
+        self.sup = make_supervisor()
+        self.addCleanup(self.sup.stop)
+        self.server = supervisor_module.serve(0, supervisor=self.sup, token=self.TOKEN)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def get(self, path):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}", timeout=10) as r:
+            return r.status, r.read(), r.headers.get("Content-Type", "")
+
+    def test_index_is_served_with_the_token_injected(self):
+        status, body, content_type = self.get("/")
+        self.assertEqual(status, 200)
+        text = body.decode("utf-8")
+        self.assertIn("<title>Live Interpreter</title>", text)
+        self.assertIn("supervisor-token", text)
+        self.assertIn(self.TOKEN, text)
+        self.assertIn("text/html", content_type)
+
+    def test_assets_are_served_with_their_content_types(self):
+        status, body, content_type = self.get("/app.js")
+        self.assertEqual(status, 200)
+        self.assertIn("javascript", content_type)
+        self.assertIn(b"/api/start", body)
+        status, _, content_type = self.get("/styles.css")
+        self.assertEqual(status, 200)
+        self.assertIn("css", content_type)
+
+    def test_path_traversal_is_refused(self):
+        self.assertIsNone(supervisor_module.webui_file("/../settings.json"))
+        self.assertIsNone(supervisor_module.webui_file("/../../etc/passwd"))
+
+    def test_events_endpoint_is_idle_without_a_session(self):
+        status, body, _ = self.get("/api/events")
+        self.assertEqual(status, 200)
+        payload = json.loads(body)
+        self.assertEqual(payload["status"], "idle")
+        self.assertEqual(payload["events"], [])
+
+    def test_ui_never_gets_the_api_key_through_settings(self):
+        # /api/settings must not expose secrets, whatever the launcher stored.
+        status, body, _ = self.get("/api/settings")
+        self.assertEqual(status, 200)
+        self.assertNotIn("api_key", body.decode("utf-8"))
