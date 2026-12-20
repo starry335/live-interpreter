@@ -186,10 +186,20 @@ final class BackendController: ObservableObject {
     }
 
     /// True only when both halves are in place.
+    ///
+    /// The runtime directory alone is not proof: a wheel cache can live there
+    /// next to no installed runtime, and treating that as "ready" silently
+    /// suppressed the install prompt (found by clearing the runtime). A real
+    /// install always carries a MANIFEST.json.
     var isLocalEngineReady: Bool {
-        FileManager.default.fileExists(
-            atPath: appDataDir.appendingPathComponent("local-runtime").path)
-            && isLocalASRInstalled
+        guard isLocalASRInstalled else { return false }
+        let root = appDataDir.appendingPathComponent("local-runtime")
+        let entries = (try? FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: nil)) ?? []
+        return entries.contains {
+            FileManager.default.fileExists(
+                atPath: $0.appendingPathComponent("MANIFEST.json").path)
+        }
     }
 
     /// One subprocess, one progress stream: runtime first, then the weights.
@@ -257,9 +267,14 @@ final class BackendController: ObservableObject {
                 let done = (object["done"] as? NSNumber)?.doubleValue ?? 0
                 let total = (object["total"] as? NSNumber)?.doubleValue ?? 1
                 self.localASRDownload.progress = min(1, done / max(1, total))
-                self.localASRDownload.message = String(
-                    format: "%.0f / %.0f MB（%.0f%%）", done / 1_000_000, total / 1_000_000,
-                    self.localASRDownload.progress * 100)
+                if total <= 1 {
+                    // Still resolving dependencies: show the stage, not 0 MB.
+                    self.localASRDownload.message = (object["stage"] as? String) ?? "准备中…"
+                } else {
+                    self.localASRDownload.message = String(
+                        format: "%.0f / %.0f MB（%.0f%%）", done / 1_000_000,
+                        total / 1_000_000, self.localASRDownload.progress * 100)
+                }
             case "error":
                 self.localASRDownload.message = (object["message"] as? String) ?? "安装失败"
                 self.appendLog("本地引擎安装失败：\(self.localASRDownload.message)",

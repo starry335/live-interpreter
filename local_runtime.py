@@ -70,6 +70,10 @@ RUNTIME_IMPORTS = ("numpy", "safetensors", "sentencepiece", "torch", "soundfile"
 DOWNLOAD_ATTEMPTS = 3
 RETRY_DELAY = 2.0
 
+#: Set once urllib fails and curl succeeds: the interpreter's TLS stack cannot
+#: get through on this machine, so stop paying a full timeout per request.
+_PREFER_CURL = False
+
 
 def _opener():
     """Proxy-aware opener, shared with the model downloader.
@@ -82,25 +86,35 @@ def _opener():
     return local_asr_download._opener()
 
 
+def _curl_get(url: str, timeout: float) -> Optional[bytes]:
+    curl = _curl_binary()
+    if not curl:
+        return None
+    done = subprocess.run([curl, "-L", "--fail", "--silent", "--show-error",
+                           "--connect-timeout", "20", "--max-time", str(int(timeout)),
+                           url], capture_output=True)
+    if done.returncode == 0 and done.stdout:
+        return done.stdout
+    return None
+
+
 def _read_with_retry(url: str, timeout: float = 45.0) -> bytes:
+    global _PREFER_CURL
     last: Optional[BaseException] = None
     for attempt in range(DOWNLOAD_ATTEMPTS):
+        if _PREFER_CURL:
+            body = _curl_get(url, timeout)
+            if body is not None:
+                return body
         try:
             with _opener().open(url, timeout=timeout) as response:
                 return response.read()
         except (urllib.error.URLError, OSError, TimeoutError) as exc:
             last = exc
-        # Same TLS incompatibility as the wheel downloads: curl gets through
-        # where this interpreter's OpenSSL does not. Try it immediately instead
-        # of burning the retry budget on a deterministic failure.
-        curl = _curl_binary()
-        if curl:
-            done = subprocess.run([curl, "-L", "--fail", "--silent", "--show-error",
-                                   "--connect-timeout", "30", "--max-time", str(int(timeout)),
-                                   url], capture_output=True)
-            if done.returncode == 0 and done.stdout:
-                return done.stdout
-            last = RuntimeError(done.stderr.decode("utf-8", "replace")[-200:])
+            body = _curl_get(url, timeout)
+            if body is not None:
+                _PREFER_CURL = True
+                return body
         if attempt + 1 < DOWNLOAD_ATTEMPTS:
             time.sleep(RETRY_DELAY * (attempt + 1))
     raise RuntimeError_(f"下载失败（重试 {DOWNLOAD_ATTEMPTS} 次）：{last}")
@@ -206,13 +220,20 @@ def select_wheel(release_files: Sequence[dict], package: str) -> dict:
     return candidates[0][1]
 
 
-def resolve_downloads() -> List[dict]:
+def resolve_downloads(progress: Optional[Progress] = None) -> List[dict]:
     """Resolve every package to a concrete wheel URL."""
     pins = _pins()
     resolved: List[dict] = []
-    for package in WHEEL_PACKAGES:
+    total_packages = len(WHEEL_PACKAGES)
+    for index, package in enumerate(WHEEL_PACKAGES, 1):
+        if progress is not None:
+            # Resolution is a few network calls per package; without this the
+            # UI sits on "preparing" for half a minute with no sign of life.
+            progress(f"查询依赖 {index}/{total_packages}", 0, 0)
         try:
-            document = json.loads(_read_with_retry(PYPI_URL.format(package=package), 30))
+            # Metadata is small: a short timeout keeps a broken TLS stack from
+            # costing 30 s per package before the curl fallback takes over.
+            document = json.loads(_read_with_retry(PYPI_URL.format(package=package), 12))
         except (RuntimeError_, ValueError) as exc:
             raise RuntimeError_(f"无法查询 {package}（PyPI）：{exc}") from exc
         wanted = pins.get(package)
@@ -483,7 +504,8 @@ def setup(progress: Optional[Progress] = None,
     """
     import local_asr_download
 
-    downloads = resolve_downloads()
+    downloads = resolve_downloads(
+        (lambda label, done, whole: progress(label, 0, 0)) if progress else None)
     runtime_bytes = sum(item["size"] for item in downloads)
     target = Path(model_target) if model_target else _default_model_target()
     model_bytes = 0 if local_asr_download.looks_complete(target) else local_asr_download.MODEL_BYTES
