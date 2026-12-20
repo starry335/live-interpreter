@@ -1,0 +1,877 @@
+import AppKit
+import Combine
+import Foundation
+
+@MainActor
+final class BackendController: ObservableObject {
+    static let appVersion = "0.6.0"
+    static let loopbackLabel = "默认电脑声音 (macOS 系统音频)"
+    static let loopbackDevice = "__wasapi_loopback__"
+    static let browserLabel = "Chrome/Edge 当前标签页 (浏览器扩展)"
+    static let browserDevice = "__edge_tab_audio__"
+
+    @Published var settings = AppSettings()
+    @Published var appearance = SubtitleAppearanceSettings()
+    @Published var apiKey: String = ""
+    @Published var isRunning: Bool = false
+    @Published var isPreviewRunning: Bool = false
+    @Published var isTestingAudio: Bool = false
+    @Published var backendStatus: String = "未启动"
+    @Published var audioTestSummary: String = ""
+    @Published var audioTestActive: Bool? = nil
+    @Published var avDevices: [String] = []
+    @Published var runningApps: [RunningAudioApp] = []
+    @Published var selectedApp: RunningAudioApp? = nil
+    @Published var liveEvents: [LiveSubtitleEvent] = []
+    @Published var logs: [LogEntry] = []
+
+    // Hotword editor sections
+    @Published var hotwordSections: [String: String] = [
+        "hotwords": "",
+        "aliases": "",
+        "asr": "",
+        "asr-warm": "",
+        "forbidden": "",
+    ]
+    @Published var hotwordEditorSource: String = ""
+
+    private var backendProcess: Process?
+    private var previewProcess: Process?
+    private var pollTimer: Timer?
+    private var saveWorkItem: DispatchWorkItem?
+    private let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    // MARK: - Paths
+
+    var appDataDir: URL {
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+        let dir = base.appendingPathComponent("LiveInterpreter", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    var settingsURL: URL { appDataDir.appendingPathComponent("settings.json") }
+    var appearanceURL: URL { appDataDir.appendingPathComponent("subtitle-appearance.json") }
+    var selectedHotwordsURL: URL { appDataDir.appendingPathComponent("hotwords_selected.txt") }
+    var customHotwordsURL: URL { appDataDir.appendingPathComponent("hotwords_custom.txt") }
+    var defaultRuntimeURL: URL { appDataDir.appendingPathComponent("runtime", isDirectory: true) }
+
+    var activeWorkDir: URL {
+        let raw = settings.work_dir.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = raw.isEmpty ? defaultRuntimeURL : URL(fileURLWithPath: (raw as NSString).expandingTildeInPath)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private func bundleResourceDir() -> URL? {
+        Bundle.main.resourceURL
+    }
+
+    private func repoRootDir() -> URL? {
+        // Fallback when running unbundled from build/dev directory
+        let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        var cur = exe.deletingLastPathComponent()
+        for _ in 0..<6 {
+            if FileManager.default.fileExists(atPath: cur.appendingPathComponent("live_interpreter.py").path) {
+                return cur
+            }
+            cur = cur.deletingLastPathComponent()
+        }
+        return nil
+    }
+
+    func locateTool(_ name: String) -> URL? {
+        var candidates: [URL] = []
+        if let res = bundleResourceDir() {
+            candidates.append(res.appendingPathComponent("tools/\(name)"))
+            candidates.append(res.appendingPathComponent(name))
+        }
+        if let root = repoRootDir() {
+            candidates.append(root.appendingPathComponent("tools/\(name)"))
+        }
+        for url in candidates where FileManager.default.isExecutableFile(atPath: url.path) {
+            return url
+        }
+        return nil
+    }
+
+    func locateBackendCommand() -> (URL, [String])? {
+        if let res = bundleResourceDir() {
+            let frozen = res.appendingPathComponent("backend/LiveInterpreterBackend")
+            if FileManager.default.isExecutableFile(atPath: frozen.path) {
+                return (frozen, [])
+            }
+        }
+        if let root = repoRootDir() {
+            let distFrozen = root.appendingPathComponent("dist/LiveInterpreterBackend/LiveInterpreterBackend")
+            if FileManager.default.isExecutableFile(atPath: distFrozen.path) {
+                return (distFrozen, [])
+            }
+            let py312 = root.appendingPathComponent(".venv312/bin/python")
+            let script = root.appendingPathComponent("live_interpreter_backend.py")
+            if FileManager.default.isExecutableFile(atPath: py312.path) && FileManager.default.fileExists(atPath: script.path) {
+                return (py312, [script.path])
+            }
+            let pyVenv = root.appendingPathComponent(".venv/bin/python")
+            if FileManager.default.isExecutableFile(atPath: pyVenv.path) && FileManager.default.fileExists(atPath: script.path) {
+                return (pyVenv, [script.path])
+            }
+        }
+        return nil
+    }
+
+    func locateExtensionDir() -> URL? {
+        if let res = bundleResourceDir() {
+            let ext = res.appendingPathComponent("edge_extension")
+            if FileManager.default.fileExists(atPath: ext.path) { return ext }
+        }
+        if let root = repoRootDir() {
+            let ext = root.appendingPathComponent("edge_extension")
+            if FileManager.default.fileExists(atPath: ext.path) { return ext }
+        }
+        return nil
+    }
+
+    func locateBuiltinHotwords() -> URL? {
+        if let res = bundleResourceDir() {
+            let p = res.appendingPathComponent("hotwords/yumemita_bangdream_strict.txt")
+            if FileManager.default.fileExists(atPath: p.path) { return p }
+        }
+        if let root = repoRootDir() {
+            let p = root.appendingPathComponent("hotwords/yumemita_bangdream_strict.txt")
+            if FileManager.default.fileExists(atPath: p.path) { return p }
+        }
+        return nil
+    }
+
+    private func locateFFmpeg() -> URL? {
+        let candidates = [
+            bundleResourceDir()?.appendingPathComponent("tools/ffmpeg"),
+            URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".local/bin/ffmpeg"),
+            URL(fileURLWithPath: "/opt/homebrew/bin/ffmpeg"),
+            URL(fileURLWithPath: "/usr/local/bin/ffmpeg"),
+        ].compactMap { $0 }
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    // MARK: - Init & Persistence
+
+    init() {
+        loadAllSettings()
+        refreshAudioDevices()
+        refreshRunningApps()
+        loadHotwordEditorContent()
+        appendLog("Live Interpreter macOS v\(Self.appVersion) 已就绪。")
+    }
+
+    func loadAllSettings() {
+        let decoder = JSONDecoder()
+        if let data = try? Data(contentsOf: settingsURL),
+           let loaded = try? decoder.decode(AppSettings.self, from: data) {
+            settings = loaded
+            if settings.audio_device.contains("WASAPI Loopback") {
+                settings.audio_device = Self.loopbackLabel
+            } else if settings.audio_device == "Edge 当前标签页 (浏览器扩展)" {
+                settings.audio_device = Self.browserLabel
+            }
+            if !loaded.api_key_dpapi.isEmpty {
+                apiKey = KeychainStore.load(token: loaded.api_key_dpapi)
+            }
+        }
+        if settings.work_dir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            settings.work_dir = defaultRuntimeURL.path
+        }
+        if apiKey.isEmpty, let envKey = ProcessInfo.processInfo.environment["DASHSCOPE_API_KEY"], !envKey.isEmpty {
+            apiKey = envKey
+        }
+        if settings.aliyun_workspace_id.isEmpty,
+           let envWs = ProcessInfo.processInfo.environment["DASHSCOPE_WORKSPACE_ID"], !envWs.isEmpty {
+            settings.aliyun_workspace_id = envWs
+        }
+
+        if let data = try? Data(contentsOf: appearanceURL),
+           let loadedApp = try? decoder.decode(SubtitleAppearanceSettings.self, from: data) {
+            appearance = loadedApp
+        } else {
+            syncAppearanceFromSettings()
+        }
+    }
+
+    func syncAppearanceFromSettings() {
+        let preset = MemberColorPreset.all.first { $0.label == settings.overlay_color } ?? MemberColorPreset.all[0]
+        appearance.overlay_color = preset.isGradient ? "#FFFFFF" : preset.hex
+        appearance.overlay_style = preset.isGradient ? "gradient" : "solid"
+        appearance.overlay_font = normalizedFontFamily(settings.overlay_font)
+        appearance.overlay_font_size = max(15, min(256, Int(settings.overlay_font_size) ?? 32))
+        appearance.overlay_hold_seconds = max(2, min(30, Int(settings.overlay_hold_seconds) ?? 8))
+        appearance.overlay_show_source = settings.overlay_show_source
+    }
+
+    func scheduleSave() {
+        syncAppearanceFromSettings()
+        publishAppearance()
+        saveWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.saveSettingsNow()
+        }
+        saveWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    func saveSettingsNow() {
+        do {
+            let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedKey.isEmpty {
+                settings.api_key_dpapi = try KeychainStore.save(apiKey: "")
+            } else {
+                settings.api_key_dpapi = try KeychainStore.save(apiKey: trimmedKey)
+            }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(settings)
+            try data.write(to: settingsURL, options: .atomic)
+        } catch {
+            appendLog("保存设置失败：\(error.localizedDescription)", level: .error)
+        }
+    }
+
+    func publishAppearance() {
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(appearance)
+            try data.write(to: appearanceURL, options: .atomic)
+        } catch {
+            appendLog("写入实时字幕外观失败：\(error.localizedDescription)", level: .warning)
+        }
+    }
+
+    func normalizedFontFamily(_ label: String) -> String {
+        switch label {
+        case "冬青黑体", "Hiragino Sans GB": return "Hiragino Sans GB"
+        case "黑体-简", "黑体（原方案）", "Heiti SC", "SimHei": return "Heiti SC"
+        default: return "PingFang SC"
+        }
+    }
+
+    // MARK: - Audio Devices & App Picker
+
+    var allDeviceOptions: [String] {
+        var list = [Self.loopbackLabel, Self.browserLabel]
+        list.append(contentsOf: avDevices)
+        if let app = selectedApp, !list.contains(app.displayLabel) {
+            list.append(app.displayLabel)
+        }
+        return list
+    }
+
+    func refreshAudioDevices() {
+        guard let ffmpeg = locateFFmpeg() else {
+            avDevices = []
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let proc = Process()
+            proc.executableURL = ffmpeg
+            proc.arguments = ["-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""]
+            let pipe = Pipe()
+            proc.standardOutput = pipe
+            proc.standardError = pipe
+            try? proc.run()
+            proc.waitUntilExit()
+            let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            var found: [String] = []
+            var inAudio = false
+            for line in output.components(separatedBy: .newlines) {
+                if line.contains("AVFoundation audio devices:") { inAudio = true; continue }
+                if line.contains("AVFoundation video devices:") { inAudio = false; continue }
+                if inAudio, let range = line.range(of: #"\[\d+\]\s+(.+)$"#, options: .regularExpression) {
+                    let sub = String(line[range])
+                    if let closeIdx = sub.firstIndex(of: "]") {
+                        let name = sub[sub.index(after: closeIdx)...].trimmingCharacters(in: .whitespaces)
+                        if !name.isEmpty { found.append(name) }
+                    }
+                }
+            }
+            DispatchQueue.main.async {
+                self?.avDevices = found
+            }
+        }
+    }
+
+    func refreshRunningApps() {
+        guard let helper = locateTool("ProcessAudio") else {
+            runningApps = []
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let proc = Process()
+            proc.executableURL = helper
+            proc.arguments = ["--list"]
+            let outPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = FileHandle.nullDevice
+            try? proc.run()
+            proc.waitUntilExit()
+            let output = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            var apps: [RunningAudioApp] = []
+            let selfPID = String(ProcessInfo.processInfo.processIdentifier)
+            for line in output.components(separatedBy: .newlines) {
+                let parts = line.components(separatedBy: "\t")
+                guard parts.count == 4, parts[0] != selfPID else { continue }
+                apps.append(RunningAudioApp(pid: parts[0], created: parts[1], name: parts[2], title: parts[3]))
+            }
+            DispatchQueue.main.async {
+                self?.runningApps = apps
+            }
+        }
+    }
+
+    func selectApplication(_ app: RunningAudioApp) {
+        selectedApp = app
+        settings.audio_device = app.displayLabel
+        scheduleSave()
+        appendLog("已选择单应用音频：\(app.name) (PID \(app.pid))")
+    }
+
+    // MARK: - Hotwords
+
+    func selectedHotwordGroupList() -> [String] {
+        var groups: [String] = []
+        if settings.hotword_mewtype { groups.append("mewtype") }
+        if settings.hotword_bangdream { groups.append("bangdream") }
+        if settings.hotword_family { groups.append("family") }
+        return groups
+    }
+
+    private func writeSelectedHotwordsFile() -> URL? {
+        guard let (exe, prefix) = locateBackendCommand() else { return locateBuiltinHotwords() }
+        let groupsCSV = selectedHotwordGroupList().joined(separator: ",")
+        let proc = Process()
+        proc.executableURL = exe
+        proc.arguments = prefix + ["--write-selected-hotwords", selectedHotwordsURL.path, groupsCSV]
+        proc.environment = childEnvironment(includeSecrets: false)
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            if proc.terminationStatus == 0 && FileManager.default.fileExists(atPath: selectedHotwordsURL.path) {
+                let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !out.isEmpty { appendLog("热词分组已生成：[\(groupsCSV)] (\(out))") }
+                return selectedHotwordsURL
+            }
+        } catch {
+            appendLog("生成热词分组失败：\(error.localizedDescription)", level: .warning)
+        }
+        return locateBuiltinHotwords()
+    }
+
+    func loadHotwordEditorContent() {
+        let external = settings.hotwords.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sourceURL: URL?
+        if !external.isEmpty {
+            sourceURL = URL(fileURLWithPath: (external as NSString).expandingTildeInPath)
+        } else if FileManager.default.fileExists(atPath: customHotwordsURL.path) {
+            sourceURL = customHotwordsURL
+        } else {
+            sourceURL = locateBuiltinHotwords()
+        }
+        guard let url = sourceURL, let text = try? String(contentsOf: url, encoding: .utf8) else {
+            hotwordEditorSource = "未找到词表文件"
+            return
+        }
+        hotwordEditorSource = url.path
+        var buckets: [String: [String]] = [
+            "hotwords": [], "aliases": [], "asr": [], "asr-warm": [], "forbidden": [],
+        ]
+        var current = "hotwords"
+        for line in text.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[") && trimmed.hasSuffix("]") {
+                let sec = String(trimmed.dropFirst().dropLast()).lowercased()
+                if buckets[sec] != nil { current = sec }
+                continue
+            }
+            if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
+            if trimmed.hasPrefix("!") {
+                buckets["forbidden", default: []].append(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
+            } else if trimmed.hasPrefix("~") {
+                buckets["aliases", default: []].append(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
+            } else {
+                buckets[current, default: []].append(trimmed)
+            }
+        }
+        for (k, lines) in buckets {
+            hotwordSections[k] = lines.joined(separator: "\n")
+        }
+    }
+
+    func saveCustomHotwords() {
+        var output: [String] = ["# Live Interpreter macOS custom hotwords"]
+        let order = ["hotwords", "aliases", "asr", "asr-warm", "forbidden"]
+        for sec in order {
+            let lines = (hotwordSections[sec] ?? "")
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+            if !lines.isEmpty {
+                output.append("[\(sec)]")
+                output.append(contentsOf: lines)
+            }
+        }
+        do {
+            try (output.joined(separator: "\n") + "\n").write(to: customHotwordsURL, atomically: true, encoding: .utf8)
+            settings.hotwords = customHotwordsURL.path
+            hotwordEditorSource = customHotwordsURL.path
+            scheduleSave()
+            appendLog("个人热词表已保存到：\(customHotwordsURL.path)")
+        } catch {
+            appendLog("保存热词表失败：\(error.localizedDescription)", level: .error)
+        }
+    }
+
+    // MARK: - Backend Command & Environment
+
+    private func normalizedWorkspaceID(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return "" }
+        if text.contains("://"), let host = URL(string: text)?.host {
+            if host.hasSuffix("aliyuncs.com") { text = host } else { return "" }
+        }
+        if text.contains(".") {
+            let first = text.components(separatedBy: "/").first ?? ""
+            if first.hasSuffix("aliyuncs.com") {
+                text = first.components(separatedBy: ".").first ?? ""
+            } else {
+                return ""
+            }
+        }
+        return text
+    }
+
+    private func childEnvironment(includeSecrets: Bool) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        for k in ["PYTHONHOME", "PYTHONPATH", "TCL_LIBRARY", "TK_LIBRARY", "CONDA_PREFIX", "CONDA_DEFAULT_ENV"] {
+            env.removeValue(forKey: k)
+        }
+        let existingNoProxy = env["NO_PROXY"] ?? env["no_proxy"] ?? ""
+        let noProxy = [existingNoProxy, "127.0.0.1", "localhost"].filter { !$0.isEmpty }.joined(separator: ",")
+        env["NO_PROXY"] = noProxy
+        env["no_proxy"] = noProxy
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONNOUSERSITE"] = "1"
+        env["LIVE_INTERPRETER_WORK_DIR"] = activeWorkDir.path
+        env["LIVEINTERPRETER_SUBTITLE_APPEARANCE"] = appearanceURL.path
+        if includeSecrets {
+            let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !key.isEmpty { env["DASHSCOPE_API_KEY"] = key }
+            let ws = normalizedWorkspaceID(settings.aliyun_workspace_id)
+            if !ws.isEmpty { env["DASHSCOPE_WORKSPACE_ID"] = ws }
+        } else {
+            env.removeValue(forKey: "DASHSCOPE_API_KEY")
+            env.removeValue(forKey: "DASHSCOPE_WORKSPACE_ID")
+        }
+        return env
+    }
+
+    func buildBackendArguments(includeHotwords: Bool = true) -> [String] {
+        let preset = MemberColorPreset.all.first { $0.label == settings.overlay_color } ?? MemberColorPreset.all[0]
+        let isBrowser = settings.audio_device == Self.browserLabel
+        let audioArg: String
+        if isBrowser {
+            audioArg = Self.browserDevice
+        } else if settings.audio_device == Self.loopbackLabel {
+            audioArg = Self.loopbackDevice
+        } else if let app = selectedApp, settings.audio_device == app.displayLabel {
+            audioArg = app.rawDeviceSpec
+        } else {
+            audioArg = settings.audio_device
+        }
+
+        let overlayMode = settings.overlay_mode == "桌面透明悬浮窗" ? "desktop" : "alpha"
+        let silence = max(200, min(6000, Int(settings.gummy_max_end_silence) ?? 500))
+        let hold = max(2.0, min(30.0, Double(settings.overlay_hold_seconds) ?? 8.0))
+        let fontSize = max(15, min(256, Int(settings.overlay_font_size) ?? 32))
+        let port = Int(settings.port) ?? 8765
+        let engine = settings.asr_engine.isEmpty ? "qwen3.1-audio" : settings.asr_engine
+
+        var args: [String] = [
+            "--audio-device", audioArg,
+            "--source-language", settings.source_language.isEmpty ? "ja" : settings.source_language,
+            "--target-language", settings.target_language.isEmpty ? "Chinese" : settings.target_language,
+            "--asr-engine", engine,
+            "--gummy-max-end-silence", "\(silence)",
+            "--aliyun-workspace-id", normalizedWorkspaceID(settings.aliyun_workspace_id),
+            "--aliyun-region", settings.aliyun_region.isEmpty ? "beijing" : settings.aliyun_region,
+            "--chunk-seconds", settings.chunk_seconds.isEmpty ? "1" : settings.chunk_seconds,
+            "--streaming-chunk-stride", "10",
+            "--streaming-encoder-lookback", "4",
+            "--streaming-decoder-lookback", "1",
+            "--translation-max-new-tokens", "72",
+            "--overlay-geometry", settings.overlay_geometry.isEmpty ? "1080x260+180+620" : settings.overlay_geometry,
+            "--overlay-window-mode", overlayMode,
+            "--overlay-font-size", "\(fontSize)",
+            "--overlay-font", normalizedFontFamily(settings.overlay_font),
+            "--overlay-color", preset.isGradient ? "#FFFFFF" : preset.hex,
+            "--overlay-style", preset.isGradient ? "gradient" : "solid",
+            "--overlay-hold-seconds", String(format: "%g", hold),
+            "--overlay-batch-min-chars", "80",
+            "--overlay-batch-max-chars", "170",
+            "--overlay-live-mode",
+            "--overlay-live-events", "3",
+            "--overlay-live-max-events", "20",
+            "--overlay-live-max-chars", "1200",
+            "--port", "\(port)",
+            "--work-dir", activeWorkDir.path,
+        ]
+
+        if (isBrowser && overlayMode != "alpha") || !settings.overlay_enabled {
+            args.append("--no-overlay")
+        }
+        args.append(settings.overlay_show_source ? "--overlay-show-source" : "--overlay-hide-source")
+        if engine == "qwen3.1-audio" {
+            if settings.core_name_decision {
+                args.append(contentsOf: ["--core-name-decision", "--term-decision-tier", "2"])
+            }
+            args.append(settings.chunk_commit ? "--chunk-commit" : "--no-chunk-commit")
+            args.append(settings.precision_hotwords ? "--precision-hotwords" : "--no-precision-hotwords")
+        }
+        let useVisual = settings.visual_enabled && engine != "paraformer-mt" && engine != "qwen3.1-audio"
+        args.append(useVisual ? "--visual-input" : "--no-visual-input")
+        if !settings.translate_enabled {
+            args.append(contentsOf: ["--translation-engine", "none"])
+        }
+        if engine == "paraformer-mt" || engine == "qwen3.1-audio" {
+            args.append(contentsOf: [
+                "--mt-model", settings.mt_model.isEmpty ? "qwen3.8-max" : settings.mt_model,
+                "--mt-mode", "reference",
+                settings.asr_backup ? "--asr-backup" : "--no-asr-backup",
+            ])
+        }
+
+        if includeHotwords {
+            let external = settings.hotwords.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !external.isEmpty {
+                let path = (external as NSString).expandingTildeInPath
+                args.append(contentsOf: ["--hotwords", path])
+            } else if let generated = writeSelectedHotwordsFile() {
+                args.append(contentsOf: ["--hotwords", generated.path])
+            }
+        }
+        return args
+    }
+
+    // MARK: - Lifecycle: Start / Stop / Preview / Audio Test
+
+    func startBackend() {
+        if isRunning { return }
+        stopPreview()
+        saveSettingsNow()
+        syncAppearanceFromSettings()
+        publishAppearance()
+
+        guard let (exe, prefix) = locateBackendCommand() else {
+            appendLog("找不到 LiveInterpreterBackend，请先执行 ./build_mac.sh 构建应用。", level: .error)
+            return
+        }
+        if apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            appendLog("请先在「音频与引擎」中填写阿里云百炼 API Key。", level: .error)
+            return
+        }
+
+        let extraArgs = buildBackendArguments(includeHotwords: true)
+        let proc = Process()
+        proc.executableURL = exe
+        proc.arguments = prefix + extraArgs
+        proc.environment = childEnvironment(includeSecrets: true)
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+
+        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
+            let lines = chunk.components(separatedBy: .newlines).filter { !$0.isEmpty }
+            DispatchQueue.main.async {
+                for line in lines {
+                    let level: LogEntry.Level
+                    if line.contains("ERROR") || line.contains("401") || line.contains("失败") || line.contains("Traceback") {
+                        level = .error
+                    } else if line.contains("WARN") || line.contains("重试") || line.contains("重连") {
+                        level = .warning
+                    } else {
+                        level = .info
+                    }
+                    self?.appendLog(line, level: level)
+                }
+            }
+        }
+
+        proc.terminationHandler = { [weak self] p in
+            pipe.fileHandleForReading.readabilityHandler = nil
+            DispatchQueue.main.async {
+                self?.isRunning = false
+                self?.backendProcess = nil
+                self?.pollTimer?.invalidate()
+                self?.pollTimer = nil
+                self?.backendStatus = p.terminationStatus == 0 ? "已停止" : "已退出 (\(p.terminationStatus))"
+                self?.appendLog("同传后台已停止（退出码 \(p.terminationStatus)）。", level: p.terminationStatus == 0 ? .info : .warning)
+            }
+        }
+
+        do {
+            try proc.run()
+            backendProcess = proc
+            isRunning = true
+            liveEvents = []
+            backendStatus = "启动中…"
+            appendLog("已启动同传引擎：\(settings.asr_engine) + \(settings.mt_model)，音源：\(settings.audio_device)")
+            startPollingEvents()
+        } catch {
+            appendLog("启动同传失败：\(error.localizedDescription)", level: .error)
+        }
+    }
+
+    func stopBackend() {
+        guard let proc = backendProcess else {
+            isRunning = false
+            backendStatus = "已停止"
+            return
+        }
+        let port = Int(settings.port) ?? 8765
+        if let url = URL(string: "http://127.0.0.1:\(port)/shutdown") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("edge-extension", forHTTPHeaderField: "X-Live-Interpreter")
+            req.timeoutInterval = 1.5
+            URLSession.shared.dataTask(with: req).resume()
+        }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1.5) {
+            if proc.isRunning {
+                proc.terminate()
+            }
+        }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 4.5) {
+            if proc.isRunning {
+                kill(proc.processIdentifier, SIGKILL)
+            }
+        }
+        appendLog("正在停止同传…")
+    }
+
+    func togglePreviewOverlay() {
+        if isPreviewRunning {
+            stopPreview()
+            return
+        }
+        syncAppearanceFromSettings()
+        publishAppearance()
+        guard let overlayBin = locateTool("SubtitleOverlay") else {
+            appendLog("找不到 tools/SubtitleOverlay。", level: .error)
+            return
+        }
+        let preset = MemberColorPreset.all.first { $0.label == settings.overlay_color } ?? MemberColorPreset.all[0]
+        let isDesktop = settings.overlay_mode == "桌面透明悬浮窗"
+        let geomFile = activeWorkDir.appendingPathComponent(isDesktop ? "overlay_window.json" : "alpha_window.json")
+        let proc = Process()
+        proc.executableURL = overlayBin
+        proc.arguments = [
+            "--preview",
+            "--geometry", settings.overlay_geometry.isEmpty ? "1080x260+180+620" : settings.overlay_geometry,
+            "--geometry-file", geomFile.path,
+            "--appearance-file", appearanceURL.path,
+            "--font", normalizedFontFamily(settings.overlay_font),
+            "--font-size", "\(max(15, Int(settings.overlay_font_size) ?? 32))",
+            "--color", preset.isGradient ? "#FFFFFF" : preset.hex,
+            "--style", preset.isGradient ? "gradient" : "solid",
+            "--opacity", "\(appearance.caption_opacity)",
+            "--title", isDesktop ? "Live Interpreter Overlay" : "Live Interpreter Subtitles",
+        ]
+        proc.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.isPreviewRunning = false
+                self?.previewProcess = nil
+            }
+        }
+        do {
+            try proc.run()
+            previewProcess = proc
+            isPreviewRunning = true
+            appendLog("已打开独立透明字幕预览窗（可拖动文字移动位置，右键可关闭）。")
+        } catch {
+            appendLog("打开预览窗失败：\(error.localizedDescription)", level: .error)
+        }
+    }
+
+    func stopPreview() {
+        if let proc = previewProcess, proc.isRunning {
+            proc.terminate()
+        }
+        previewProcess = nil
+        isPreviewRunning = false
+    }
+
+    func testAudioLevel() {
+        if isTestingAudio { return }
+        if settings.audio_device == Self.browserLabel {
+            audioTestSummary = "浏览器标签页模式需通过 Chrome/Edge 扩展注入音频，无法直接本机探测。"
+            audioTestActive = nil
+            return
+        }
+        guard let (exe, prefix) = locateBackendCommand() else {
+            audioTestSummary = "未找到后台执行程序。"
+            audioTestActive = false
+            return
+        }
+        isTestingAudio = true
+        audioTestSummary = "正在采样 3 秒音频…"
+        audioTestActive = nil
+
+        let args = prefix + buildBackendArguments(includeHotwords: false) + ["--test-audio"]
+        let env = childEnvironment(includeSecrets: false)
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let proc = Process()
+            proc.executableURL = exe
+            proc.arguments = args
+            proc.environment = env
+            let pipe = Pipe()
+            proc.standardOutput = pipe
+            proc.standardError = pipe
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                let text = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                let ok = proc.terminationStatus == 0
+                let summaryLine = text
+                    .components(separatedBy: .newlines)
+                    .last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.contains("DeprecationWarning") && !$0.contains("import audioop") })
+                    ?? (ok ? "音频输入活跃" : "未检测到声音或权限受限")
+                DispatchQueue.main.async {
+                    self?.isTestingAudio = false
+                    self?.audioTestActive = ok
+                    self?.audioTestSummary = summaryLine
+                    self?.appendLog("音量测试：\(summaryLine)", level: ok ? .info : .warning)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self?.isTestingAudio = false
+                    self?.audioTestActive = false
+                    self?.audioTestSummary = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    // MARK: - Live /events Polling
+
+    private func startPollingEvents() {
+        pollTimer?.invalidate()
+        let port = Int(settings.port) ?? 8765
+        guard let url = URL(string: "http://127.0.0.1:\(port)/events") else { return }
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
+            URLSession.shared.dataTask(with: url) { data, _, _ in
+                guard let data = data,
+                      let decoded = try? JSONDecoder().decode(EventsResponse.self, from: data) else {
+                    return
+                }
+                DispatchQueue.main.async {
+                    guard let self = self, self.isRunning else { return }
+                    if let s = decoded.status, !s.isEmpty {
+                        self.backendStatus = s
+                    }
+                    if let evs = decoded.events {
+                        self.liveEvents = Array(evs.suffix(30))
+                    }
+                }
+            }.resume()
+        }
+    }
+
+    // MARK: - Utility Actions
+
+    func copyTransparentOverlayURL() {
+        let port = Int(settings.port) ?? 8765
+        let url = "http://127.0.0.1:\(port)/overlay"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url, forType: .string)
+        appendLog("已复制 OBS 透明浏览器源地址：\(url)")
+    }
+
+    func openSubtitleWebPage() {
+        let port = Int(settings.port) ?? 8765
+        if let url = URL(string: "http://127.0.0.1:\(port)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openExtensionFolder() {
+        if let dir = locateExtensionDir() {
+            NSWorkspace.shared.activateFileViewerSelecting([dir])
+            appendLog("已在访达打开扩展目录：\(dir.path)（在 chrome://extensions 或 edge://extensions 开启开发者模式加载即可）")
+        } else {
+            appendLog("未找到浏览器扩展目录。", level: .warning)
+        }
+    }
+
+    func openRuntimeFolder() {
+        NSWorkspace.shared.open(activeWorkDir)
+    }
+
+    func chooseWorkDir() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = activeWorkDir
+        if panel.runModal() == .OK, let url = panel.url {
+            settings.work_dir = url.path
+            scheduleSave()
+        }
+    }
+
+    func chooseExternalHotwordsFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.plainText, .json]
+        if panel.runModal() == .OK, let url = panel.url {
+            settings.hotwords = url.path
+            scheduleSave()
+            loadHotwordEditorContent()
+            appendLog("已选择外部热词表：\(url.path)")
+        }
+    }
+
+    func resetAppearanceDefaults() {
+        appearance = SubtitleAppearanceSettings()
+        settings.overlay_color = "默认（白色）"
+        settings.overlay_font = "苹方（推荐）"
+        settings.overlay_font_size = "32"
+        settings.overlay_hold_seconds = "8"
+        settings.overlay_show_source = false
+        scheduleSave()
+        appendLog("已恢复默认字幕外观。")
+    }
+
+    func appendLog(_ message: String, level: LogEntry.Level = .info) {
+        let entry = LogEntry(
+            timestamp: timeFormatter.string(from: Date()),
+            message: message,
+            level: level
+        )
+        logs.append(entry)
+        if logs.count > 400 {
+            logs.removeFirst(logs.count - 400)
+        }
+    }
+}

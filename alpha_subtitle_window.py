@@ -1,8 +1,15 @@
-"""Windows subtitle surface with real premultiplied per-pixel alpha (no color key)."""
+"""Per-pixel alpha subtitle surface (Windows GDI+ / macOS native AppKit+CoreText)."""
 from __future__ import annotations
 
 import ctypes as C
 from ctypes import wintypes as W
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
 
 import overlay_style
 import subtitle_appearance
@@ -513,7 +520,229 @@ class AlphaSurface:
             self.token.value = 0
 
 
+def _macos_overlay_helper() -> Path:
+    here = Path(__file__).resolve().parent
+    candidates = [
+        here / "tools" / "SubtitleOverlay",
+        here / "SubtitleOverlay",
+    ]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "tools" / "SubtitleOverlay")
+    exe_dir = Path(sys.executable).resolve().parent
+    candidates.extend([
+        exe_dir / "tools" / "SubtitleOverlay",
+        exe_dir.parent / "Resources" / "tools" / "SubtitleOverlay",
+        exe_dir.parent.parent / "Resources" / "tools" / "SubtitleOverlay",
+    ])
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
+
+
+def _estimate_text_width(text: str, font_size: float) -> float:
+    """Approximate display width in points for CJK/ASCII packing in macOS helper."""
+    width = 0.0
+    for ch in text:
+        code = ord(ch)
+        if code < 128:
+            width += font_size * 0.54
+        else:
+            width += font_size * 1.02
+    return width
+
+
+def _run_macos_alpha_subtitle_window(args, state, stop_event):
+    from live_interpreter import compose_live_units, load_overlay_geometry
+
+    helper = _macos_overlay_helper()
+    if not helper.is_file():
+        raise RuntimeError(f"找不到 macOS 透明字幕组件：{helper}（请运行 ./build_mac.sh 编译 tools/SubtitleOverlay）")
+
+    is_desktop = getattr(args, "overlay_window_mode", "alpha") == "desktop"
+    geom_filename = "overlay_window.json" if is_desktop else "alpha_window.json"
+    geom_path = Path(args.work_dir) / geom_filename
+    appearance_path = (
+        subtitle_appearance.path_from_env()
+        or Path(args.work_dir) / subtitle_appearance.FILENAME
+    )
+    live_appearance = subtitle_appearance.LiveAppearance(appearance_path)
+    width, height, x, y = load_overlay_geometry(geom_path, args.overlay_geometry)
+    font_size = max(15, int(getattr(args, "overlay_font_size", 32)))
+    color = overlay_style.normalize(getattr(args, "overlay_color", "#FFFFFF"))
+    style = getattr(args, "overlay_style", "solid")
+    font_family = overlay_style.resolve_font_for_platform(getattr(args, "overlay_font", "PingFang SC"))
+    rows = max(1, int(getattr(args, "overlay_rows", 4)))
+    is_preview = bool(getattr(args, "preview_overlay", False))
+
+    default_opacity = 78 if is_desktop else 0
+    cmd = [
+        str(helper),
+        "--geometry", f"{width}x{height}{x:+d}{y:+d}",
+        "--geometry-file", str(geom_path),
+        "--font", font_family,
+        "--font-size", str(font_size),
+        "--color", color,
+        "--style", style,
+        "--opacity", str(default_opacity),
+        "--title", "Live Interpreter Subtitles" if not is_desktop else "Live Interpreter Overlay",
+    ]
+    if appearance_path and appearance_path.exists():
+        cmd.extend(["--appearance-file", str(appearance_path)])
+    if bool(getattr(args, "overlay_show_source", False)) and is_desktop:
+        cmd.append("--show-source")
+    if is_preview:
+        cmd.append("--preview")
+
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+
+    def _watch_stdout() -> None:
+        if not proc.stdout:
+            return
+        for raw in proc.stdout:
+            try:
+                msg = json.loads(raw)
+                if isinstance(msg, dict) and msg.get("event") == "closed":
+                    stop_event.set()
+                    return
+            except ValueError:
+                continue
+
+    threading.Thread(target=_watch_stdout, name="macos-overlay-watch", daemon=True).start()
+
+    hold_state = {"key": "", "until": 0.0}
+    last_sent = None
+    try:
+        if is_preview:
+            while not stop_event.is_set() and proc.poll() is None:
+                time.sleep(0.15)
+            return
+
+        while not stop_event.is_set() and proc.poll() is None:
+            snapshot = state.snapshot()
+            now = float(snapshot["monotonic_now"])
+            events = snapshot["events"]
+            units = compose_live_units(
+                events, rows, args.overlay_hold_seconds,
+                args.overlay_live_max_chars, now=now,
+                merge_short_chars=int(getattr(args, "overlay_merge_short_chars", 4)),
+            )
+            hold_ms = max(0, int(getattr(args, "overlay_final_hold_ms", 1200)))
+            finals = [unit for unit in units if bool(unit.get("final"))]
+            if hold_state["key"] and now < hold_state["until"]:
+                keep = []
+                found = False
+                for unit in units:
+                    keep.append(unit)
+                    if str(unit.get("key") or "") == hold_state["key"]:
+                        found = True
+                        break
+                if found:
+                    units = keep
+            elif finals:
+                latest_final = finals[-1]
+                latest_key = str(latest_final.get("key") or "")
+                if latest_key != hold_state["key"]:
+                    hold_state["key"] = latest_key
+                    hold_state["until"] = now + hold_ms / 1000.0
+            elif hold_state["key"] and now >= hold_state["until"]:
+                hold_state["key"] = ""
+
+            settings = dict(live_appearance.refresh())
+            if not appearance_path.exists():
+                settings["caption_opacity"] = default_opacity
+                settings["overlay_show_source"] = bool(getattr(args, "overlay_show_source", False)) and is_desktop
+
+            active_font_size = max(15, int(settings.get("overlay_font_size") or font_size))
+            width_scale = max(0.5, min(1.8, float(settings.get("caption_width", 100)) / 100.0))
+            usable_width = max(120.0, (width - 48.0) / width_scale)
+
+            packed = subtitle_view.pack_lines(
+                units,
+                lambda txt: _estimate_text_width(txt, float(active_font_size)),
+                usable_width,
+                rows,
+            )
+            line_payloads = []
+            for b_idx, block in enumerate(packed):
+                is_newest_block = (b_idx == len(packed) - 1)
+                blines = list(block.get("lines") or [])
+                hb = int(block.get("heartbeat") or 0)
+                for l_idx, line_text in enumerate(blines):
+                    line_payloads.append({
+                        "text": str(line_text),
+                        "newest": is_newest_block,
+                        "heartbeat": hb if (is_newest_block and l_idx == len(blines) - 1) else 0,
+                    })
+
+            show_src = bool(settings.get("overlay_show_source", False)) if is_desktop else False
+            source_text = ""
+            if show_src and events:
+                latest_ev = events[-1]
+                source_text = str(latest_ev.get("source") or "").strip()
+
+            signature = (
+                subtitle_view.unit_signature(units),
+                source_text,
+                live_appearance.revision,
+                tuple((lp["text"], lp["newest"], lp["heartbeat"]) for lp in line_payloads),
+            )
+            if signature != last_sent:
+                payload = {
+                    "lines": line_payloads,
+                    "source": source_text,
+                    "appearance": settings,
+                }
+                if proc.stdin:
+                    try:
+                        proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+                        proc.stdin.flush()
+                    except OSError:
+                        break
+                last_sent = signature
+            time.sleep(0.1)
+    finally:
+        if proc.poll() is None:
+            if proc.stdin:
+                try:
+                    proc.stdin.write('{"quit":true}\n')
+                    proc.stdin.flush()
+                    proc.stdin.close()
+                except OSError:
+                    pass
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=1.5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+        if proc.returncode and not stop_event.is_set():
+            err_msg = ""
+            if proc.stderr:
+                try:
+                    err_msg = proc.stderr.read().strip()
+                except OSError:
+                    pass
+            if err_msg:
+                raise RuntimeError(f"macOS 字幕窗口异常退出：{err_msg}")
+
+
 def run_alpha_subtitle_window(args, state, stop_event):
+    if sys.platform == "darwin":
+        _run_macos_alpha_subtitle_window(args, state, stop_event)
+        return
     import tkinter as tk
     from live_interpreter import (compose_live_units, load_overlay_geometry,
                                   save_overlay_geometry, run_subtitle_mainloop,

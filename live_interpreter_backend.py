@@ -33,6 +33,14 @@ def main() -> int:
         return runtime_safety.guard("qwen-live", qwen_livetranslate_worker.main, args[1:])
     if args[:1] == ["--gummy-worker"]:
         return runtime_safety.guard("gummy", gummy_realtime_worker.main, args[1:])
+    if args[:1] == ["--write-selected-hotwords"] and len(args) >= 2:
+        from pathlib import Path
+        import hotword_groups
+        out_path = Path(args[1])
+        groups = [g.strip() for g in (args[2] if len(args) >= 3 else "").split(",") if g.strip()]
+        config = hotword_groups.write_selected(out_path, groups)
+        print(f"OK pairs={len(config.pairs)} asr={len(config.asr_terms())}", flush=True)
+        return 0
     return runtime_safety.guard("backend-main", live_interpreter.main, args)
 
 

@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 .packenv/
 .packenv311/
+.venv/
+.venv312/
 .whisperenv/
 build/
 dist/
@@ -28,3 +30,11 @@ audio_probe_*/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Benchmark data and run output (large, downloadable: bench/download_data.py)
+bench/data/gold-v0.3/audio/
+bench/data/gold-v0.3/*.wav
+bench/data/audio/
+bench/data/audio_1h/
+bench/data/v0.4-full/
+bench/runs/

@@ -57,6 +57,7 @@ import json
 import logging
 import os
 import re
+import sys
 import tempfile
 import time
 import unicodedata
@@ -228,8 +229,25 @@ class HotwordError(ValueError):
     """Invalid or unreadable hotword file."""
 
 
+def _hotword_asset(filename: str) -> Path:
+    candidates = [Path(__file__).resolve().parent / "hotwords" / filename]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "hotwords" / filename)
+    exe_dir = Path(sys.executable).resolve().parent
+    candidates.extend([
+        exe_dir / "hotwords" / filename,
+        exe_dir.parent / "Resources" / "hotwords" / filename,
+        exe_dir.parent.parent / "Resources" / "hotwords" / filename,
+    ])
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
+
+
 def builtin_path() -> Path:
-    return Path(__file__).resolve().parent / "hotwords" / "yumemita_bangdream_strict.txt"
+    return _hotword_asset("yumemita_bangdream_strict.txt")
 
 
 def normalize_workspace_id(value: str) -> str:
@@ -261,7 +279,7 @@ def normalize_workspace_id(value: str) -> str:
 
 def expanded_path() -> Path:
     """Opt-in expanded branch list (other bands, game cast, family gags)."""
-    return Path(__file__).resolve().parent / "hotwords" / "yumemita_bangdream.txt"
+    return _hotword_asset("yumemita_bangdream.txt")
 
 
 @dataclass(frozen=True)
