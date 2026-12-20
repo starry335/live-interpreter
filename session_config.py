@@ -36,6 +36,11 @@ LOOPBACK_LABEL_WINDOWS = "默认电脑声音 (WASAPI Loopback)"
 LOOPBACK_LABEL_MACOS = "默认电脑声音 (macOS 系统音频)"
 EDGE_TAB_LABEL_WINDOWS = "Edge 当前标签页 (浏览器扩展)"
 EDGE_TAB_LABEL_MACOS = "Chrome/Edge 当前标签页 (浏览器扩展)"
+#: The product default recogniser: Qwen3.1 with Paraformer armed as the backup.
+#: One constant so the backend CLI, the Tk shell and the macOS app cannot start
+#: from different engines.
+DEFAULT_ENGINE = "qwen3.1-audio"
+
 LOOPBACK_DEVICE = "__wasapi_loopback__"
 EDGE_TAB_DEVICE = "__edge_tab_audio__"
 
@@ -82,7 +87,9 @@ _SETTINGS: Tuple[SettingSpec, ...] = (
     SettingSpec("audio_device", "str", "", label="音频设备"),
     SettingSpec("source_language", "str", "auto", ("ja", "auto", "en", "zh", "ko", "yue")),
     SettingSpec("target_language", "str", "Chinese"),
-    SettingSpec("asr_engine", "str", "paraformer-mt",
+    # Product default: Qwen3.1 as the main recogniser with Paraformer armed as
+    # the backup; a workspace id is expected in the normal setup.
+    SettingSpec("asr_engine", "str", "qwen3.1-audio",
                 tuple(engine_pairing.ENGINE_LABELS), label="识别引擎"),
     SettingSpec("asr_backup_engine", "str", "paraformer-mt", label="备用识别引擎"),
     SettingSpec("mt_model", "str", "qwen3.8-max", label="翻译模型"),
@@ -238,9 +245,14 @@ def normalize(raw: Dict[str, object], platform: Optional[str] = None) -> Normali
     hold = min(MAX_HOLD, max(MIN_HOLD, _as_float(settings["overlay_hold_seconds"], 8.0)))
     chunk_seconds = _as_float(settings["chunk_seconds"], 1.0)
 
+    stored_backup = str(settings["asr_backup_engine"] or "")
     backup_requested = bool(settings["asr_backup"])
-    backup_engine = resolve_backup_engine(
-        engine, str(settings["asr_backup_engine"] or ""))
+    backup_engine = resolve_backup_engine(engine, stored_backup)
+    if not stored_backup and backup_engine:
+        # "Never chosen" is not "chosen and switched off": the product default is
+        # Paraformer as the backup, so a fresh pairing must come up armed instead
+        # of showing 无 while a legal default exists.
+        backup_requested = True
     if backup_requested and not backup_engine:
         notes.append("当前主引擎没有可用的备用引擎，已关闭自动热备。")
 

@@ -13,6 +13,8 @@ final class BackendController: ObservableObject {
     @Published var settings = AppSettings()
     @Published var appearance = SubtitleAppearanceSettings()
     @Published var apiKey: String = ""
+    /// Keychain reference for the stored key; the secret itself is fetched lazily.
+    var storedKeyToken: String = ""
     @Published var isRunning: Bool = false
     @Published var isPreviewRunning: Bool = false
     @Published var isTestingAudio: Bool = false
@@ -227,6 +229,17 @@ final class BackendController: ObservableObject {
     /// preference comes back when a backup is possible again.
     func reconcileEngineSelection() {
         let options = backupOptions(main: settings.asr_engine)
+        // "Never chosen" is not "chosen and switched off": a fresh pairing comes
+        // up armed with the published default instead of showing 无 while a
+        // legal default exists.
+        if settings.backupEngine.isEmpty, !options.isEmpty {
+            let fallback = defaultBackup(main: settings.asr_engine)
+            if !fallback.isEmpty {
+                settings.backupEngine = fallback
+                settings.asr_backup = true
+                backupForced = false
+            }
+        }
         // A Paraformer main still has a worker-side backup: the public endpoint,
         // i.e. the same engine against a different endpoint. It is not a
         // dropdown choice, but the switch must stay armed (the Python launcher
@@ -497,21 +510,27 @@ final class BackendController: ObservableObject {
         appendLog("Live Interpreter macOS v\(Self.appVersion) 已就绪。")
     }
 
-    /// Read the API key off the main thread and report failure instead of hanging.
-    private func loadSecretInBackground(token: String) {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let key = KeychainStore.load(token: token)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if key.isEmpty {
-                    self.appendLog("未能读取钥匙串中的 API Key（系统可能要求授权）。"
-                                   + "请在「音频与引擎」重新填写一次即可。", level: .warning)
-                } else if self.apiKey.isEmpty {
-                    self.apiKey = key
-                }
-            }
+    /// Read the stored key on demand, at the moment a session needs it.
+    ///
+    /// Returns false when the Keychain refused (locked or the user dismissed the
+    /// prompt); the caller then asks the user to re-enter it rather than starting
+    /// a session that cannot translate.
+    @discardableResult
+    func ensureApiKey() -> Bool {
+        if !apiKey.isEmpty { return true }
+        guard !storedKeyToken.isEmpty else { return false }
+        let key = KeychainStore.load(token: storedKeyToken)
+        if key.isEmpty {
+            appendLog("未能从钥匙串读取 API Key（系统可能要求授权）。"
+                      + "请在「音频与引擎」重新填写一次。", level: .warning)
+            return false
         }
+        apiKey = key
+        return true
     }
+
+    /// True when a key exists but has not been unlocked in this run yet.
+    var hasStoredApiKey: Bool { apiKey.isEmpty && !storedKeyToken.isEmpty }
 
     func loadAllSettings() {
         let decoder = JSONDecoder()
@@ -523,13 +542,12 @@ final class BackendController: ObservableObject {
             } else if settings.audio_device == "Edge 当前标签页 (浏览器扩展)" {
                 settings.audio_device = Self.browserLabel
             }
-            if !loaded.api_key_dpapi.isEmpty {
-                // Never block startup on a secret.  Re-signing the bundle (any
-                // rebuild) invalidates the Keychain ACL, and reading it then
-                // raises a system password prompt -- synchronously, before the
-                // window exists, so the app looked hung instead of starting.
-                loadSecretInBackground(token: loaded.api_key_dpapi)
-            }
+            // The key is NOT read here on purpose. Launching the app must not
+            // require a secret: any rebuild changes the signature, which
+            // invalidates the Keychain ACL, and macOS then raises a login
+            // password prompt at startup. The key is read when a session
+            // actually needs it (see ensureApiKey()).
+            storedKeyToken = loaded.api_key_dpapi
         }
         if settings.work_dir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             settings.work_dir = defaultRuntimeURL.path
@@ -1005,6 +1023,11 @@ final class BackendController: ObservableObject {
         guard let (exe, prefix) = locateBackendCommand() else {
             appendLog("找不到 LiveInterpreterBackend，请先执行 ./build_mac.sh 构建应用。", level: .error)
             return
+        }
+        // Only now is the secret actually needed, so only now may the Keychain
+        // prompt appear.
+        if !usesLocalEngineOnly {
+            _ = ensureApiKey()
         }
         if apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            !usesLocalEngineOnly {

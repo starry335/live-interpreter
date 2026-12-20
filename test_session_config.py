@@ -435,3 +435,71 @@ class ShellStaysThinTests(unittest.TestCase):
         for stale in ("static let backupCapable", "static let mainChoices",
                       "static let defaultBackup", "static let asrHotwordEngines"):
             self.assertNotIn(stale, models, stale)
+
+
+class ProductDefaultTests(unittest.TestCase):
+    """The shipping defaults, pinned in one place.
+
+    Product decision: Qwen3.1 as the main recogniser, Paraformer armed as the
+    automatic backup, qwen3.8-max as the translation model. Everything else
+    keeps its previous default.
+    """
+
+    def test_a_fresh_install_comes_up_on_the_product_defaults(self):
+        settings = config.normalize({}).settings
+        self.assertEqual(settings["asr_engine"], "qwen3.1-audio")
+        self.assertEqual(settings["asr_backup_engine"], "paraformer-mt")
+        self.assertTrue(settings["asr_backup"], "the backup ships armed")
+        self.assertEqual(settings["mt_model"], "qwen3.8-max")
+
+    def test_the_three_entry_points_start_from_the_same_engine(self):
+        import importlib
+        import live_interpreter
+        launcher = importlib.import_module("live_interpreter_launcher")
+
+        self.assertEqual(live_interpreter.parse_args(
+            ["--audio-device", "x"]).asr_engine, config.DEFAULT_ENGINE)
+        self.assertEqual(launcher.MAIN_ENGINE_CHOICES[0:1] != (), True)
+        # The Tk shell reads DEFAULT_ENGINE rather than spelling its own value.
+        source = (ROOT / "live_interpreter_launcher.py").read_text(encoding="utf-8")
+        self.assertIn("session_config.DEFAULT_ENGINE", source)
+
+    def test_the_macos_defaults_match(self):
+        models = (ROOT / "macos/LiveInterpreterMac/Models.swift").read_text(encoding="utf-8")
+        self.assertIn('var asr_engine: String = "qwen3.1-audio"', models)
+        self.assertIn('var mt_model: String = "qwen3.8-max"', models)
+        self.assertIn("var asr_backup: Bool = true", models)
+
+    def test_other_defaults_are_unchanged(self):
+        settings = config.normalize({}).settings
+        self.assertEqual(settings["source_language"], "auto")
+        self.assertEqual(settings["target_language"], "Chinese")
+        self.assertEqual(settings["aliyun_region"], "beijing")
+        self.assertEqual(settings["gummy_max_end_silence"], "500")
+        self.assertTrue(settings["translate_enabled"])
+        self.assertTrue(settings["overlay_enabled"])
+
+
+class DefaultWiringTests(unittest.TestCase):
+    """Startup must never require a secret.
+
+    Every rebuild changes the bundle signature, which invalidates the Keychain
+    ACL; reading the key at launch therefore raised a login-password prompt
+    before the window existed, and the app looked hung. The secret is read when a
+    session needs it.
+    """
+
+    def test_the_macos_app_does_not_read_the_key_at_launch(self):
+        controller = (ROOT / "macos/LiveInterpreterMac/BackendController.swift").read_text(
+            encoding="utf-8")
+        load = controller[controller.index("func loadAllSettings()"):
+                          controller.index("func loadAllSettings()") + 2200]
+        self.assertNotIn("KeychainStore.load", load)
+        self.assertIn("storedKeyToken = loaded.api_key_dpapi", load)
+
+    def test_the_key_is_read_when_a_session_starts(self):
+        controller = (ROOT / "macos/LiveInterpreterMac/BackendController.swift").read_text(
+            encoding="utf-8")
+        start = controller[controller.index("func startBackend()"):
+                           controller.index("func startBackend()") + 2200]
+        self.assertIn("ensureApiKey()", start)

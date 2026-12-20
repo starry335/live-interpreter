@@ -3534,7 +3534,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         "--asr-engine",
         choices=[*QWEN_LIVE_MODELS, "gummy", "paraformer-mt", "qwen3.1-audio",
                  "local-asr", "streaming", "sensevoice"],
-        default="paraformer-mt",
+        default=session_config.DEFAULT_ENGINE,
     )
     parser.add_argument(
         "--asr-backup-engine",

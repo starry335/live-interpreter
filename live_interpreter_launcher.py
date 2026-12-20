@@ -368,7 +368,8 @@ class Launcher:
         self.audio_device = StringVar()
         self.source_language = StringVar(value="ja")
         self.target_language = StringVar(value="Chinese")
-        self.asr_engine = StringVar(value=os.environ.get("LIVE_INTERPRETER_ASR_ENGINE", "paraformer-mt"))
+        self.asr_engine = StringVar(value=os.environ.get(
+            "LIVE_INTERPRETER_ASR_ENGINE", session_config.DEFAULT_ENGINE))
         self.mt_model = StringVar(value=os.environ.get("LIVE_INTERPRETER_MT_MODEL", "qwen3.8-max"))
         self.aliyun_api_key = StringVar(value=os.environ.get("DASHSCOPE_API_KEY", ""))
         self.aliyun_workspace_id = StringVar(
