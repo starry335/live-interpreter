@@ -1533,6 +1533,32 @@ class Launcher:
             return False
         return self.prepare_local_engine()
 
+    def _open_download_window(self, destination: Path) -> Toplevel:
+        """Progress window for the one-click local engine install.
+
+        ``prepare_local_engine`` polls ``window.bar``/``window.status``/
+        ``window.close_button``/``winfo_exists``; this is the only place those
+        attributes are created, so the two must stay together.
+        """
+        window = Toplevel(self.root)
+        window.title("安装本地识别引擎")
+        window.geometry("520x190")
+        window.resizable(False, False)
+        window.transient(self.root)
+        ttk.Label(window, text="正在下载运行环境与模型权重（约 330 MB）",
+                  font=("Microsoft YaHei UI", 13, "bold")).pack(anchor="w", padx=18, pady=(16, 4))
+        ttk.Label(window, text=f"安装位置：{destination}", foreground="#6B7280",
+                  wraplength=480, justify=LEFT).pack(anchor="w", padx=18)
+        window.bar = ttk.Progressbar(window, mode="determinate", maximum=100)
+        window.bar.pack(fill="x", padx=18, pady=12)
+        window.status = ttk.Label(window, text="准备中…", wraplength=480, justify=LEFT)
+        window.status.pack(anchor="w", padx=18)
+        window.close_button = ttk.Button(window, text="安装中…", state="disabled",
+                                         command=window.destroy)
+        window.close_button.pack(side="right", padx=18, pady=12)
+        window.protocol("WM_DELETE_WINDOW", lambda: None)
+        return window
+
     def prepare_local_engine(self) -> bool:
         """Run the packaged installer in a child process and mirror its progress."""
         window = self._open_download_window(local_asr_model_dir().parent)

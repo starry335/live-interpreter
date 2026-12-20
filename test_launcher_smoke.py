@@ -72,3 +72,56 @@ class TkShellTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LocalEngineDownloadWindowTests(unittest.TestCase):
+    """The Tk download window must exist: the installer polls its attributes.
+
+    The call site shipped without the method -- the launcher raised
+    AttributeError the moment a Windows user without the local runtime clicked
+    "安装本地识别引擎", which is the only way to get that engine on Windows.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import tkinter  # noqa: F401
+        except Exception as exc:  # pragma: no cover
+            raise unittest.SkipTest(f"tkinter unavailable: {exc}")
+        import live_interpreter_launcher as launcher
+        import launcher_settings
+        cls.launcher = launcher
+        cls._tmp = tempfile.TemporaryDirectory()
+        try:
+            with mock.patch.object(launcher_settings, "app_data_dir",
+                                   lambda: pathlib.Path(cls._tmp.name)):
+                cls.app = launcher.Launcher()
+        except Exception as exc:  # pragma: no cover
+            raise unittest.SkipTest(f"Tk cannot open a display here: {exc}")
+        cls.app.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            cls.app.root.destroy()
+        except Exception:
+            pass
+        cls._tmp.cleanup()
+
+    def test_the_window_exposes_the_attributes_the_installer_polls(self):
+        window = self.app._open_download_window(pathlib.Path("/tmp/li-install"))
+        try:
+            for attribute in ("bar", "status", "close_button"):
+                self.assertTrue(hasattr(window, attribute), attribute)
+            self.assertEqual(str(window.close_button["state"]), "disabled")
+        finally:
+            window.destroy()
+
+    def test_every_widget_attribute_used_by_the_installer_exists(self):
+        source = (pathlib.Path(__file__).resolve().parent
+                  / "live_interpreter_launcher.py").read_text(encoding="utf-8")
+        install = source[source.index("def prepare_local_engine(self)"):
+                         source.index("def prepare_local_engine(self)") + 2600]
+        for attribute in ("bar", "status", "close_button"):
+            self.assertIn(f"window.{attribute}", install)
+        self.assertIn("def _open_download_window", source)
