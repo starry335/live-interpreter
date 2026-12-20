@@ -65,6 +65,9 @@ def main() -> int:
             return 1
         print(json.dumps({"event": "done", **info}), flush=True)
         return 0
+    if args[:1] == ["--supervisor"]:
+        import session_supervisor
+        return runtime_safety.guard("supervisor", session_supervisor.main, args[1:])
     if args[:1] == ["--verify-local-runtime"]:
         import json
         import local_runtime
