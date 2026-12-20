@@ -120,6 +120,16 @@ final class BackendController: ObservableObject {
         proc.waitUntilExit()
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let caps = object["capabilities"] as? [String: Any] else { return }
+        if let features = object["features"] as? [String: Any] {
+            var matrix: [String: [String]] = [:]
+            for (name, value) in features {
+                if let entry = value as? [String: Any],
+                   let engines = entry["engines"] as? [String] {
+                    matrix[name] = engines
+                }
+            }
+            featureMatrix = matrix
+        }
         localEngineAvailable = (caps["local_engine"] as? Bool) ?? true
         localEngineReason = (caps["local_engine_reason"] as? String) ?? ""
         if !localEngineAvailable,
@@ -128,6 +138,22 @@ final class BackendController: ObservableObject {
             reconcileEngineSelection()
             scheduleSave()
         }
+    }
+
+    // MARK: - Feature capability matrix
+
+    /// feature name -> engines that implement it, as published by the schema.
+    @Published var featureMatrix: [String: [String]] = [:]
+
+    func featureSupported(_ feature: String) -> Bool {
+        guard let engines = featureMatrix[feature] else { return true }
+        return engines.contains(settings.asr_engine)
+    }
+
+    func featureHelp(_ feature: String) -> String {
+        guard let engines = featureMatrix[feature], !engines.isEmpty else { return "" }
+        if engines.contains(settings.asr_engine) { return "" }
+        return "当前引擎不支持该功能（仅 \(engines.joined(separator: "、")) 支持）"
     }
 
     /// Keep the backup switch honest across engine changes.

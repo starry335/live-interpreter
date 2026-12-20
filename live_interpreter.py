@@ -26,6 +26,7 @@ from typing import BinaryIO, Dict, Iterable, List, Optional, Tuple
 import hotwords
 import overlay_style
 import runtime_safety
+import session_config
 import subtitle_lines
 import subtitle_appearance
 import subtitle_units
@@ -3643,6 +3644,15 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 def main(argv: Optional[List[str]] = None) -> int:
     configure_environment()
     args = parse_args(argv)
+    # One capability matrix decides what an engine implements; anything ticked
+    # that this engine cannot honour is reported here rather than silently
+    # ignored (the UI greys it out too, but scripts reach this path directly).
+    for warning in session_config.unsupported_warnings({
+            "asr_engine": args.asr_engine,
+            "core_name_decision": bool(getattr(args, "core_name_decision", False)),
+            "chunk_commit": bool(getattr(args, "chunk_commit", False)),
+            "precision_hotwords": bool(getattr(args, "precision_hotwords", False))}):
+        print(f"[warn] {warning}", file=sys.stderr, flush=True)
     glossary_path = args.hotwords or args.hotwords_file
     if glossary_path and not args.preview_overlay:
         try:

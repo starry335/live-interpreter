@@ -302,3 +302,56 @@ class CapabilityTests(unittest.TestCase):
         payload = json.loads(proc.stdout.strip().splitlines()[-1])
         self.assertIn("capabilities", payload)
         self.assertIn("local_engine", payload["capabilities"])
+
+
+class CapabilityMatrixTests(unittest.TestCase):
+    """One table answers "does this engine implement X" for every surface.
+
+    Before it, each UI decided on its own (or not at all), so ticking 专名判定层
+    with Paraformer silently disabled the low-false-alarm guard.
+    """
+
+    def test_the_matrix_covers_every_engine(self):
+        equipped = {engine for engines, _ in config.FEATURES.values() for engine in engines}
+        for engine in engine_pairing.ENGINE_LABELS:
+            self.assertIn(engine, equipped, f"{engine} implements nothing")
+
+    def test_decision_is_pinned_to_the_engine_that_runs_it(self):
+        self.assertTrue(config.engine_supports("qwen3.1-audio", "decision"))
+        self.assertFalse(config.engine_supports("paraformer-mt", "decision"))
+        self.assertFalse(config.engine_supports("local-asr", "decision"))
+
+    def test_ticked_but_unsupported_features_are_reported(self):
+        warnings = config.unsupported_warnings({
+            "asr_engine": "paraformer-mt", "core_name_decision": True,
+            "chunk_commit": False, "precision_hotwords": False})
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("专名判定层", warnings[0])
+        self.assertIn("paraformer-mt", warnings[0])
+
+    def test_nothing_is_reported_when_the_engine_supports_it(self):
+        self.assertEqual(config.unsupported_warnings({
+            "asr_engine": "qwen3.1-audio", "core_name_decision": True,
+            "chunk_commit": True, "precision_hotwords": True}), [])
+
+    def test_eligibility_reflects_the_matrix(self):
+        flags = config.flag_eligibility({"asr_engine": "local-asr"})
+        self.assertFalse(flags["decision"])
+        self.assertFalse(flags["chunk_commit"])
+        flags = config.flag_eligibility({"asr_engine": "qwen3.1-audio"})
+        self.assertTrue(flags["decision"])
+
+    def test_schema_publishes_the_matrix_for_the_uis(self):
+        schema = config.schema()
+        self.assertIn("decision", schema["features"])
+        self.assertEqual(schema["features"]["decision"]["engines"], ["qwen3.1-audio"])
+
+    def test_the_backend_announces_unsupported_toggles(self):
+        # A script that starts the backend directly must see the same warning
+        # the GUI shows, and it must not depend on the cloud loop being reached.
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "live_interpreter.py"),
+             "--asr-engine", "paraformer-mt", "--audio-device", "__missing__",
+             "--core-name-decision", "--test-audio"],
+            capture_output=True, text=True, timeout=90, cwd=str(ROOT))
+        self.assertIn("专名判定层", (result.stdout or "") + (result.stderr or ""))

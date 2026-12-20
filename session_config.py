@@ -132,6 +132,8 @@ def schema(platform: Optional[str] = None) -> Dict[str, object]:
             "hotword_capable": list(engine_pairing.ASR_HOTWORD_ENGINES),
             "labels": dict(engine_pairing.ENGINE_LABELS),
         },
+        "features": {name: {"engines": list(entry[0]), "label": entry[1]}
+                     for name, entry in FEATURES.items()},
         "labels": {
             "loopback": loopback_label(platform),
             "edge_tab": edge_tab_label(platform),
@@ -394,6 +396,59 @@ def build_backend_argv(normalized: Normalized, *,
     return argv
 
 
+#: One table for "which engine actually implements which feature".
+#:
+#: The system has several frontends, recognisers, a decision model and several
+#: translation models; before this table each surface answered "is X supported"
+#: differently (or not at all), so a checkbox could be ticked and silently do
+#: nothing.  Everything now derives from here: the UI greys controls out, the
+#: backend logs a warning, and the schema publishes the matrix.
+#:
+#: value = (engines that implement it, user-facing label)
+FEATURES: Dict[str, Tuple[Tuple[str, ...], str]] = {
+    "asr_hotwords": (engine_pairing.ASR_HOTWORD_ENGINES, "ASR 热词注入"),
+    "decision": (("qwen3.1-audio",), "专名判定层（低虚警）"),
+    "chunk_commit": (("qwen3.1-audio",), "分块即时上屏"),
+    "precision_hotwords": (("qwen3.1-audio",), "精确热词模式"),
+    "translation": (("paraformer-mt", "qwen3.1-audio", "local-asr"), "翻译"),
+    "visual": (("gummy", "sensevoice", "streaming"), "扩展画面辅助"),
+}
+
+#: Settings that request a feature, so a mismatch can be reported.
+FEATURE_SWITCHES: Dict[str, str] = {
+    "decision": "core_name_decision",
+    "chunk_commit": "chunk_commit",
+    "precision_hotwords": "precision_hotwords",
+}
+
+
+def engine_supports(engine: str, feature: str) -> bool:
+    if feature == "backup":
+        return bool(backup_engine_for(engine))
+    entry = FEATURES.get(feature)
+    return bool(entry) and engine in entry[0]
+
+
+def unsupported_warnings(settings: Dict[str, object]) -> List[str]:
+    """Ticked features the chosen engine does not implement.
+
+    Silently ignoring a switch is the worst outcome: the user believes the low
+    false-alarm guard is on while every sentence goes through the plain path.
+    """
+    engine = str(settings.get("asr_engine") or "")
+    out: List[str] = []
+    for feature, switch in FEATURE_SWITCHES.items():
+        if not settings.get(switch):
+            continue
+        if engine_supports(engine, feature):
+            continue
+        label = FEATURES[feature][1]
+        supported = "、".join(FEATURES[feature][0]) or "无"
+        out.append(f"已勾选「{label}」，但当前引擎 {engine} 不支持（仅 {supported} 支持），"
+                   f"本次不会生效。")
+    return out
+
+
 def flag_eligibility(settings: Dict[str, object]) -> Dict[str, bool]:
     """Which controls actually do something for the chosen engine.
 
@@ -408,6 +463,9 @@ def flag_eligibility(settings: Dict[str, object]) -> Dict[str, bool]:
         "backup_available": bool(backup_engine_for(engine)),
         "visual": engine not in TRANSLATING_ENGINES,
         "needs_cloud_key": engine != engine_pairing.LOCAL_ENGINE,
+        "decision": engine_supports(engine, "decision"),
+        "chunk_commit": engine_supports(engine, "chunk_commit"),
+        "precision_hotwords": engine_supports(engine, "precision_hotwords"),
     }
 
 

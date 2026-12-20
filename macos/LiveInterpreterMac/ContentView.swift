@@ -534,10 +534,21 @@ private struct AudioEngineView: View {
                                 .help(ASREnginePairing.backupOptions(
                                     main: controller.settings.asr_engine).isEmpty
                                       ? "当前主引擎没有可用的备用引擎" : "")
+                            // The capability matrix lives in session_config and is
+                            // published through /api/schema; greying a control out
+                            // is better than letting a tick silently do nothing.
                             Toggle("专名判定层（低虚警）", isOn: $controller.settings.core_name_decision)
+                                .disabled(!controller.featureSupported("decision"))
+                                .help(controller.featureHelp("decision"))
                             Toggle("分块即时上屏", isOn: $controller.settings.chunk_commit)
+                                .disabled(!controller.featureSupported("chunk_commit"))
+                                .help(controller.featureHelp("chunk_commit"))
                             Toggle("精确热词模式", isOn: $controller.settings.precision_hotwords)
+                                .disabled(!controller.featureSupported("precision_hotwords"))
+                                .help(controller.featureHelp("precision_hotwords"))
                             Toggle("扩展画面辅助", isOn: $controller.settings.visual_enabled)
+                                .disabled(!controller.featureSupported("visual"))
+                                .help(controller.featureHelp("visual"))
                         }
                         .onChange(of: controller.settings.translate_enabled) { _, _ in controller.scheduleSave() }
                         .onChange(of: controller.settings.asr_backup) { _, _ in controller.scheduleSave() }
