@@ -6,6 +6,7 @@ the engine rules and the flag grid; the cases below fail if any of that is
 re-derived somewhere else.
 """
 import json
+import pathlib
 import subprocess
 import sys
 import unittest
@@ -472,7 +473,9 @@ class ProductDefaultTests(unittest.TestCase):
 
     def test_other_defaults_are_unchanged(self):
         settings = config.normalize({}).settings
-        self.assertEqual(settings["source_language"], "auto")
+        # Japanese->Chinese product: both shells defaulted to "ja" while the
+        # contract said "auto", so a headless start lost the ASR language hint.
+        self.assertEqual(settings["source_language"], "ja")
         self.assertEqual(settings["target_language"], "Chinese")
         self.assertEqual(settings["aliyun_region"], "beijing")
         self.assertEqual(settings["gummy_max_end_silence"], "500")
@@ -539,3 +542,66 @@ class DeveloperKeyTests(unittest.TestCase):
         script = (ROOT / "build_mac.sh").read_text(encoding="utf-8")
         self.assertIn("LIDevBuild", script)
         self.assertIn("LIVE_INTERPRETER_RELEASE", script)
+
+
+class FrontendDefaultParityTests(unittest.TestCase):
+    """Every frontend must start from the contract's defaults.
+
+    Four values had drifted (source language, chunk length, overlay geometry and
+    font size): the macOS app drew a large subtitle bar while the contract still
+    carried the old Windows numbers. Drift is not visible until someone compares,
+    so compare automatically -- including the macOS defaults, which are parsed
+    from the Swift source.
+    """
+
+    #: Values that are legitimately platform-specific. An empty contract value
+    #: means "let the platform choose": the font name (苹方 on macOS, Microsoft
+    #: YaHei on Windows) and the colour preset are per-OS labels, and the audio
+    #: device is enumerated at runtime.
+    ALLOWED_DIFFERENCES = {"audio_device", "work_dir", "hotwords", "aliyun_api_key_dpapi",
+                           "overlay_font", "overlay_color"}
+
+    @classmethod
+    def setUpClass(cls):
+        import re
+        contract = config.normalize({}).settings
+        swift = (ROOT / "macos/LiveInterpreterMac/Models.swift").read_text(encoding="utf-8")
+        block = swift[swift.index("struct AppSettings"):swift.index("extension AppSettings")]
+        parsed = {}
+        for name, value in re.findall(r'var (\w+): (?:String|Int|Bool) = "?([^"\n]+)"?', block):
+            parsed[name] = value.strip()
+        cls.contract = contract
+        cls.swift = parsed
+
+    def test_the_macos_defaults_match_the_contract(self):
+        for key, expected in self.contract.items():
+            if key in self.ALLOWED_DIFFERENCES or key not in self.swift:
+                continue
+            actual = self.swift[key]
+            if isinstance(expected, bool):
+                self.assertEqual(actual.lower(), str(expected).lower(), key)
+            elif isinstance(expected, float):
+                self.assertEqual(float(actual), expected, key)
+            else:
+                self.assertEqual(str(actual), str(expected), key)
+
+    def test_the_tk_defaults_match_the_contract(self):
+        import tkinter  # noqa: F401
+        import launcher_settings
+        import live_interpreter_launcher as launcher
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(launcher_settings, "app_data_dir",
+                                   lambda: pathlib.Path(tmp)):
+                app = launcher.Launcher()
+        try:
+            app.root.withdraw()
+            self.assertEqual(app.asr_engine.get(), self.contract["asr_engine"])
+            self.assertEqual(app.mt_model.get(), self.contract["mt_model"])
+            self.assertEqual(app.source_language.get(), self.contract["source_language"])
+            self.assertEqual(app.overlay_font_size.get(), self.contract["overlay_font_size"])
+            self.assertEqual(app.overlay_geometry.get(), self.contract["overlay_geometry"])
+        finally:
+            app.root.destroy()

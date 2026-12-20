@@ -378,11 +378,14 @@ class Launcher:
         self.aliyun_region = StringVar(value="beijing")
         self.gummy_max_end_silence = StringVar(value="500")
         self.chunk_seconds = StringVar(value="1")
-        self.overlay_geometry = StringVar(value="1176x280+142+620")
-        self.overlay_font_size = StringVar(value="15")
+        # Geometry and font size are product defaults; read them from the shared
+        # contract instead of keeping a second copy that silently drifts.
+        _defaults = session_config.default_settings()
+        self.overlay_geometry = StringVar(value=_defaults["overlay_geometry"])
+        self.overlay_font_size = StringVar(value=_defaults["overlay_font_size"])
         self.overlay_font = StringVar(value=overlay_style.DEFAULT_FONT_LABEL)
         self.overlay_color = StringVar(value=overlay_style.DEFAULT_LABEL)
-        self.overlay_hold_seconds = StringVar(value="8")
+        self.overlay_hold_seconds = StringVar(value=_defaults["overlay_hold_seconds"])
         self.appearance_path = self.settings_path.with_name(subtitle_appearance.FILENAME)
         saved_appearance = subtitle_appearance.load(self.appearance_path)
         self.caption_background = StringVar(value=str(saved_appearance["caption_background"]))

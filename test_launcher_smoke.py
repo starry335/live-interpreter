@@ -9,6 +9,7 @@ import os
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 os.environ.setdefault("LIVE_INTERPRETER_NO_BACKEND", "1")
 
@@ -26,11 +27,13 @@ class TkShellTests(unittest.TestCase):
         # A fresh install: point the shell at a temporary app-data directory so
         # the developer's own saved settings cannot decide what this asserts.
         cls.temp = tempfile.TemporaryDirectory()
-        cls.original_data_dir = launcher_settings.app_data_dir
-        launcher_settings.app_data_dir = lambda: pathlib.Path(cls.temp.name)
         cls.launcher_module = launcher
         try:
-            cls.app = launcher.Launcher()
+            # Patch only while the shell resolves its paths, so the substitution
+            # cannot leak into another test module through the shared module.
+            with mock.patch.object(launcher_settings, "app_data_dir",
+                                   lambda: pathlib.Path(cls.temp.name)):
+                cls.app = launcher.Launcher()
         except Exception as exc:  # pragma: no cover - no display
             raise unittest.SkipTest(f"Tk cannot open a display here: {exc}")
         cls.app.root.withdraw()
@@ -42,8 +45,6 @@ class TkShellTests(unittest.TestCase):
         except Exception:
             pass
         try:
-            import launcher_settings
-            launcher_settings.app_data_dir = type(cls).original_data_dir
             cls.temp.cleanup()
         except Exception:
             pass

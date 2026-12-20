@@ -85,7 +85,10 @@ class SettingSpec:
 #: to add one; both UIs render what they find and persist what they collect.
 _SETTINGS: Tuple[SettingSpec, ...] = (
     SettingSpec("audio_device", "str", "", label="音频设备"),
-    SettingSpec("source_language", "str", "auto", ("ja", "auto", "en", "zh", "ko", "yue")),
+    # The product is a Japanese->Chinese interpreter and both shells default to
+    # "ja"; "auto" only reaches the contract through headless callers, where a
+    # missing hint measurably hurt recognition.
+    SettingSpec("source_language", "str", "ja", ("ja", "auto", "en", "zh", "ko", "yue")),
     SettingSpec("target_language", "str", "Chinese"),
     # Product default: Qwen3.1 as the main recogniser with Paraformer armed as
     # the backup; a workspace id is expected in the normal setup.
@@ -97,8 +100,10 @@ _SETTINGS: Tuple[SettingSpec, ...] = (
     SettingSpec("aliyun_region", "str", "beijing", ("beijing", "singapore")),
     SettingSpec("gummy_max_end_silence", "str", "500"),
     SettingSpec("chunk_seconds", "str", "1"),
-    SettingSpec("overlay_geometry", "str", "980x280+240+620"),
-    SettingSpec("overlay_font_size", "str", "15"),
+    # One subtitle bar for every platform: the alpha overlay draws four rows at
+    # a large font, which is what both shipping UIs now look like.
+    SettingSpec("overlay_geometry", "str", "1080x260+180+620"),
+    SettingSpec("overlay_font_size", "str", "32"),
     SettingSpec("overlay_hold_seconds", "str", "8"),
     SettingSpec("port", "str", "8765"),
     SettingSpec("overlay_mode", "str", "直播透明窗口（免抠像）",
@@ -262,7 +267,7 @@ def normalize(raw: Dict[str, object], platform: Optional[str] = None) -> Normali
         "asr_backup": bool(backup_engine) and backup_requested,
         "gummy_max_end_silence": str(silence),
         "overlay_hold_seconds": f"{hold:g}",
-        "chunk_seconds": str(chunk_seconds),
+        "chunk_seconds": f"{chunk_seconds:g}",
         "aliyun_workspace_id": hotwords.normalize_workspace_id(
             str(settings["aliyun_workspace_id"] or "")),
     })
