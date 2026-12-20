@@ -144,3 +144,37 @@ class LocalEngineStartupTests(unittest.TestCase):
         command = asr_fallback.build_backup_command(args, None)
         self.assertTrue(any("haas_local_worker.py" in str(part) for part in command), command)
         self.assertIn("500", command)
+
+
+class LocalBackupCommandTests(unittest.TestCase):
+    """A hand-over must keep the pipeline, not just the recogniser.
+
+    The local backup used to start with --no-translation, so a stall silently
+    flipped the subtitles from Chinese to raw Japanese mid-stream. The pipeline
+    already falls back to the source text when translation fails, so the backup
+    can simply try.
+    """
+
+    def _backup(self, argv):
+        import asr_fallback
+        import haas_local_worker
+        import live_interpreter
+        args = live_interpreter.parse_args(["--audio-device", "x"] + argv)
+        command = asr_fallback.build_backup_command(args, None)
+        return command, haas_local_worker.parse_args([str(part) for part in command[2:]])
+
+    def test_the_local_backup_translates_and_carries_the_glossary(self):
+        command, parsed = self._backup([
+            "--asr-engine", "qwen3.1-audio", "--asr-backup-engine", "local-asr",
+            "--hotwords", "hotwords/yumemita_bangdream_strict.txt",
+            "--aliyun-workspace-id", "ws-test"])
+        self.assertTrue(parsed.translation_enabled)
+        self.assertEqual(parsed.mt_model, "qwen3.8-max")
+        self.assertEqual(parsed.workspace_id, "ws-test")
+        self.assertTrue(parsed.hotwords)
+
+    def test_translation_off_still_wins(self):
+        _, parsed = self._backup([
+            "--asr-engine", "qwen3.1-audio", "--asr-backup-engine", "local-asr",
+            "--translation-engine", "none"])
+        self.assertFalse(parsed.translation_enabled)

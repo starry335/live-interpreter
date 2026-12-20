@@ -3552,6 +3552,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument("--target-language", default="Chinese", help="Translation target language.")
     parser.add_argument("--translation-engine", choices=["qwen", "none"], default="qwen")
+    #: Mirror of ``--translation-engine`` for callers that think in a switch;
+    #: asr_fallback builds a backup command from these args and needs the same
+    #: answer whichever spelling the caller used.
+    parser.set_defaults(translation_enabled=True)
     parser.add_argument("--mt-model", default="qwen3.8-max", help="Text translation model for paraformer-mt / qwen-audio-stream.")
     parser.add_argument("--mt-mode", default="reference", choices=["force", "reference", "background"],
                         help="Translation prompt mode; reference is the precision-first default.")
@@ -3643,6 +3647,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument("--overlay-hide-source", dest="overlay_show_source", action="store_false")
     args = parser.parse_args(argv)
+    args.translation_enabled = bool(args.translation_engine != "none")
     args.work_dir = Path(args.work_dir)
     args.chunks_dir = args.work_dir / "chunks"
     args.recordings_dir = args.work_dir / "recordings"

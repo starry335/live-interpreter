@@ -119,7 +119,23 @@ def build_local_command(args, work_dir: Optional[Path]) -> List[str]:
     # engine keeps the same silence so a hand-over does not change the rhythm.
     silence = int(getattr(args, "asr_backup_max_end_silence", 0)
                   or getattr(args, "gummy_max_end_silence", 600) or 600)
-    arguments = ["--max-end-silence", str(silence), "--no-translation"]
+    arguments = ["--max-end-silence", str(silence)]
+    # Take over the *whole* pipeline, not just the recogniser: a backup that
+    # stopped translating would flip the subtitles from Chinese to Japanese in
+    # the middle of a stream.  When the cloud really is unreachable the pipeline
+    # falls back to the recognised text on its own, so trying costs nothing.
+    mt_model = str(getattr(args, "mt_model", "") or "")
+    if mt_model:
+        arguments.extend(["--mt-model", mt_model])
+        arguments.extend(["--mt-mode", str(getattr(args, "mt_mode", "reference") or "reference")])
+    workspace = str(getattr(args, "aliyun_workspace_id", "") or "")
+    if workspace:
+        arguments.extend(["--workspace-id", workspace])
+    glossary = str(getattr(args, "hotwords", "") or getattr(args, "hotwords_file", "") or "")
+    if glossary:
+        arguments.extend(["--hotwords", glossary])
+    if not bool(getattr(args, "translation_enabled", True)):
+        arguments.append("--no-translation")
     model = live_interpreter.local_asr_model_path()
     if model is not None:
         arguments.extend(["--model", str(model)])
