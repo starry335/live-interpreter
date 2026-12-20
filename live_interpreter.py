@@ -2631,6 +2631,27 @@ def start_pcm_audio_capture(audio_device: str) -> subprocess.Popen:
     )
 
 
+def no_audio_hint(device: str) -> str:
+    """Explain an empty audio test in terms the current platform actually has.
+
+    The Windows advice (route output to VoiceMeeter) is meaningless on macOS,
+    where the usual cause is the system-audio recording permission, and a
+    permission denial shows up as silence rather than as an error.
+    """
+    if sys.platform == "darwin":
+        if device in (BROWSER_DEVICE, LOOPBACK_DEVICE):
+            return ("No audible system playback was detected. On macOS this is usually the "
+                    "\"Screen & System Audio Recording\" permission: enable Live Interpreter in "
+                    "System Settings → Privacy & Security, then test again. Also make sure the "
+                    "player is actually sounding and its volume is not muted.")
+        return ("No audible audio was detected on this input device. Check the input source and "
+                "its volume, and that Live Interpreter has microphone access in "
+                "System Settings → Privacy & Security.")
+    return ("No audible system playback was detected on this device. "
+            "If a browser video is playing, route Windows output to VoiceMeeter Input "
+            "and select VoiceMeeter Output in this app.")
+
+
 def test_audio_device(audio_device: str, work_dir: Path, seconds: float = 3.0) -> Tuple[float, int, Path]:
     work_dir.mkdir(parents=True, exist_ok=True)
     target = _app_audio_target(audio_device)
@@ -3633,12 +3654,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         rms, peak, path = test_audio_device(args.audio_device, args.work_dir)
         print(f"Audio test: rms={rms:.1f}, peak={peak}, file={path}", flush=True)
         if peak < args.min_audio_peak or rms < args.min_audio_rms:
-            print(
-                "No audible system playback was detected on this device. "
-                "If a browser video is playing, route Windows output to VoiceMeeter Input "
-                "and select VoiceMeeter Output in this app.",
-                flush=True,
-            )
+            print(no_audio_hint(args.audio_device), flush=True)
             return 3
         print("Audio input looks active.", flush=True)
         return 0
