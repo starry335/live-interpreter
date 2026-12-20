@@ -153,5 +153,93 @@ class LocalWorkerSubprocessTests(unittest.TestCase):
         self.assertNotIn(b"Traceback", proc.stderr)
 
 
+class DownloadModuleTests(unittest.TestCase):
+    """The downloader must refuse to leave a broken archive behind."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT))
+        import local_asr_download
+        cls.dl = local_asr_download
+
+    def _fake_response(self, payload):
+        class Response:
+            def __init__(self):
+                self.headers = {"Content-Length": str(len(payload))}
+                self._payload = payload
+                self._offset = 0
+
+            def read(self, size=-1):
+                block = self._payload[self._offset:self._offset + size]
+                self._offset += len(block)
+                return block
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *unused):
+                return False
+        return Response()
+
+    def test_rejects_a_wrong_size(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / self.dl.MODEL_FILENAME
+            with mock.patch("urllib.request.urlopen",
+                            return_value=self._fake_response(b"x" * 10)):
+                with self.assertRaises(self.dl.DownloadError) as caught:
+                    self.dl.download(target=target)
+            self.assertIn("大小不符", str(caught.exception))
+            self.assertFalse(target.exists())
+            self.assertEqual(list(Path(directory).glob("*.part")), [])
+
+    def test_rejects_a_wrong_hash(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / self.dl.MODEL_FILENAME
+            payload = b"\0" * self.dl.MODEL_BYTES
+            with mock.patch("urllib.request.urlopen",
+                            return_value=self._fake_response(payload)):
+                with self.assertRaises(self.dl.DownloadError) as caught:
+                    self.dl.download(target=target)
+            self.assertIn("校验失败", str(caught.exception))
+            self.assertFalse(target.exists())
+            self.assertEqual(list(Path(directory).glob("*.part")), [])
+
+    def test_network_failure_is_wrapped(self):
+        import tempfile
+        import urllib.error
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / self.dl.MODEL_FILENAME
+            with mock.patch("urllib.request.urlopen",
+                            side_effect=urllib.error.URLError("no route")):
+                with self.assertRaises(self.dl.DownloadError) as caught:
+                    self.dl.download(target=target)
+            self.assertIn("无法连接 Hugging Face", str(caught.exception))
+
+    def test_size_label_matches_the_model_card(self):
+        self.assertEqual(self.dl.human_bytes(self.dl.MODEL_BYTES), self.dl.MODEL_SIZE_LABEL)
+
+    def test_pinned_metadata_matches_upstream(self):
+        # Both values come from the HF LFS oid; a silent upstream swap must not
+        # pass unnoticed, so they are asserted here rather than derived.
+        self.assertEqual(self.dl.MODEL_BYTES, 176_211_094)
+        self.assertEqual(
+            self.dl.MODEL_SHA256,
+            "7336e3c5430803d504587f0365b16488f444116f6c6b8f087c57ceb62f0ab1c7")
+
+    def test_looks_complete_is_size_only(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "x.safetensors"
+            self.assertFalse(self.dl.looks_complete(target))
+            target.write_bytes(b"short")
+            self.assertFalse(self.dl.looks_complete(target))
+
+
 if __name__ == "__main__":
     unittest.main()

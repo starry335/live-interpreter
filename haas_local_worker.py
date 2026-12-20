@@ -31,6 +31,7 @@ cost of the VAD is ~12 us per 100 ms frame, i.e. nothing next to a decode.
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import sys
@@ -108,7 +109,13 @@ def read_haas(args: argparse.Namespace):
     import haas  # noqa: WPS433 - local module, resolved from HAAS_REPO
 
     dtype = torch.bfloat16 if args.bf16 else torch.float32
-    return haas, haas.Haas.load(str(args.model_path), "cpu", dtype)
+    model = haas.Haas.load(str(args.model_path), "cpu", dtype)
+    # safe_open() holds the archive open()ed for the whole read and only closes
+    # it on garbage collection.  Collecting here keeps the file replaceable --
+    # an in-app re-download can swap it while a worker is alive -- and releases
+    # the mapping during a 2.7 GB load.
+    gc.collect()
+    return haas, model
 
 
 def _rms(samples) -> float:

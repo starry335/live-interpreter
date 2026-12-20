@@ -21,6 +21,7 @@ from tkinter import ttk
 from hotword_memory import load_memory, parse_hotwords, save_memory
 import engine_pairing
 import hotword_groups
+import local_asr_download
 import hotwords
 import launcher_settings
 import overlay_style
@@ -1360,6 +1361,8 @@ class Launcher:
                 self.add_log(f"热词提示：{warning}")
 
     def update_model_controls(self, event=None) -> None:
+        previous_engine = getattr(self, "_last_engine", None)
+        self._last_engine = self.asr_engine.get()
         is_paraformer_mt = self.asr_engine.get() == "paraformer-mt"
         is_qwen_asr = self.asr_engine.get() == "qwen3.1-audio"
         is_local = self.asr_engine.get() == engine_pairing.LOCAL_ENGINE
@@ -1381,6 +1384,12 @@ class Launcher:
         self.update_backup_control()
         self.refresh_backup_options()
         self.update_hotword_group_state()
+        # Picking the local engine is the moment to ask for its model: doing it
+        # at start() instead would leave the user staring at a stopped session.
+        if (self.asr_engine.get() == engine_pairing.LOCAL_ENGINE
+                and previous_engine != engine_pairing.LOCAL_ENGINE
+                and self.asr_combo.get() == engine_pairing.LOCAL_ENGINE):
+            self.after_idle_download()
 
     def selected_backup_engine(self) -> str:
         """Legal backup pairing for the current main engine ("" = none)."""
@@ -1459,6 +1468,148 @@ class Launcher:
             if self._backup_engine_saved in options:
                 self.asr_backup_engine.set(self._backup_engine_saved)
         self.backup_button.configure(state="normal")
+
+    def after_idle_download(self) -> None:
+        """Offer the model download once the dropdown has settled."""
+        if getattr(self, "_download_prompted", False):
+            return
+        if self.local_asr_installed():
+            return
+        self._download_prompted = True
+        self.root.after(120, self._prompt_local_download)
+
+    def _prompt_local_download(self) -> None:
+        try:
+            if not self.offer_local_asr_download():
+                self.add_log("本地识别模型未就绪：可以稍后点“启动同传”时重新下载。")
+        finally:
+            self._download_prompted = False
+
+    def local_asr_installed(self) -> bool:
+        """True when the local recogniser archive is present and the right size."""
+        path = local_asr_model_path()
+        return bool(path is not None and local_asr_download.looks_complete(path))
+
+    def offer_local_asr_download(self) -> bool:
+        """Confirm -> download -> verify.  Returns True when the model is ready.
+
+        The window is deliberately explicit about size, network use and where
+        the file lands: picking "本地识别" must never start a silent 176 MB
+        download, and the user has to know the machine needs access to
+        huggingface.co.
+        """
+        if self.local_asr_installed():
+            return True
+        previous = local_asr_model_path()
+        if previous is not None:
+            # Right name, wrong size: an interrupted copy from an older build.
+            self.log_queue.put(f"检测到不完整的本地识别模型（{previous}），将重新下载。")
+        target = local_asr_model_dir() / local_asr_download.MODEL_FILENAME
+        confirmed = messagebox.askyesno(
+            "下载本地识别模型",
+            "本地识别引擎需要下载一个模型文件。\n\n"
+            "• 模型：Haas-ja v1.5 日语识别（三值量化版）\n"
+            f"• 大小：{local_asr_download.MODEL_SIZE_LABEL}"
+            f"（{local_asr_download.MODEL_BYTES:,} 字节）\n"
+            f"• 来源：huggingface.co（{local_asr_download.REPO_ID}）\n"
+            f"• 保存到：{target}\n\n"
+            "⚠ 这一步需要访问境外网络（Hugging Face）。"
+            "国内网络通常需要代理，或先手动下载再放入上面的目录。\n\n"
+            "下载完成后会自动校验 SHA-256，校验不通过会丢弃重来。\n"
+            "现在开始下载吗？",
+            icon="warning",
+            default="no",
+            parent=self.root,
+        )
+        if not confirmed:
+            self.log_queue.put("已取消下载本地识别模型；本地识别引擎暂不可用。")
+            return False
+        return self.download_local_asr_model(target)
+
+    def download_local_asr_model(self, target: Path) -> bool:
+        """Run the download off the UI thread while a progress window is shown."""
+        window = self._open_download_window(target)
+        state: Dict[str, object] = {"done": 0, "total": local_asr_download.MODEL_BYTES}
+        lock = threading.Lock()
+
+        def progress(done: int, total: int) -> None:
+            with lock:
+                state["done"], state["total"] = done, total
+
+        def worker() -> None:
+            message = ""
+            ok = False
+            try:
+                local_asr_download.download(target=target, progress=progress)
+                ok, message = True, "下载完成，SHA-256 校验通过。"
+            except local_asr_download.DownloadError as exc:
+                message = str(exc)
+            except Exception as exc:  # never leave the window spinning
+                message = f"{type(exc).__name__}: {exc}"
+            with lock:
+                state["ok"], state["message"], state["finished"] = ok, message, True
+
+        thread = threading.Thread(target=worker, name="local-asr-download", daemon=True)
+        thread.start()
+
+        def poll() -> None:
+            with lock:
+                done = int(state.get("done") or 0)
+                total = int(state.get("total") or local_asr_download.MODEL_BYTES)
+                finished = bool(state.get("finished"))
+                ok = bool(state.get("ok"))
+                message = str(state.get("message") or "")
+            if window.winfo_exists():
+                percent = min(100.0, 100.0 * done / max(1, total))
+                window.bar["value"] = percent
+                window.status.configure(
+                    text=message if finished else
+                    f"{local_asr_download.human_bytes(done)} / "
+                    f"{local_asr_download.human_bytes(total)}（{percent:.0f}%）")
+            if not finished:
+                self.root.after(150, poll)
+                return
+            if window.winfo_exists():
+                window.close_button.configure(state="normal",
+                                              text="完成" if ok else "关闭")
+            self.log_queue.put(f"本地识别模型已就绪：{target}" if ok
+                               else f"本地识别模型下载失败：{message}")
+
+        self.root.after(150, poll)
+        # Block until the thread ends so start() can decide whether to launch.
+        while thread.is_alive():
+            thread.join(timeout=0.1)
+        with lock:
+            return bool(state.get("ok"))
+
+    def _open_download_window(self, target: Path):
+        """Non-modal progress window; closing it does not cancel the download."""
+        dialog = Toplevel(self.root)
+        dialog.title("正在下载本地识别模型")
+        dialog.geometry("520x190")
+        dialog.resizable(False, False)
+        dialog.transient(self.root)
+        ttk.Label(
+            dialog,
+            text=("Haas-ja v1.5 日语识别 · "
+                  f"{local_asr_download.MODEL_SIZE_LABEL}\n"
+                  f"来源 huggingface.co/{local_asr_download.REPO_ID}"),
+            justify=LEFT,
+        ).pack(anchor="w", padx=16, pady=(16, 8))
+        bar = ttk.Progressbar(dialog, orient="horizontal", mode="determinate",
+                              length=480, maximum=100)
+        bar.pack(padx=16, pady=(0, 8))
+        status = ttk.Label(dialog, text="正在连接 Hugging Face…")
+        status.pack(anchor="w", padx=16)
+        close_button = ttk.Button(dialog, text="后台继续", state="disabled",
+                                  command=dialog.destroy)
+        close_button.pack(side=RIGHT, padx=16, pady=12)
+        ttk.Label(dialog, text=f"保存到 {target.parent}",
+                  foreground="#6B7280").pack(side=LEFT, padx=16)
+        dialog.bar = bar
+        dialog.status = status
+        dialog.close_button = close_button
+        return dialog
 
     def show_model_pricing(self) -> Toplevel:
         previous = getattr(self, "pricing_window", None)
@@ -1878,17 +2029,12 @@ class Launcher:
                                "qwen3.1-audio"} and not self.aliyun_api_key.get().strip():
             messagebox.showwarning(APP_TITLE, "请先填写阿里云百炼 API Key。")
             return False
-        if selected_engine == engine_pairing.LOCAL_ENGINE:
-            missing = local_asr_model_path()
-            if missing is None:
-                messagebox.showwarning(
-                    APP_TITLE,
-                    "本地识别模型尚未安装。\n\n"
-                    "把 haas-ja-ternary.safetensors（约 176 MB）放进：\n"
-                    f"{local_asr_model_dir()}\n\n"
-                    "或设置环境变量 LIVE_INTERPRETER_LOCAL_ASR_MODEL 指向该文件。",
-                )
+        if (selected_engine == engine_pairing.LOCAL_ENGINE
+                or self.asr_backup_engine.get() == engine_pairing.LOCAL_ENGINE):
+            if not self.offer_local_asr_download():
                 return False
+            if selected_engine != engine_pairing.LOCAL_ENGINE:
+                self.add_log("备用本地识别模型已就绪。")
         if selected_engine == "paraformer-mt" and self.aliyun_region.get() != "beijing":
             messagebox.showwarning(APP_TITLE, "Paraformer-Realtime-V2 仅支持北京地域，请使用北京 API Key。")
             return False
@@ -2093,7 +2239,6 @@ class Launcher:
 
 if __name__ == "__main__":
     Launcher().run()
-
 
 
 
