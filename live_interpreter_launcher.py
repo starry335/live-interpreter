@@ -478,7 +478,10 @@ class Launcher:
             self._backup_engine_saved = reconciled
         if not reconciled:
             self.asr_backup.set(False)
-        if saved.get("settings_version", 0) < 4:
+        # Version migrations only apply to a settings file that exists. A fresh
+        # install has version 0 too, and treating it as "an old install" forced
+        # the engine to Paraformer, overriding the product default (Qwen3.1).
+        if saved and saved.get("settings_version", 0) < 4:
             # 0.4.3: 3.1 + 500 ms is the quality default when a workspace is
             # configured (dedicated endpoint + keepalive).  Without one, stay
             # on the stable Paraformer profile.
