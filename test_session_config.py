@@ -503,3 +503,39 @@ class DefaultWiringTests(unittest.TestCase):
         start = controller[controller.index("func startBackend()"):
                            controller.index("func startBackend()") + 2200]
         self.assertIn("ensureApiKey()", start)
+
+
+class DeveloperKeyTests(unittest.TestCase):
+    """A dev build reads its key from a 0600 file, and saving never wipes it.
+
+    Rebuilding changes the ad-hoc signature, which invalidates the Keychain ACL,
+    so a development bundle cannot rely on the Keychain at all. The file path is
+    only consulted when the bundle carries the LIDevBuild marker.
+    """
+
+    def setUp(self):
+        self.keychain = (ROOT / "macos/LiveInterpreterMac/KeychainStore.swift").read_text(
+            encoding="utf-8")
+        self.controller = (ROOT / "macos/LiveInterpreterMac/BackendController.swift").read_text(
+            encoding="utf-8")
+
+    def test_the_marker_gates_the_file_path(self):
+        self.assertIn('object(forInfoDictionaryKey: "LIDevBuild")', self.keychain)
+        self.assertIn("guard isDevelopmentBuild else { return \"\" }",
+                      self.keychain)
+
+    def test_a_world_readable_file_is_refused(self):
+        self.assertIn("mode.intValue & 0o077 == 0", self.keychain)
+
+    def test_saving_settings_never_erases_the_secret(self):
+        # startBackend() persists settings before it loads the key; clearing the
+        # file there erased it on every launch.
+        save = self.controller[self.controller.index("func saveSettingsNow()"):
+                               self.controller.index("func saveSettingsNow()") + 1600]
+        self.assertNotIn('KeychainStore.saveDeveloperKey("")', save)
+        self.assertIn("if !trimmedKey.isEmpty, !KeychainStore.saveDeveloperKey(trimmedKey)", save)
+
+    def test_the_build_script_marks_dev_bundles_only(self):
+        script = (ROOT / "build_mac.sh").read_text(encoding="utf-8")
+        self.assertIn("LIDevBuild", script)
+        self.assertIn("LIVE_INTERPRETER_RELEASE", script)

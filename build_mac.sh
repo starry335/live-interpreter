@@ -86,6 +86,13 @@ swiftc -O -sdk "$SDK_PATH" -target "$TARGET" \
 # 6. Assemble .app bundle resources
 echo "==> Assembling ${APP_BUNDLE}..."
 cp "$ROOT/macos/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
+# Local builds are ad-hoc signed, so their Keychain ACL changes on every rebuild.
+# Mark the bundle as a development build: it then reads the API key from a 0600
+# file instead of the Keychain. Release builds must not set this key.
+if [ "${LIVE_INTERPRETER_RELEASE:-0}" != "1" ]; then
+  /usr/libexec/PlistBuddy -c "Add :LIDevBuild bool true" "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Set :LIDevBuild true" "$APP_BUNDLE/Contents/Info.plist"
+fi
 cp "$BUILD_TMP/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp -R "$ROOT/dist/LiveInterpreterBackend/." "$APP_BUNDLE/Contents/Resources/backend/"
 cp "$ROOT/tools/ProcessAudio" "$APP_BUNDLE/Contents/Resources/tools/ProcessAudio"

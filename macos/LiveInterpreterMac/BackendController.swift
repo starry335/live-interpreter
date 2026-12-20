@@ -518,6 +518,18 @@ final class BackendController: ObservableObject {
     @discardableResult
     func ensureApiKey() -> Bool {
         if !apiKey.isEmpty { return true }
+        if KeychainStore.isDevelopmentBuild {
+            // Development builds read a 0600 file: their ad-hoc signature changes
+            // on every rebuild, so a Keychain ACL can never be trusted there.
+            let stored = KeychainStore.loadDeveloperKey()
+            if !stored.isEmpty {
+                apiKey = stored
+                return true
+            }
+            appendLog("开发构建未找到 dev-api-key（该文件需 0600 权限）。"
+                      + "请在「音频与引擎」填写一次，会保存到该文件。", level: .warning)
+            return false
+        }
         guard !storedKeyToken.isEmpty else { return false }
         let key = KeychainStore.load(token: storedKeyToken)
         if key.isEmpty {
@@ -592,7 +604,16 @@ final class BackendController: ObservableObject {
     func saveSettingsNow() {
         do {
             let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmedKey.isEmpty {
+            if KeychainStore.isDevelopmentBuild {
+                // Saving settings must never erase the stored secret: startBackend
+                // calls this before ensureApiKey(), with an empty in-memory key,
+                // and clearing here wiped the dev file every time.
+                if !trimmedKey.isEmpty, !KeychainStore.saveDeveloperKey(trimmedKey) {
+                    appendLog("无法写入 dev-api-key 文件。", level: .error)
+                }
+                settings.api_key_dpapi =
+                    KeychainStore.loadDeveloperKey().isEmpty ? "" : "dev-file"
+            } else if trimmedKey.isEmpty {
                 settings.api_key_dpapi = try KeychainStore.save(apiKey: "")
             } else {
                 settings.api_key_dpapi = try KeychainStore.save(apiKey: trimmedKey)
