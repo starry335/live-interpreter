@@ -636,6 +636,9 @@ def _run_macos_alpha_subtitle_window(args, state, stop_event):
                 events, rows, args.overlay_hold_seconds,
                 args.overlay_live_max_chars, now=now,
                 merge_short_chars=int(getattr(args, "overlay_merge_short_chars", 4)),
+                # Without a translator (zero-cost local mode) the overlay would
+                # be blank while subtitles exist; fall back to the source text.
+                allow_source=True,
             )
             hold_ms = max(0, int(getattr(args, "overlay_final_hold_ms", 1200)))
             finals = [unit for unit in units if bool(unit.get("final"))]
@@ -798,10 +801,12 @@ def run_alpha_subtitle_window(args, state, stop_event):
         snapshot = state.snapshot()
         now = float(snapshot["monotonic_now"])
         events = snapshot["events"]
-        units = compose_live_units(events, rows, args.overlay_hold_seconds,
-                                   args.overlay_live_max_chars, now=now,
-                                   merge_short_chars=int(getattr(
-                                       args, "overlay_merge_short_chars", 4)))
+        units = compose_live_units(
+            events, rows, args.overlay_hold_seconds, args.overlay_live_max_chars,
+            now=now,
+            merge_short_chars=int(getattr(args, "overlay_merge_short_chars", 4)),
+            allow_source=True,
+        )
         hold_ms = max(0, int(getattr(args, "overlay_final_hold_ms", 1200)))
         finals = [unit for unit in units if bool(unit.get("final"))]
         if hold_state["key"] and now < hold_state["until"]:

@@ -250,12 +250,145 @@ def split_text(text: str, max_chars: int = 42) -> List[str]:
     return [piece for piece in out if piece]
 
 
+class SentenceTranslator:
+    """Translate final sentences with the same glossary the cloud workers use.
+
+    Localising the recogniser must not localise the rest of the pipeline: the MT
+    step, the glossary terms and the hold/append behaviour stay identical.  This
+    mirrors ``paraformer_mt_worker.translate`` -- same prompt builder, same
+    ``translation_options``/glossary payload, same retry shape -- so a session
+    behaves the same whichever ASR produced the sentence.
+    """
+
+    def __init__(self, args: argparse.Namespace) -> None:
+        self.args = args
+        self.enabled = bool(getattr(args, "translation_enabled", True))
+        self.config = None
+        path = str(getattr(args, "hotwords", "") or "").strip()
+        if path:
+            try:
+                import hotwords
+                self.config = hotwords.load(path)
+            except Exception as exc:  # a bad glossary must not kill the session
+                emit({"event": "warning",
+                      "message": f"glossary ignored: {type(exc).__name__}: {exc}"})
+                self.config = None
+        host = (f"{args.workspace_id}.cn-beijing.maas.aliyuncs.com"
+                if getattr(args, "workspace_id", "") else "dashscope.aliyuncs.com")
+        self.url = f"https://{host}/compatible-mode/v1/chat/completions"
+        self.api_key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
+        self.history: List[str] = []
+        self.stop = threading.Event()
+        self.queue: "list[Dict[str, object]]" = []
+        self.lock = threading.Lock()
+
+    def submit(self, sentence_id: str, text: str) -> None:
+        if not self.enabled:
+            return
+        if not self.api_key:
+            emit({"event": "warning", "code": "no_api_key",
+                  "message": "未配置 API Key，字幕只显示原文。"})
+            self.enabled = False
+            return
+        with self.lock:
+            self.queue.append({"sentence_id": sentence_id, "text": text})
+        emit({"event": "translation_queued", "sentence_id": sentence_id})
+
+    def run(self) -> None:
+        while not self.stop.is_set():
+            with self.lock:
+                item = self.queue.pop(0) if self.queue else None
+            if item is None:
+                self.stop.wait(0.05)
+                continue
+            self._translate_item(item)
+
+    def _translate_item(self, item: Dict[str, object]) -> None:
+        import json as _json
+        import urllib.error
+        import urllib.request
+
+        text = str(item["text"])
+        sentence_id = str(item["sentence_id"])
+        emit({"event": "translation_started", "sentence_id": sentence_id})
+        terms = []
+        if self.config is not None:
+            import hotwords
+            try:
+                terms = self.config.select_mt_terms(text, history=self.history)
+            except Exception:
+                terms = []
+            if terms:
+                emit({"event": "hotword_hit", "sentence_id": sentence_id,
+                      "source": text[:120],
+                      "terms": [{"source": t.source, "target": t.target} for t in terms]})
+        import hotwords
+        body = {
+            "model": self.args.mt_model,
+            "enable_thinking": False,
+            "temperature": 0.2,
+            "max_tokens": 1024,
+            "messages": [
+                {"role": "system",
+                 "content": hotwords.build_system_prompt(
+                     self.args.mt_mode, terms,
+                     source_language=self.args.source_language,
+                     target_language=self.args.target_language)},
+                {"role": "user", "content": _json.dumps(
+                    {"current_text": text}, ensure_ascii=False)},
+            ],
+        }
+        if terms:
+            body["messages"][1]["content"] = _json.dumps(
+                {"current_text": text,
+                 "glossary": [{"source": t.source, "target": t.target} for t in terms]},
+                ensure_ascii=False)
+        request = urllib.request.Request(
+            self.url, data=_json.dumps(body, ensure_ascii=False).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.api_key}",
+                     "Content-Type": "application/json"}, method="POST")
+        started = time.monotonic()
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                payload = _json.loads(response.read() or b"{}")
+        except Exception as exc:  # keep subtitles flowing without translation
+            emit({"event": "translation_failed", "sentence_id": sentence_id,
+                  "reason": f"{type(exc).__name__}: {exc}"[:200], "fallback": True})
+            emit({"event": "result", "sentence_id": sentence_id, "translation": text,
+                  "translation_final": True, "fallback": True})
+            return
+        translated = ""
+        try:
+            translated = str(payload["choices"][0]["message"]["content"] or "").strip()
+        except (KeyError, IndexError, TypeError):
+            translated = ""
+        usage = payload.get("usage") or {}
+        emit({"event": "translation_usage", "model": self.args.mt_model,
+              "usage": usage, "latency_ms": round((time.monotonic() - started) * 1000)})
+        if self.config is not None:
+            try:
+                translated = self.config.postprocess(translated)
+            except Exception:
+                pass
+        if not translated:
+            emit({"event": "translation_failed", "sentence_id": sentence_id,
+                  "reason": "empty translation", "fallback": True})
+            translated = text
+        self.history.append(text)
+        self.history = self.history[-8:]
+        emit({"event": "result", "sentence_id": sentence_id,
+              "translation": translated, "translation_final": True})
+
+
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Local Haas-ja ASR worker.")
     parser.add_argument("--source-language", default="ja")
     parser.add_argument("--target-language", default="zh")
-    parser.add_argument("--no-translation", dest="translation_enabled", action="store_false")
-    parser.set_defaults(translation_enabled=False)
+    # Translation defaults on: localising the recogniser must not localise the
+    # pipeline (the MT step and the glossary stay in place).
+    parser.add_argument("--no-translation", dest="translation_enabled",
+                        action="store_false")
+    parser.set_defaults(translation_enabled=True)
     parser.add_argument("--model", default="", help="Path to haas-ja-*.safetensors")
     parser.add_argument("--model-dir", default=os.environ.get("LIVE_INTERPRETER_LOCAL_ASR_DIR", ""),
                         help="Directory searched for " + MODEL_FILENAME)
@@ -273,8 +406,15 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--max-line-chars", type=int, default=42)
     parser.add_argument("--asr-backup", action=argparse.BooleanOptionalAction, default=False,
                         help=argparse.SUPPRESS)  # accepted so shared arg lists do not break
-    parser.add_argument("--hotwords", default="", help=argparse.SUPPRESS)
+    parser.add_argument("--hotwords", default="", help="Glossary file (MT terms).")
     parser.add_argument("--hotwords-file", default="", help=argparse.SUPPRESS)
+    parser.add_argument("--hotwords-injection", default="auto",
+                        help="'off' skips the ASR vocabulary; MT terms still apply.")
+    parser.add_argument("--mt-model", default="qwen3.8-max")
+    parser.add_argument("--mt-mode", default="reference")
+    parser.add_argument("--context-turns", type=int, default=0)
+    parser.add_argument("--workspace-id", default="")
+    parser.add_argument("--region", default="beijing")
     return parser.parse_args(argv)
 
 
@@ -369,13 +509,18 @@ def main(argv: Optional[List[str]] = None) -> int:
                 counter += 1
                 line_begin = begin + per_line * index
                 line_end = begin + per_line * (index + 1)
-                emit({"event": "result", "sentence_id": f"L{counter}",
+                sentence_id = f"L{counter}"
+                emit({"event": "result", "sentence_id": sentence_id,
                       "source": piece, "source_final": True,
                       "begin_time": round(line_begin * 1000),
                       "end_time": round(line_end * 1000),
                       "latency_ms": round(took * 1000)})
+                translator.submit(sentence_id, piece)
 
     threading.Thread(target=transcribe_worker, name="local-asr-decode", daemon=True).start()
+
+    translator = SentenceTranslator(args)
+    threading.Thread(target=translator.run, name="local-asr-mt", daemon=True).start()
 
     stdin = sys.stdin.buffer
     position = 0
@@ -410,6 +555,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             time.sleep(0.02)
         stop.set()
         time.sleep(0.05)
+        # Let queued translations finish so the last subtitle is not left
+        # half-translated when the session stops.
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline:
+            with translator.lock:
+                if not translator.queue:
+                    break
+            time.sleep(0.05)
+        translator.stop.set()
     with buffer_lock:
         tail = vad.flush(position)
     if tail is not None:

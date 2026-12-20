@@ -960,6 +960,7 @@ def compose_live_units(
     now: Optional[float] = None,
     merge_short_chars: int = 4,
     pending_dots: bool = True,
+    allow_source: bool = False,
 ) -> List[Dict[str, object]]:
     """Sentence units for the alpha scrolling subtitle window.
 
@@ -982,9 +983,18 @@ def compose_live_units(
     candidates: List[Dict[str, object]] = []
     for item in events:
         translated = str(item.get("translated", "")).strip()
+        if allow_source and (not translated or is_pending_translation(translated)):
+            # Zero-cost mode: the local recogniser runs without a translator, so
+            # the overlay would otherwise stay blank while subtitles exist. Fall
+            # back to the recognised source text instead of showing nothing.
+            fallback = str(item.get("source", "")).strip()
+            if fallback and not is_pending_translation(fallback):
+                item = dict(item)
+                item["translated"] = fallback
+                translated = fallback
         if not translated or is_pending_translation(translated):
             continue
-        if subtitle_units.contains_kana(translated):
+        if subtitle_units.contains_kana(translated) and not allow_source:
             # Defensive: never let a raw Japanese/draft line reach the 4-row view.
             continue
         candidates.append(item)
@@ -2435,6 +2445,13 @@ def iter_ready_chunks(chunks_dir: Path, processed: set, min_age: float, min_seco
 
 
 def start_audio_capture(audio_device: str, chunks_dir: Path, chunk_seconds: float) -> subprocess.Popen:
+    if audio_device.startswith("应用音频") and _app_audio_target(audio_device) is None:
+        # A display label ("应用音频 · Chrome (PID 123)") is not a device: ffmpeg
+        # would fail with "Error opening input file" and the session would spin
+        # on capture restarts. Say what is wrong instead.
+        raise RuntimeError(
+            "单应用音频参数无效：需要 `应用音频 [pid:created] 名称` 形式的原生标识，"
+            f"收到的却是 {audio_device!r}。请重新选择应用，或改用系统音频。")
     target = _app_audio_target(audio_device)
     if target is not None:
         chunks_dir.mkdir(parents=True, exist_ok=True)
@@ -3038,8 +3055,12 @@ def cloud_stream_loop(
 
     command = [
         sys.executable,
+        # The frozen build dispatches on this flag, so every engine needs a
+        # case here: a missing arm silently launched the Gummy worker with the
+        # local engine's flags ("unrecognized arguments: --model").
         "--paraformer-mt-worker" if is_paraformer_mt else
         "--qwen-asr-worker" if is_qwen_asr else
+        "--local-asr-worker" if is_local_asr else
         "--qwen-worker" if is_qwen_live else "--gummy-worker",
     ] if getattr(sys, "frozen", False) else [
         sys.executable,
@@ -3062,7 +3083,13 @@ def cloud_stream_loop(
         threads = os.environ.get("LIVE_INTERPRETER_LOCAL_ASR_THREADS", "").strip()
         if threads:
             command.extend(["--threads", threads])
-        command.append("--no-translation")
+        # Localising the recogniser does NOT localise the pipeline: the worker
+        # still translates each final sentence, so it needs the same MT settings
+        # and the same glossary as the cloud workers.
+        command.extend(["--mt-model", args.mt_model, "--mt-mode", args.mt_mode,
+                        "--context-turns", str(args.context_turns)])
+        if not bool(getattr(args, "translation_enabled", True)):
+            command.append("--no-translation")
     elif is_qwen_live:
         command.extend(
             [
@@ -3135,9 +3162,17 @@ def cloud_stream_loop(
             getattr(args, "precision_hotwords", False)) else "--no-precision-hotwords")
         command.extend(["--term-decision-tier",
                         str(max(1, int(getattr(args, "term_decision_tier", 2) or 2)))])
-    if is_local_asr or str(getattr(args, "hotwords_injection", "auto")) == "off":
-        # The local recogniser has no speech-biasing: do not forward a
-        # vocabulary that cannot take effect (the worker would reject it).
+    if is_local_asr:
+        # The recogniser has no speech-biasing input, but the glossary is still
+        # needed for the MT terms and the Decision layer: pass the file, and let
+        # the worker skip only the ASR vocabulary.
+        if args.hotwords:
+            command.extend(["--hotwords", str(Path(args.hotwords).expanduser().resolve())])
+        elif args.hotwords_file:
+            command.extend(["--hotwords-file", args.hotwords_file])
+        command.append("--hotwords-injection")
+        command.append("off")
+    elif str(getattr(args, "hotwords_injection", "auto")) == "off":
         pass
     elif args.hotwords:
         command.extend(["--hotwords", str(Path(args.hotwords).expanduser().resolve())])

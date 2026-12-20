@@ -709,6 +709,29 @@ final class BackendController: ObservableObject {
         return env
     }
 
+    /// Recover a raw app-tap spec from a saved display label.
+    ///
+    /// The label carries the pid, which is enough to find the process again and
+    /// rebuild `应用音频 [pid:created] name`. Returns nil when the app is gone,
+    /// so the caller can fall back instead of handing a label to ffmpeg.
+    private func resolveAppDeviceSpec(_ label: String) -> String? {
+        guard label.hasPrefix("应用音频"), label.contains("PID ") else { return nil }
+        if let match = runningApps.first(where: { $0.displayLabel == label }) {
+            return match.rawDeviceSpec
+        }
+        guard let range = label.range(of: "PID ") else { return nil }
+        let digits = label[range.upperBound...].prefix { $0.isNumber }
+        let pid = String(digits)
+        guard !pid.isEmpty else { return nil }
+        refreshRunningApps()
+        if let match = runningApps.first(where: { $0.pid == pid }) {
+            return match.rawDeviceSpec
+        }
+        appendLog("上次单独采集的应用（PID \(pid)）已不在运行，改用系统音频。",
+                  level: .warning)
+        return Self.loopbackDevice
+    }
+
     /// Resolve the backend command line through `session_config`.
     ///
     /// The flag grid used to be duplicated here in Swift while the Tk launcher
@@ -728,6 +751,12 @@ final class BackendController: ObservableObject {
             audioArg = Self.loopbackDevice
         } else if let app = selectedApp, settings.audio_device == app.displayLabel {
             audioArg = app.rawDeviceSpec
+        } else if let resolved = resolveAppDeviceSpec(settings.audio_device) {
+            // A saved single-app pick survives a restart only as its display
+            // label; without the raw spec the backend received the label and
+            // ffmpeg failed with "Error opening input file". Re-derive it from
+            // the live process list.
+            audioArg = resolved
         } else {
             audioArg = settings.audio_device
         }

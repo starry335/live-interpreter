@@ -90,15 +90,19 @@ class LocalEngineStartupTests(unittest.TestCase):
                                   BrowserAudioInput())
             return session.call_args.args[7]
 
-    def test_local_engine_uses_its_own_worker_and_skips_hotwords(self):
+    def test_local_engine_uses_its_own_worker_and_keeps_the_pipeline(self):
         command = self._capture([
             "--asr-engine", "local-asr",
             "--audio-device", "__edge_tab_audio__",
             "--hotwords", "hotwords/yumemita_bangdream_strict.txt",
         ])
         self.assertTrue(any("haas_local_worker.py" in str(part) for part in command), command)
-        self.assertIn("--no-translation", command)
-        self.assertNotIn("--hotwords", command, command)
+        # Localising the recogniser must not localise the pipeline: the glossary
+        # still drives the MT terms, and translation stays on.
+        self.assertIn("--hotwords", command, command)
+        self.assertNotIn("--no-translation", command)
+        self.assertEqual(command[command.index("--hotwords-injection") + 1], "off")
+        self.assertIn("--mt-model", command)
         self.assertNotIn("--asr-backup", command)
 
     def test_local_engine_needs_no_api_key(self):

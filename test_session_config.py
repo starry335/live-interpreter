@@ -133,13 +133,16 @@ class BackupPairingTests(unittest.TestCase):
 
 
 class ArgvTests(unittest.TestCase):
-    def test_local_engine_disables_asr_hotwords_and_carries_no_glossary(self):
+    def test_local_engine_disables_only_asr_biasing_not_the_glossary(self):
+        # The glossary still feeds the MT terms and the Decision layer; only the
+        # ASR vocabulary is meaningless for a recogniser with no biasing input.
         normalized = config.normalize({"asr_engine": "local-asr"})
         argv = config.build_backend_argv(normalized, audio_arg="dev",
                                          hotwords_argv=["--hotwords", "x.txt"])
         self.assertIn("--hotwords-injection", argv)
         self.assertEqual(argv[argv.index("--hotwords-injection") + 1], "off")
-        self.assertNotIn("--hotwords", argv)
+        self.assertIn("--hotwords", argv)
+        self.assertEqual(argv[argv.index("--hotwords") + 1], "x.txt")
 
     def test_cloud_engine_keeps_the_glossary(self):
         normalized = config.normalize({"asr_engine": "qwen3.1-audio"})

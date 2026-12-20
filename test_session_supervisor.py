@@ -288,3 +288,110 @@ class BackendSmokeTests(unittest.TestCase):
         combined = (result.stdout or "") + (result.stderr or "")
         for marker in ("NameError", "is not defined", "UnboundLocalError"):
             self.assertNotIn(marker, combined, combined[-800:])
+
+
+class FrozenDispatchTests(unittest.TestCase):
+    """Every engine must have a frozen dispatch arm.
+
+    The frozen build selects the worker by a flag on its own executable. A
+    missing arm does not fail loudly in review: it launches the *wrong* worker,
+    which then rejects the engine's flags ("unrecognized arguments: --model").
+    Only a real frozen run surfaces it, so pin the table here.
+    """
+
+    EXPECTED = {
+        "paraformer-mt": "--paraformer-mt-worker",
+        "qwen3.1-audio": "--qwen-asr-worker",
+        "local-asr": "--local-asr-worker",
+        "gummy": "--gummy-worker",
+    }
+
+    def _dispatch_source(self):
+        source = (ROOT / "live_interpreter.py").read_text(encoding="utf-8")
+        start = source.index('    command = [\n        sys.executable,')
+        end = source.index("    ] if getattr(sys, \"frozen\", False) else", start)
+        return source[start:end]
+
+    def test_each_engine_has_its_own_dispatch_flag(self):
+        branch = self._dispatch_source()
+        for engine, flag in self.EXPECTED.items():
+            if engine == "gummy":
+                continue  # the else-arm
+            self.assertIn(flag, branch, f"{engine} lost its frozen dispatch arm")
+        self.assertIn('else "--gummy-worker"', branch)
+
+    def test_local_asr_arm_is_before_the_else(self):
+        branch = self._dispatch_source()
+        self.assertLess(branch.index("--local-asr-worker"),
+                        branch.index('else "--gummy-worker"'))
+
+
+class OverlaySourceFallbackTests(unittest.TestCase):
+    """Zero-cost mode must not leave the subtitle overlay blank.
+
+    The overlay renders translations; with the local recogniser and no API key
+    there is no translation, so the floating window stayed empty while subtitles
+    existed. allow_source falls back to the recognised text -- but only when the
+    caller asks for it, because the default guard exists to keep raw Japanese out
+    of the translated view.
+    """
+
+    def setUp(self):
+        import live_interpreter
+        self.live = live_interpreter
+
+    def event(self, source="追いかけて", translated=""):
+        return {"source": source, "translated": translated, "final": False,
+                "chunk": "c1", "updated_at": 1.0}
+
+    def test_default_behaviour_still_hides_untranslated_events(self):
+        units = self.live.compose_live_units([self.event()], 4, 8.0, 1200, now=2.0)
+        texts = [unit.get("text") for unit in units]
+        self.assertNotIn("追いかけて", texts)
+
+    def test_allow_source_falls_back_to_the_recognised_text(self):
+        units = self.live.compose_live_units([self.event()], 4, 8.0, 1200,
+                                             now=2.0, allow_source=True)
+        self.assertIn("追いかけて", [unit.get("text") for unit in units])
+
+    def test_a_real_translation_still_wins(self):
+        units = self.live.compose_live_units(
+            [self.event(source="追いかけて", translated="追逐着")],
+            4, 8.0, 1200, now=2.0, allow_source=True)
+        self.assertIn("追逐着", [unit.get("text") for unit in units])
+
+    def test_overlay_call_sites_enable_the_fallback(self):
+        source = (ROOT / "alpha_subtitle_window.py").read_text(encoding="utf-8")
+        self.assertEqual(source.count("allow_source=True"), 2,
+                         "both overlay paths must request the fallback")
+
+
+class AppAudioLabelTests(unittest.TestCase):
+    """A saved single-app pick must not be handed to ffmpeg as a device name.
+
+    The label ("应用音频 · Chrome (PID 123)") is what survives a restart; the
+    backend needs the raw spec ("应用音频 [pid:created] name"). Passing the label
+    made ffmpeg fail with "Error opening input file" and the session spun on
+    capture restarts.
+    """
+
+    def test_backend_rejects_a_label_without_a_raw_spec(self):
+        import live_interpreter
+        with self.assertRaises(RuntimeError) as caught:
+            live_interpreter.start_audio_capture(
+                "应用音频 · Google Chrome (PID 123)", Path("/tmp"), 1.0)
+        self.assertIn("应用音频", str(caught.exception))
+
+    def test_a_valid_raw_spec_is_recognised(self):
+        import live_interpreter
+        target = live_interpreter._app_audio_target("应用音频 [123:456] Chrome")
+        self.assertIsNotNone(target)
+
+    def test_swift_resolves_the_label_before_calling_the_backend(self):
+        controller = (ROOT / "macos/LiveInterpreterMac/BackendController.swift").read_text(
+            encoding="utf-8")
+        models = (ROOT / "macos/LiveInterpreterMac/Models.swift").read_text(encoding="utf-8")
+        self.assertIn("resolveAppDeviceSpec", controller)
+        # The raw spec the backend parses lives beside the display label.
+        self.assertIn("\u5e94\u7528\u97f3\u9891 [", models)
+        self.assertIn("displayLabel", models)

@@ -384,8 +384,10 @@ def build_backend_argv(normalized: Normalized, *,
             argv.extend(["--asr-backup-engine", backup_engine])
 
     if engine == engine_pairing.LOCAL_ENGINE:
-        # The local recogniser has no speech-biasing input; sending a
-        # vocabulary would promise an effect it cannot deliver.
+        # Localising the recogniser only removes ASR-stage biasing.  The
+        # glossary still drives the MT terms (and the Decision layer), so the
+        # file is passed and only the ASR vocabulary is switched off.
+        argv.extend(hotwords_argv)
         argv.extend(["--hotwords-injection", "off"])
     else:
         argv.extend(hotwords_argv)
