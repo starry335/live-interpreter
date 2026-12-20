@@ -214,6 +214,26 @@ def install(component: str = "", work_dir: str | Path | None = None) -> Path:
     return path
 
 
+def watch_parent(stop_event, on_parent_exit, *, original=None,
+                 parents=None, interval: float = 2.0) -> None:
+    """Run ``on_parent_exit`` once the launching process is gone.
+
+    macOS has no PDEATHSIG, so a backend that outlives its launcher keeps the
+    subtitle port and its capture tap open; the next session then silently reads
+    the *dead* session's state. ``parents`` is injectable so the decision can be
+    tested without actually orphaning a process.
+    """
+    parents = parents or (lambda: os.getppid())
+    original = parents() if original is None else original
+    while not stop_event.is_set():
+        stop_event.wait(interval)
+        if stop_event.is_set():
+            return
+        if parents() != original:
+            on_parent_exit()
+            return
+
+
 def guard(component: str, func, *args, **kwargs) -> int:
     """Run ``func`` and turn any uncaught BaseException into a logged code 2."""
     install(component)

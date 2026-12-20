@@ -637,3 +637,27 @@ class EngineSelectionRuleTests(unittest.TestCase):
         # the two migrations drifted apart.
         self.assertTrue('"qwen3.1-audio" if self.aliyun_workspace_id' not in source,
                         "the workspace->engine rule is duplicated in the shell")
+
+
+class LocalEngineKeyTests(unittest.TestCase):
+    """A local main engine still needs the cloud key for translation.
+
+    The lazy-key change read the secret only when the engine was not local, so a
+    local session silently produced source-only subtitles: the recogniser is
+    offline, the translator is not.
+    """
+
+    def test_the_app_loads_the_key_for_every_engine(self):
+        controller = (ROOT / "macos/LiveInterpreterMac/BackendController.swift").read_text(
+            encoding="utf-8")
+        start = controller[controller.index("func startBackend()"):
+                           controller.index("func startBackend()") + 2400]
+        self.assertIn("_ = ensureApiKey()", start)
+        self.assertNotIn("if !usesLocalEngineOnly {\n            _ = ensureApiKey()", start)
+
+    def test_the_local_worker_receives_mt_settings(self):
+        import live_interpreter
+        argv = live_interpreter.parse_args(["--audio-device", "x",
+                                            "--asr-engine", "local-asr"])
+        self.assertTrue(argv.translation_enabled)
+        self.assertEqual(argv.mt_model, "qwen3.8-max")

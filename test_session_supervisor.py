@@ -7,8 +7,10 @@ real child process so "running" means a process, not a flag.
 """
 import json
 import os
+import pathlib
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -441,3 +443,47 @@ class HelperReclaimTests(unittest.TestCase):
                 return
             time.sleep(0.05)
         self.fail("the helper survived its session")
+
+
+class OrphanBackendTests(unittest.TestCase):
+    """The backend must not outlive the launcher that started it.
+
+    Live: a killed launcher left its backend holding port 8765. The next session
+    could not bind the port and the app kept reading the *old* session's state,
+    so a brand-new local session looked like it produced subtitles with no
+    translations -- the symptom pointed nowhere near the cause.
+    """
+
+    def test_a_parent_death_watchdog_is_started(self):
+        runtime = (ROOT / "runtime_safety.py").read_text(encoding="utf-8")
+        self.assertIn("def watch_parent(", runtime)
+        self.assertIn("os.getppid()", runtime)
+        backend = (ROOT / "live_interpreter.py").read_text(encoding="utf-8")
+        self.assertIn("runtime_safety.watch_parent", backend)
+        self.assertIn('name="parent-watchdog"', backend)
+
+    def test_the_watchdog_fires_when_the_parent_changes(self):
+        import runtime_safety
+
+        fired = []
+        seen = iter([100, 100, 4242])
+        runtime_safety.watch_parent(
+            threading.Event(), lambda: fired.append(True),
+            original=100, parents=lambda: next(seen, 4242), interval=0.01)
+        self.assertEqual(fired, [True], "a reparented backend must shut down")
+
+    def test_the_watchdog_leaves_a_live_parent_alone(self):
+        import runtime_safety
+
+        fired = []
+        stop = threading.Event()
+
+        def stop_soon():
+            time.sleep(0.05)
+            stop.set()
+
+        threading.Thread(target=stop_soon, daemon=True).start()
+        runtime_safety.watch_parent(stop, lambda: fired.append(True),
+                                    original=100, parents=lambda: 100,
+                                    interval=0.01)
+        self.assertEqual(fired, [], "a stopped session must not look like an orphan")

@@ -1045,11 +1045,11 @@ final class BackendController: ObservableObject {
             appendLog("找不到 LiveInterpreterBackend，请先执行 ./build_mac.sh 构建应用。", level: .error)
             return
         }
-        // Only now is the secret actually needed, so only now may the Keychain
-        // prompt appear.
-        if !usesLocalEngineOnly {
-            _ = ensureApiKey()
-        }
+        // Only now may the secret be read (this is the one moment it is needed).
+        // It is read even for a local main engine: the recogniser is local, but
+        // the translation step still calls the cloud, so skipping the key here
+        // silently produced source-only subtitles.
+        _ = ensureApiKey()
         if apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            !usesLocalEngineOnly {
             appendLog("请先在「音频与引擎」中填写阿里云百炼 API Key。", level: .error)

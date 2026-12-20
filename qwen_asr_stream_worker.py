@@ -37,6 +37,7 @@ import asr_consensus
 import chunk_committer
 import chunk_decision
 import core_name_decision
+import decision_gate
 import dual_asr
 import hotword_candidates
 import hotword_taxonomy
@@ -899,11 +900,8 @@ class QwenASRStreamConnection(GummyConnection):
         if self.core_decider is None or self.core_candidate_index is None:
             return text, {}
         max_tier = max(1, int(getattr(self.args, "term_decision_tier", 1) or 1))
-        candidates = [
-            item for item in self.core_candidate_index.find(text)
-            if (item.canonical in core_name_decision.CORE_NAMES
-                or hotword_taxonomy.tier_of(item.canonical) <= max_tier)
-        ]
+        candidates = decision_gate.select_candidates(
+            self.core_candidate_index, text, max_tier)
         if not candidates:
             return text, {}
         history = tuple(self.source_history[-2:])
@@ -915,13 +913,9 @@ class QwenASRStreamConnection(GummyConnection):
             self._publish_term_verdicts(sentence_id, cached[1])
             return cached
         memory_on = bool(getattr(self.args, "term_memory", True))
-        candidate_surfaces = ({term.source for term in self.hotword_config.candidates}
-                              if self.hotword_config else set())
 
         def ambiguous_candidate(item) -> bool:
-            return (item.surface in candidate_surfaces
-                    or (self.hotword_config is not None
-                        and self.hotword_config.is_bare_kana_surface(item.surface, 2)))
+            return decision_gate.is_ambiguous_candidate(item, self.hotword_config)
 
         remembered: set = set()
         if memory_on and self.entity_memory:
@@ -948,14 +942,7 @@ class QwenASRStreamConnection(GummyConnection):
                 self.core_decision_cache[key] = (text, info)
                 return text, info
             candidates = pending
-        spans = [core_name_decision.CoreSpan(
-            surface=item.surface, canonical=item.canonical,
-            start=item.start, end=item.end, route=item.route,
-            tier=hotword_taxonomy.tier_of(item.canonical),
-            kind=hotword_taxonomy.kind_of(item.canonical),
-            filler_hazard=hotwords.is_filler_homophone(item.surface),
-            candidate=ambiguous_candidate(item))
-            for item in candidates]
+        spans = decision_gate.build_spans(candidates, self.hotword_config)
         evidence_items = []
         if bool(getattr(self.args, "core_reading_evidence", True)) and self.core_reading_table:
             evidence_items = pronunciation_evidence.evidence_list(

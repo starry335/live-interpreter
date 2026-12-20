@@ -38,6 +38,39 @@ def is_kana_only(surface: str) -> bool:
     return bool(_KANA_ONLY.match(str(surface or "").strip()))
 
 
+def select_candidates(index, text: str, max_tier: int):
+    """Glossary entries this sentence may be judged on.
+
+    Core cast (always tier 1) plus every term within ``max_tier``.  One
+    definition: the Qwen3.1 worker and this gate must agree about *which* spans
+    reach the judge, or the two engines silently disagree on the same audio.
+    """
+    return [item for item in index.find(text)
+            if (item.canonical in core_name_decision.CORE_NAMES
+                or hotword_taxonomy.tier_of(item.canonical) <= max_tier)]
+
+
+def is_ambiguous_candidate(item, config) -> bool:
+    """Whether a surface is a known homophone hazard rather than a clear name."""
+    if config is None:
+        return False
+    candidate_surfaces = {term.source for term in config.candidates}
+    return (item.surface in candidate_surfaces
+            or config.is_bare_kana_surface(item.surface, 2))
+
+
+def build_spans(items, config) -> List[core_name_decision.CoreSpan]:
+    """Turn glossary matches into the judge's input rows."""
+    return [core_name_decision.CoreSpan(
+        surface=item.surface, canonical=item.canonical,
+        start=item.start, end=item.end, route=item.route,
+        tier=hotword_taxonomy.tier_of(item.canonical),
+        kind=hotword_taxonomy.kind_of(item.canonical),
+        filler_hazard=hotwords.is_filler_homophone(item.surface),
+        candidate=is_ambiguous_candidate(item, config))
+        for item in items]
+
+
 class DecisionGate:
     """Per-session verdict cache: sentence -> glossary decisions."""
 
@@ -94,21 +127,13 @@ class DecisionGate:
 
     # -- policy --------------------------------------------------------------
     def _ambiguous_candidate(self, item) -> bool:
-        candidate_surfaces = ({term.source for term in self.config.candidates}
-                              if self.config else set())
-        return (item.surface in candidate_surfaces
-                or (self.config is not None
-                    and self.config.is_bare_kana_surface(item.surface, 2)))
+        return is_ambiguous_candidate(item, self.config)
 
     def gate(self, text: str, sentence_id: str = "") -> Dict[str, object]:
         """Verdicts for one final sentence (empty dict when nothing applies)."""
         if not text or self.disabled:
             return {}
-        candidates = [
-            item for item in self.index.find(text)
-            if (item.canonical in core_name_decision.CORE_NAMES
-                or hotword_taxonomy.tier_of(item.canonical) <= self.max_tier)
-        ]
+        candidates = select_candidates(self.index, text, self.max_tier)
         if not candidates:
             return {}
         history = tuple(self.history[-2:])
@@ -131,14 +156,7 @@ class DecisionGate:
                 return info
             candidates = pending
 
-        spans = [core_name_decision.CoreSpan(
-            surface=item.surface, canonical=item.canonical,
-            start=item.start, end=item.end, route=item.route,
-            tier=hotword_taxonomy.tier_of(item.canonical),
-            kind=hotword_taxonomy.kind_of(item.canonical),
-            filler_hazard=hotwords.is_filler_homophone(item.surface),
-            candidate=self._ambiguous_candidate(item))
-            for item in candidates]
+        spans = build_spans(candidates, self.config)
         self.calls += 1
         try:
             decision = self.decider.decide(text, list(history), spans)

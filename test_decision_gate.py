@@ -12,6 +12,8 @@ from unittest import mock
 
 import core_name_decision
 import decision_gate
+import hotword_candidates
+import hotword_taxonomy
 import hotwords
 
 ROOT = Path(__file__).resolve().parent
@@ -136,3 +138,43 @@ class GateWiringTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CandidateParityTests(unittest.TestCase):
+    """Qwen3.1 and the shared gate must judge the same spans.
+
+    Both implementations used to carry their own copy of the candidate filter and
+    the span construction. A change on one side would make the two engines
+    disagree about the same audio without any test noticing.
+    """
+
+    def setUp(self):
+        self.config = hotwords.load(hotwords.builtin_path())
+        self.index = hotword_candidates.build_index(self.config)
+
+    def test_candidates_respect_the_tier_and_the_core_cast(self):
+        for text in ("ゆのむれあの方、ありがとう", "戦国ユーノです", "今日はいい天気ですね"):
+            for tier in (1, 2, 3):
+                items = decision_gate.select_candidates(self.index, text, tier)
+                for item in items:
+                    self.assertTrue(
+                        item.canonical in core_name_decision.CORE_NAMES
+                        or hotword_taxonomy.tier_of(item.canonical) <= tier)
+
+    def test_span_construction_carries_the_judge_inputs(self):
+        items = decision_gate.select_candidates(self.index, "ゆのむれあの方", 2)
+        spans = decision_gate.build_spans(items, self.config)
+        self.assertTrue(spans)
+        for span, item in zip(spans, items):
+            self.assertEqual(span.surface, item.surface)
+            self.assertEqual(span.tier, hotword_taxonomy.tier_of(item.canonical))
+            self.assertEqual(span.filler_hazard, hotwords.is_filler_homophone(item.surface))
+
+    def test_the_qwen_worker_uses_the_shared_helpers(self):
+        source = (ROOT / "qwen_asr_stream_worker.py").read_text(encoding="utf-8")
+        self.assertIn("decision_gate.select_candidates(", source)
+        self.assertIn("decision_gate.build_spans(", source)
+        self.assertIn("decision_gate.is_ambiguous_candidate(", source)
+        # The inline copies would silently diverge again.
+        self.assertTrue("or hotword_taxonomy.tier_of(item.canonical) <= max_tier"
+                        not in source, "candidate filter is duplicated in the Qwen worker")

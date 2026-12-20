@@ -3767,6 +3767,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         stop_event.set()
         state.set_status("stopping")
 
+    threading.Thread(
+        target=runtime_safety.watch_parent,
+        args=(stop_event, lambda: request_stop(0, None)),
+        kwargs={"interval": 2.0},
+        name="parent-watchdog", daemon=True).start()
+
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
     if hasattr(signal, "SIGBREAK"):
