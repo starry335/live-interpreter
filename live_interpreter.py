@@ -3088,7 +3088,11 @@ def cloud_stream_loop(
         # still translates each final sentence, so it needs the same MT settings
         # and the same glossary as the cloud workers.
         command.extend(["--mt-model", args.mt_model, "--mt-mode", args.mt_mode,
-                        "--context-turns", str(args.context_turns)])
+                        "--context-turns", str(args.context_turns),
+                        # The decision/translation models live on the workspace
+                        # endpoint; without the id they 404 on the public host.
+                        "--workspace-id", str(args.aliyun_workspace_id or ""),
+                        "--region", str(args.aliyun_region or "beijing")])
         if not bool(getattr(args, "translation_enabled", True)):
             command.append("--no-translation")
     elif is_qwen_live:
@@ -3154,15 +3158,19 @@ def cloud_stream_loop(
         if backup_allowed and backup_engine:
             command.extend(["--asr-backup-engine", backup_engine,
                             "--asr-backup-max-end-silence", str(int(args.gummy_max_end_silence))])
-    if is_qwen_asr:
+    if is_qwen_asr or is_paraformer_mt or is_local_asr:
+        # The decision model is not engine-specific: every worker that can call
+        # it gets the same flags, and the capability matrix keeps the UI honest
+        # about which engines implement it.
         if bool(getattr(args, "core_name_decision", False)):
             command.append("--core-name-decision")
+        command.extend(["--term-decision-tier",
+                        str(max(1, int(getattr(args, "term_decision_tier", 2) or 2)))])
+    if is_qwen_asr:
         command.extend(["--chunk-commit" if bool(getattr(args, "chunk_commit", True))
                         else "--no-chunk-commit", "--no-stream-translation"])
         command.append("--precision-hotwords" if bool(
             getattr(args, "precision_hotwords", False)) else "--no-precision-hotwords")
-        command.extend(["--term-decision-tier",
-                        str(max(1, int(getattr(args, "term_decision_tier", 2) or 2)))])
     if is_local_asr:
         # The recogniser has no speech-biasing input, but the glossary is still
         # needed for the MT terms and the Decision layer: pass the file, and let

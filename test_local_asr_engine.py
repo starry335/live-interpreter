@@ -36,9 +36,12 @@ class PairingRuleTests(unittest.TestCase):
         for main in ("gummy", "qwen3.1-audio"):
             self.assertEqual(pairing.reconcile_backup(main, "", CHOICES), "paraformer-mt")
 
-    def test_qwen_main_can_pair_with_paraformer(self):
+    def test_qwen_main_offers_paraformer_first_then_the_local_engine(self):
+        # Paraformer is the default; the local recogniser is a legal hand-over
+        # target because asr_fallback implements it.
         self.assertEqual(
-            pairing.backup_options("qwen3.1-audio", CHOICES), ["paraformer-mt"])
+            pairing.backup_options("qwen3.1-audio", CHOICES),
+            ["paraformer-mt", "local-asr"])
 
     def test_local_main_has_no_backup_slot(self):
         # A local main engine must not offer a second local slot, and the
@@ -46,15 +49,17 @@ class PairingRuleTests(unittest.TestCase):
         self.assertEqual(pairing.backup_options("local-asr", CHOICES), [])
         self.assertEqual(pairing.reconcile_backup("local-asr", "paraformer-mt", CHOICES), "")
 
-    def test_local_engine_is_never_offered_as_backup(self):
+    def test_the_local_engine_is_never_its_own_backup(self):
         for main in CHOICES:
-            self.assertNotIn("local-asr", pairing.backup_options(main, CHOICES))
+            self.assertNotIn(main, pairing.backup_options(main, CHOICES), main)
 
     def test_illegal_stored_backup_falls_back_to_paraformer(self):
         self.assertEqual(pairing.reconcile_backup("qwen3.1-audio", "gummy", CHOICES),
                          "paraformer-mt")
+        # A Paraformer main cannot name itself, but it may fall back to the
+        # local recogniser, which is now a legal hand-over target.
         self.assertEqual(pairing.reconcile_backup("paraformer-mt", "paraformer-mt", CHOICES),
-                         "")
+                         "local-asr")
 
     def test_hotword_support_matrix(self):
         self.assertTrue(pairing.hotwords_supported("paraformer-mt"))

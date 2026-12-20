@@ -208,11 +208,14 @@ class Supervisor:
                 raise SupervisorError("；".join(normalized.errors))
             available, reason = self.capability()
             engine = str(normalized.settings["asr_engine"])
+            backup = str(normalized.settings.get("asr_backup_engine") or "")
+            # Both slots can name the local recogniser now: as a main engine it
+            # must be installed, and as a backup the same runtime has to exist or
+            # the hand-over would fail exactly when it is needed.
             if not available and engine == "local-asr":
-                # The backup slot cannot be the local engine: engine_pairing
-                # only offers Paraformer there, so the main engine is the only
-                # place the runtime has to exist.
                 raise SupervisorError(reason)
+            if not available and backup == "local-asr":
+                raise SupervisorError("备用本地识别未就绪：" + reason)
             argv = self._build_command(normalized)
             self.settings = normalized.settings
             env = child_environment()

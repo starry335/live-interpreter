@@ -18,6 +18,9 @@ import urllib.request
 from typing import Dict, List, Optional
 
 from gummy_realtime_worker import GummyConnection
+import decision_gate
+import pipeline
+import stages
 import hotwords
 import runtime_safety
 
@@ -69,6 +72,16 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="Optional {term: weight 1..50} JSON overriding the ASR vocabulary weights.")
     parser.add_argument("--vocabulary-weight", type=int, default=0,
                         help="Give every ASR term this weight (0 keeps the built-in default).")
+    parser.add_argument("--core-name-decision", action=argparse.BooleanOptionalAction,
+                        default=False,
+                        help="Ask the decision model whether a glossary term applies "
+                             "to this sentence (same gate the Qwen3.1 worker uses).")
+    parser.add_argument("--term-decision-tier", type=int, default=2,
+                        help="Deepest glossary tier the judge may rule on.")
+    parser.add_argument("--decision-model", default="decision-model")
+    parser.add_argument("--decision-timeout", type=float, default=5.0)
+    parser.add_argument("--term-memory", action=argparse.BooleanOptionalAction, default=True,
+                        help="Skip the judge for entities already confirmed this session.")
     parser.add_argument("--asr-backup-engine", default="paraformer-mt",
                         choices=["paraformer-mt", "local-asr"],
                         help="Engine the backup controller starts on a stall.")
@@ -119,6 +132,42 @@ class ParaformerMTConnection(GummyConnection):
         for warning in self.hotword_config.warnings if self.hotword_config else []:
             LOGGER.warning(warning)
             emit({"event": "warning", "message": warning})
+        self._build_stages(args)
+
+    def _build_stages(self, args: argparse.Namespace) -> None:
+        """Build the pipeline stages once the glossary is loaded.
+
+        They must be created after ``hotword_config``: the glossary stage and
+        the decision gate both read it, and building them earlier silently
+        produced a disabled gate (caught by the hotword tests).
+        """
+        self.decision_gate = decision_gate.DecisionGate.from_args(
+            args, self.hotword_config, self.api_key,
+            self.translation_url.rsplit("/compatible-mode", 1)[0], emit=emit)
+        # Decision, glossary and translation are independent stages: this
+        # worker only supplies the recogniser.
+        self.decision_stage = stages.DecisionStage(self.decision_gate)
+        self.glossary_stage = stages.GlossaryStage(
+            self.hotword_config,
+            correct_names=bool(getattr(args, "correct_names", False)),
+            drop_aliases=bool(getattr(args, "mt_drop_aliases", False)),
+            min_chars=int(getattr(args, "mt_min_chars", 0) or 0))
+        self.translation_stage = stages.TranslationStage(
+            self.api_key, self.translation_url,
+            model=str(getattr(args, "mt_model", "qwen3.8-max")),
+            mode=str(getattr(args, "mt_mode", "force")),
+            source_language=str(getattr(args, "source_language", "ja")),
+            target_language=str(getattr(args, "target_language", "zh")),
+            enabled=bool(getattr(args, "translation_enabled", True)),
+            attempts=int(getattr(args, "mt_attempts", 3) or 3),
+            on_usage=self._record_translation_usage,
+            on_error=self._record_translation_error,
+            context_turns=max(0, int(getattr(args, "context_turns", 0) or 0)))
+        # Compatibility: the context window lives in the stage now.
+        self.translation_context = self.translation_stage.context
+        self.pipeline = pipeline.SentencePipeline(
+            decision=self.decision_stage, glossary=self.glossary_stage,
+            translation=self.translation_stage, emit=emit)
 
     def task_request(self) -> Dict[str, object]:
         parameters = {
@@ -178,8 +227,7 @@ class ParaformerMTConnection(GummyConnection):
             emit({"event": "warning", "message": message})
 
     def open(self) -> None:
-        self.mt_thread = threading.Thread(target=self._translate_loop, daemon=True)
-        self.mt_thread.start()
+        self.pipeline.start("paraformer-pipeline")
         self.prepare_hotwords()
         super().open()
 
@@ -225,6 +273,8 @@ class ParaformerMTConnection(GummyConnection):
         history = list(self.source_history) if final else []
         if final:
             self.source_history.append(text)
+            if self.decision_gate is not None:
+                self.decision_gate.remember(text)
         result = {
             "event": "result", "sentence_id": sentence_id, "source": text,
             "source_final": final, "begin_time": sentence.get("begin_time"),
@@ -234,103 +284,49 @@ class ParaformerMTConnection(GummyConnection):
         if final:
             self.seen_sentences.add(sentence_id)
             if self.args.translation_enabled:
-                try:
-                    queued = dict(result)
-                    queued["_history"] = history
-                    self.pending.put_nowait(queued)
-                    self.translation_queued += 1
-                    emit({"event": "translation_queued", "sentence_id": sentence_id})
-                except queue.Full:
-                    self._translation_failed(result, "Translation queue full; showing original text.")
+                self.pipeline.submit(stages.Sentence(
+                    sentence_id=sentence_id, source=text, final=True,
+                    begin_ms=int(sentence.get("begin_time") or 0),
+                    end_ms=int(sentence.get("end_time") or 0)))
 
     def translate(self, text: str, sentence_id: str = "",
                   history: Optional[List[str]] = None) -> str:
-        if getattr(self.args, "correct_names", False) and self.hotword_config:
-            text = self.hotword_config.correct_kana_surfaces(text)
+        """Translate one sentence through the shared stages.
+
+        Kept as a method because the fallback path and the tests drive it
+        directly; the behaviour is the pipeline's, not a second implementation.
+        """
+        sentence = stages.Sentence(sentence_id=sentence_id or "manual", source=text)
+        verdict = self.decision_stage.apply(sentence)
+        prepared = self.glossary_stage.prepare(text)
         recent = list(history) if history is not None else list(self.source_history)
-        terms = (self.hotword_config.select_mt_terms(text, history=recent)
-                 if self.hotword_config else [])
+        terms = self.glossary_stage.terms_for(prepared, verdict, recent)
         if terms:
-            emit({
-                "event": "hotword_hit",
-                "sentence_id": sentence_id,
-                "source": text[:120],
-                "terms": [{"source": term.source, "target": term.target} for term in terms],
-            })
-        if terms and getattr(self.args, "mt_drop_aliases", False):
-            alias_sources = {term.source for term in self.hotword_config.aliases}
-            terms = [term for term in terms if term.source not in alias_sources]
-        if terms and getattr(self.args, "mt_min_chars", 0):
-            terms = [term for term in terms if len(term.source) >= self.args.mt_min_chars]
-        body = {
-            "model": self.args.mt_model,
-            "messages": [{"role": "user", "content": text}],
-            "translation_options": {
-                "source_lang": self.args.source_language,
-                "target_lang": self.args.target_language,
-            },
-        }
-        if terms:
-            body["translation_options"]["terms"] = [
-                {"source": term.source, "target": term.target} for term in terms
-            ]
-        if not self.args.mt_model.startswith("qwen-mt-"):
-            mode = getattr(self.args, "mt_mode", "force")
-            system_prompt = hotwords.build_system_prompt(
-                mode,
-                terms,
-                source_language=self.args.source_language,
-                target_language=self.args.target_language,
-            )
-            body = {
-                "model": self.args.mt_model,
-                "enable_thinking": False,
-                "temperature": 0.2,
-                "max_tokens": 1024,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {
-                        "role": "user",
-                        "content": json.dumps({
-                            "previous_subtitles": list(self.translation_context),
-                            "current_text": text,
-                        }, ensure_ascii=False) if self.translation_context else json.dumps(
-                            {"current_text": text}, ensure_ascii=False),
-                    },
-                ],
-            }
-            if terms:
-                content = json.loads(body["messages"][1]["content"])
-                content["glossary"] = [{"source": term.source, "target": term.target} for term in terms]
-                body["messages"][1]["content"] = json.dumps(content, ensure_ascii=False)
-        request = urllib.request.Request(
-            self.translation_url,
-            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-            method="POST",
-        )
-        self.mt_requests += 1
-        started = time.monotonic()
-        with urllib.request.urlopen(request, timeout=MT_TIMEOUT, context=self.ssl_context) as response:
-            data = json.loads(response.read())
-        usage = data.get("usage") or {}
-        self.input_tokens += int(usage.get("prompt_tokens") or 0)
-        self.output_tokens += int(usage.get("completion_tokens") or 0)
-        emit({
-            "event": "translation_usage", "model": self.args.mt_model,
-            "request_id": data.get("id"), "usage": usage,
-            "latency_ms": round((time.monotonic() - started) * 1000),
-        })
-        translated = str(data["choices"][0]["message"]["content"] or "").strip()
-        if not translated:
-            raise RuntimeError(f"{self.args.mt_model} returned empty translation.")
-        if data["choices"][0].get("finish_reason") == "length":
-            raise RuntimeError(f"{self.args.mt_model} output was truncated; showing original text.")
-        if self.hotword_config:
-            translated = self.hotword_config.postprocess(translated)
-        # Keep only two short confirmed subtitles; input cost stays bounded during long streams.
-        self.translation_context.append({"source": text[:240], "translation": translated[:240]})
-        return translated
+            emit({"event": "hotword_hit", "sentence_id": sentence.sentence_id,
+                  "source": prepared[:120],
+                  "terms": [{"source": t.source, "target": t.target} for t in terms]})
+        # The stage owns the rolling context window; postprocess enforces the
+        # glossary's forbidden-output rules.
+        translated = self.translation_stage.translate(prepared, terms, None)
+        return self.glossary_stage.postprocess(translated) or translated
+
+    def _record_translation_usage(self, usage: dict) -> None:
+        try:
+            self.input_tokens += int((usage or {}).get("prompt_tokens") or 0)
+            self.output_tokens += int((usage or {}).get("completion_tokens") or 0)
+        except (TypeError, ValueError):
+            pass
+
+    def _record_translation_error(self, exc: Exception) -> None:
+        """An auth/config failure is fatal: retrying only burns quota."""
+        code = getattr(exc, "code", None)
+        if code in {400, 401, 403, 404} and not self.mt_fatal.is_set():
+            self.mt_fatal.set()
+            reason = f"HTTP {code}: {str(exc)[:200]}"
+            emit({"event": "fatal_error",
+                  "message": (f"{self.args.mt_model} configuration or authorization "
+                              "failed; stopping to avoid ongoing ASR charges."),
+                  "reason": reason})
 
     def _translation_failed(self, result: Dict[str, object], reason: str) -> None:
         self.mt_failures += 1

@@ -222,8 +222,11 @@ extension Color {
 enum ASREnginePairing {
     static let localEngine = "local-asr"
     static let defaultBackup = "paraformer-mt"
-    /// Engines a cloud worker can hand over to today (`asr_fallback`).
-    static let backupCapable = ["paraformer-mt"]
+    /// Engines a stall can hand over to (`asr_fallback` implements both: the
+    /// public Paraformer worker, and the local recogniser that keeps working
+    /// when the cloud itself is unreachable). Paraformer stays first because it
+    /// is the default backup.
+    static let backupCapable = ["paraformer-mt", localEngine]
     /// Engines that accept an ASR-stage hotword vocabulary.
     static let asrHotwordEngines: Set<String> = ["paraformer-mt", "qwen3.1-audio", "gummy"]
 

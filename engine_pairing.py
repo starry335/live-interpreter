@@ -24,10 +24,16 @@ LOCAL_ENGINE = "local-asr"
 #: Engines that accept an ASR-stage hotword vocabulary.
 ASR_HOTWORD_ENGINES = ("paraformer-mt", "qwen3.1-audio", "gummy")
 
-#: Engines a cloud worker may hand over to.  ``asr_fallback`` launches a public
-#: Paraformer worker with a fixed argument list, so only Paraformer is
-#: implemented today; the local worker is a separate entry point.
-BACKUP_CAPABLE_ENGINES = ("paraformer-mt",)
+#: Engines a stall may hand over to.
+#:
+#: Both entry points exist in ``asr_fallback``: the public Paraformer worker, and
+#: the local recogniser (``build_local_command``), which keeps working when the
+#: cloud itself is unreachable.  The main engine is still excluded from this
+#: list for a given session, so an engine never backs up itself.
+BACKUP_CAPABLE_ENGINES = ("paraformer-mt", "local-asr")
+
+#: What a pairing uses when the user has not chosen anything.
+DEFAULT_BACKUP = "paraformer-mt"
 
 ENGINE_LABELS: Dict[str, str] = {
     "local-asr": "本地识别（离线 / 无热词）",
@@ -58,7 +64,10 @@ def backup_options(main_engine: str, all_engines: Sequence[str]) -> List[str]:
     if main_engine == LOCAL_ENGINE:
         # Product rule: the local recogniser is offered on ONE side only.
         return []
-    return [engine for engine in all_engines
+    # Paraformer first: it is the default backup, and list order is UI order.
+    ordered = [DEFAULT_BACKUP] + [e for e in all_engines
+                                  if e != DEFAULT_BACKUP and e in BACKUP_CAPABLE_ENGINES]
+    return [engine for engine in ordered
             if engine != main_engine and engine in BACKUP_CAPABLE_ENGINES]
 
 

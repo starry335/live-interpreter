@@ -26,14 +26,17 @@ class ParaformerMTTests(unittest.TestCase):
         self.connection = worker.ParaformerMTConnection(worker.parse_args([]), "test-key")
 
     def test_only_final_sentences_are_translated_and_duplicates_are_free(self):
-        with mock.patch.object(worker, "emit"):
+        submitted = []
+        with mock.patch.object(worker, "emit"), mock.patch.object(
+                self.connection.pipeline, "submit",
+                side_effect=lambda sent: submitted.append(sent) or True):
             self.connection._emit_result(sentence("今日は", False))
-            self.assertTrue(self.connection.pending.empty())
+            self.assertEqual(submitted, [], "drafts must not reach the translator")
             self.connection._emit_result(sentence("今日は晴れです。", True))
             self.connection._emit_result(sentence("今日は晴れです。", True))
             # Identical speech later in the stream is a different sentence.
             self.connection._emit_result(sentence("今日は晴れです。", True, begin=2000))
-        self.assertEqual(self.connection.pending.qsize(), 2)
+        self.assertEqual(len(submitted), 2)
         self.assertEqual(self.connection.asr_duration, 2)
         request = self.connection.task_request()
         self.assertEqual(request["payload"]["model"], worker.ASR_MODEL)
@@ -56,11 +59,15 @@ class ParaformerMTTests(unittest.TestCase):
 
     def test_translation_permission_error_stops_without_paid_retry(self):
         with mock.patch.object(worker, "emit") as output:
-            self.connection._emit_result(sentence("こんにちは", True))
-            error = urllib.error.HTTPError("https://example.invalid", 401, "Unauthorized", {}, io.BytesIO(b"invalid key"))
-            with mock.patch.object(self.connection, "translate", side_effect=error) as translate:
-                self.connection._translate_loop()
-        self.assertEqual(translate.call_count, 1)
+            error = urllib.error.HTTPError(
+                "https://example.invalid", 401, "Unauthorized", {},
+                io.BytesIO(b"invalid key"))
+            with mock.patch.object(worker.urllib.request, "urlopen", side_effect=error) as post:
+                with mock.patch.object(self.connection.pipeline, "submit"):
+                    self.connection.pipeline.handle(
+                        worker.stages.Sentence(sentence_id="L1", source="こんにちは"))
+        # A 401 is not retried: one POST, then the session stops.
+        self.assertEqual(post.call_count, 1)
         self.assertTrue(self.connection.mt_fatal.is_set())
         self.assertFalse(self.connection.failed.is_set())
         self.assertTrue(any(call.args[0]["event"] == "fatal_error" for call in output.call_args_list))

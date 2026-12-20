@@ -316,17 +316,23 @@ class CapabilityMatrixTests(unittest.TestCase):
         for engine in engine_pairing.ENGINE_LABELS:
             self.assertIn(engine, equipped, f"{engine} implements nothing")
 
-    def test_decision_is_pinned_to_the_engine_that_runs_it(self):
-        self.assertTrue(config.engine_supports("qwen3.1-audio", "decision"))
-        self.assertFalse(config.engine_supports("paraformer-mt", "decision"))
-        self.assertFalse(config.engine_supports("local-asr", "decision"))
+    def test_every_translating_engine_can_judge(self):
+        # decision_gate.py gives the non-Qwen workers the same policy, so the
+        # matrix must not claim otherwise (it did, and warned about a perfectly
+        # working feature).
+        for engine in ("qwen3.1-audio", "paraformer-mt", "local-asr"):
+            self.assertTrue(config.engine_supports(engine, "decision"), engine)
+
+    def test_chunk_and_precision_stay_qwen_only(self):
+        self.assertFalse(config.engine_supports("paraformer-mt", "chunk_commit"))
+        self.assertFalse(config.engine_supports("local-asr", "precision_hotwords"))
 
     def test_ticked_but_unsupported_features_are_reported(self):
         warnings = config.unsupported_warnings({
-            "asr_engine": "paraformer-mt", "core_name_decision": True,
-            "chunk_commit": False, "precision_hotwords": False})
+            "asr_engine": "paraformer-mt", "core_name_decision": False,
+            "chunk_commit": True, "precision_hotwords": False})
         self.assertEqual(len(warnings), 1)
-        self.assertIn("专名判定层", warnings[0])
+        self.assertIn("分块即时上屏", warnings[0])
         self.assertIn("paraformer-mt", warnings[0])
 
     def test_nothing_is_reported_when_the_engine_supports_it(self):
@@ -336,15 +342,18 @@ class CapabilityMatrixTests(unittest.TestCase):
 
     def test_eligibility_reflects_the_matrix(self):
         flags = config.flag_eligibility({"asr_engine": "local-asr"})
-        self.assertFalse(flags["decision"])
+        # The local engine judges, but does not chunk-commit or precision-filter.
+        self.assertTrue(flags["decision"])
         self.assertFalse(flags["chunk_commit"])
+        self.assertFalse(flags["precision_hotwords"])
         flags = config.flag_eligibility({"asr_engine": "qwen3.1-audio"})
         self.assertTrue(flags["decision"])
 
     def test_schema_publishes_the_matrix_for_the_uis(self):
         schema = config.schema()
         self.assertIn("decision", schema["features"])
-        self.assertEqual(schema["features"]["decision"]["engines"], ["qwen3.1-audio"])
+        self.assertEqual(set(schema["features"]["decision"]["engines"]),
+                         {"qwen3.1-audio", "paraformer-mt", "local-asr"})
 
     def test_the_backend_announces_unsupported_toggles(self):
         # A script that starts the backend directly must see the same warning
@@ -352,6 +361,31 @@ class CapabilityMatrixTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(ROOT / "live_interpreter.py"),
              "--asr-engine", "paraformer-mt", "--audio-device", "__missing__",
-             "--core-name-decision", "--test-audio"],
+             "--chunk-commit", "--test-audio"],
             capture_output=True, text=True, timeout=90, cwd=str(ROOT))
-        self.assertIn("专名判定层", (result.stdout or "") + (result.stderr or ""))
+        self.assertIn("分块即时上屏", (result.stdout or "") + (result.stderr or ""))
+
+
+class BackupChoiceTests(unittest.TestCase):
+    """The local recogniser is a legal backup, and Paraformer stays the default."""
+
+    def test_local_engine_is_offered_as_a_backup_for_a_cloud_main(self):
+        options = engine_pairing.backup_options("qwen3.1-audio", engine_pairing.ENGINE_LABELS)
+        self.assertIn("local-asr", options)
+
+    def test_paraformer_is_still_the_default(self):
+        for main in ("qwen3.1-audio", "paraformer-mt"):
+            self.assertEqual(config.resolve_backup_engine(main, ""), "paraformer-mt", main)
+
+    def test_an_explicit_local_choice_is_respected(self):
+        self.assertEqual(config.resolve_backup_engine("qwen3.1-audio", "local-asr"), "local-asr")
+        self.assertEqual(config.resolve_backup_engine("paraformer-mt", "local-asr"), "local-asr")
+
+    def test_an_engine_never_backs_up_itself(self):
+        for main in engine_pairing.ENGINE_LABELS:
+            self.assertNotIn(main, engine_pairing.backup_options(
+                main, engine_pairing.ENGINE_LABELS))
+
+    def test_swift_offers_the_same_backup_list(self):
+        models = (ROOT / "macos/LiveInterpreterMac/Models.swift").read_text(encoding="utf-8")
+        self.assertIn('static let backupCapable = ["paraformer-mt", localEngine]', models)

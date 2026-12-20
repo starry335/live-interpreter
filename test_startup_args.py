@@ -44,11 +44,16 @@ class StartupArgumentTests(unittest.TestCase):
 
     def test_paraformer_default_command_keeps_legacy_args_and_worker_parses_it(self):
         command = captured_worker_command("paraformer-mt")
-        for flag in ("--core-name-decision", "--chunk-commit",
-                     "--precision-hotwords", "--term-decision-tier"):
+        # The decision layer is not Qwen-only any more: Paraformer carries the
+        # same flags (the capability matrix decides whether the UI offers it).
+        # The chunk-commit/precision switches remain Qwen-only.
+        self.assertIn("--core-name-decision", command, command)
+        self.assertIn("--term-decision-tier", command, command)
+        for flag in ("--chunk-commit", "--precision-hotwords"):
             self.assertNotIn(flag, command, command)
         parsed = paraformer_mt_worker.parse_args(command[2:])
         self.assertEqual(parsed.source_language, "auto")
+        self.assertTrue(parsed.core_name_decision)
 
     def test_backend_accepts_launcher_experimental_defaults(self):
         args = parse_args([

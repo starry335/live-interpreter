@@ -269,17 +269,25 @@ def backup_engine_for(engine: str) -> Optional[str]:
         engine, "", engine_pairing.ENGINE_LABELS) or None
 
 
+def backup_needs_local_runtime(engine: str, backup: str) -> bool:
+    """True when this pairing would hand over to the local recogniser."""
+    return backup == engine_pairing.LOCAL_ENGINE and engine != engine_pairing.LOCAL_ENGINE
+
+
 def resolve_backup_engine(engine: str, desired: str) -> str:
-    """Honour ``desired`` when legal, else fall back to the default pairing."""
+    """Honour ``desired`` when legal, else fall back to the default pairing.
+
+    The default is deliberately *not* ``options[0]``: an empty setting must keep
+    the long-standing Paraformer backup (worker-side for a Paraformer main),
+    while an explicit choice -- including the local recogniser -- is respected.
+    """
     default = backup_engine_for(engine)
     if default is None:
         return ""  # this engine has no backup at all
     options = engine_pairing.backup_options(engine, engine_pairing.ENGINE_LABELS)
-    if desired and desired in options:
+    if desired and (desired in options or desired == default):
         return desired
-    if desired == default:
-        return desired
-    return options[0] if options else default
+    return default
 
 
 def audio_device_argument(device: str, platform: Optional[str] = None,
@@ -407,7 +415,10 @@ def build_backend_argv(normalized: Normalized, *,
 #: value = (engines that implement it, user-facing label)
 FEATURES: Dict[str, Tuple[Tuple[str, ...], str]] = {
     "asr_hotwords": (engine_pairing.ASR_HOTWORD_ENGINES, "ASR 热词注入"),
-    "decision": (("qwen3.1-audio",), "专名判定层（低虚警）"),
+    # The gate is engine-independent: decision_gate.py runs it for Paraformer
+    # and the local recogniser exactly as the Qwen worker does inline.
+    "decision": (("qwen3.1-audio", "paraformer-mt", "local-asr"),
+                 "专名判定层（低虚警）"),
     "chunk_commit": (("qwen3.1-audio",), "分块即时上屏"),
     "precision_hotwords": (("qwen3.1-audio",), "精确热词模式"),
     "translation": (("paraformer-mt", "qwen3.1-audio", "local-asr"), "翻译"),

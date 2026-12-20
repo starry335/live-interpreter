@@ -75,12 +75,15 @@ class LifecycleTests(unittest.TestCase):
             self.sup.start({"asr_engine": "local-asr"})
         self.assertIn("本地识别", str(caught.exception))
 
-    def test_local_engine_is_never_paired_as_a_backup(self):
-        # engine_pairing only offers Paraformer in the backup slot, so a request
-        # naming the local engine there is normalised away rather than accepted.
+    def test_local_engine_can_be_chosen_as_the_backup(self):
+        # asr_fallback implements the local hand-over, so the pairing is legal;
+        # the supervisor only refuses it when the runtime is missing.
         self.sup.update_settings({"asr_engine": "qwen3.1-audio",
                                   "asr_backup_engine": "local-asr"})
-        self.assertEqual(self.sup.settings["asr_backup_engine"], "paraformer-mt")
+        self.assertEqual(self.sup.settings["asr_backup_engine"], "local-asr")
+        with self.assertRaises(supervisor_module.SupervisorError):
+            self.sup.start()
+        self.sup.update_settings({"asr_backup_engine": "paraformer-mt"})
         self.assertEqual(self.sup.start()["state"], "running")
 
 
