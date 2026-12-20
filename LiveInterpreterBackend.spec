@@ -5,6 +5,17 @@ from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files
 
+import sys as _sys
+
+#: The build helper lives next to this spec, but PyInstaller does not put the
+#: spec's directory on sys.path.
+_sys.path.insert(0, SPECPATH)
+
+import pyinstaller_local_runtime
+
+#: The local runtime's stdlib closure; see the helper's docstring.
+local_runtime_hiddenimports = pyinstaller_local_runtime.stdlib_hiddenimports(verbose=True)
+
 
 ROOT = Path(SPECPATH)
 ANACONDA_BIN = Path(sys.base_prefix) / 'Library' / 'bin'
@@ -22,7 +33,7 @@ a = Analysis(
     hiddenimports=['certifi', 'websocket', 'tkinter', 'tkinter.font', 'hotwords',
                    'runtime_safety', 'overlay_style', 'alpha_subtitle_window', 'subtitle_lines',
                    'asr_fallback', 'qwen_asr_stream_worker', 'qwen_livetranslate_worker',
-                   'chunk_committer', 'chunk_decision', 'subtitle_appearance'],
+                   'chunk_committer', 'chunk_decision', 'subtitle_appearance', *local_runtime_hiddenimports],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

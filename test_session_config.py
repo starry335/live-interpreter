@@ -250,3 +250,52 @@ class LauncherDelegationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class CapabilityTests(unittest.TestCase):
+    """A build that cannot run the local engine must say so, not pretend."""
+
+    def test_missing_runtime_is_reported_before_anything_is_downloaded(self):
+        import local_runtime
+        with mock.patch.object(local_runtime, "installed", return_value=False):
+            available, reason = config.local_engine_available()
+        self.assertFalse(available)
+        # The message points at the one-click install, not at a module name.
+        self.assertIn("安装", reason)
+
+    def test_incomplete_runtime_names_the_missing_modules(self):
+        import local_runtime
+        with mock.patch.object(local_runtime, "installed", return_value=True), \
+                mock.patch.object(local_runtime, "missing_modules",
+                                  return_value=["torch", "soundfile"]):
+            available, reason = config.local_engine_available()
+        self.assertFalse(available)
+        self.assertIn("torch", reason)
+        self.assertIn("soundfile", reason)
+
+    def test_missing_weights_are_reported_after_a_good_runtime(self):
+        import local_runtime
+        with mock.patch.object(local_runtime, "installed", return_value=True), \
+                mock.patch.object(local_runtime, "missing_modules", return_value=[]), \
+                mock.patch("local_asr_download.looks_complete", return_value=False):
+            available, reason = config.local_engine_available()
+        self.assertFalse(available)
+        self.assertIn("模型", reason)
+        self.assertIn("权重", reason)
+
+    def test_ready_when_runtime_and_weights_are_present(self):
+        import local_runtime
+        with mock.patch.object(local_runtime, "installed", return_value=True), \
+                mock.patch.object(local_runtime, "missing_modules", return_value=[]), \
+                mock.patch("local_asr_download.looks_complete", return_value=True):
+            available, reason = config.local_engine_available()
+        self.assertTrue(available)
+        self.assertEqual(reason, "")
+
+    def test_schema_bridge_publishes_the_capability(self):
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "live_interpreter_backend.py"),
+             "--session-api", "schema"],
+            capture_output=True, text=True, timeout=120, cwd=str(ROOT))
+        payload = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertIn("capabilities", payload)
+        self.assertIn("local_engine", payload["capabilities"])

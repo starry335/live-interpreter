@@ -156,6 +156,22 @@ def local_asr_model_path(override: str = "") -> Path | None:
     return None
 
 
+def backend_command_prefix() -> list[str]:
+    """How to launch the backend: the frozen exe, or this interpreter + script."""
+    if getattr(sys, "frozen", False):
+        backend = backend_executable_path()
+        if not backend.exists():
+            searched = "\n".join(f"  - {path}" for path in backend_executable_candidates())
+            raise RuntimeError(f"后台程序不存在，请重新安装。已查找：\n{searched}")
+        return [str(backend)]
+    script = runtime_script_path()
+    if not ENV_PYTHON.exists():
+        raise RuntimeError(f"Python environment not found: {ENV_PYTHON}")
+    if not script.exists():
+        raise RuntimeError(f"live_interpreter.py not found: {script}")
+    return [str(ENV_PYTHON), str(script)]
+
+
 def launcher_settings_path() -> Path:
     return hotword_memory_path().with_name("settings.json")
 
@@ -1487,130 +1503,102 @@ class Launcher:
             self._download_prompted = False
 
     def local_asr_installed(self) -> bool:
-        """True when the local recogniser archive is present and the right size."""
-        path = local_asr_model_path()
-        return bool(path is not None and local_asr_download.looks_complete(path))
+        """True only when the runtime *and* the weights are in place."""
+        try:
+            available, _ = session_config.local_engine_available()
+            return bool(available)
+        except Exception:
+            return False
 
     def offer_local_asr_download(self) -> bool:
-        """Confirm -> download -> verify.  Returns True when the model is ready.
-
-        The window is deliberately explicit about size, network use and where
-        the file lands: picking "本地识别" must never start a silent 176 MB
-        download, and the user has to know the machine needs access to
-        huggingface.co.
-        """
+        """One confirmation, one download: runtime + weights together."""
         if self.local_asr_installed():
             return True
-        previous = local_asr_model_path()
-        if previous is not None:
-            # Right name, wrong size: an interrupted copy from an older build.
-            self.log_queue.put(f"检测到不完整的本地识别模型（{previous}），将重新下载。")
-        target = local_asr_model_dir() / local_asr_download.MODEL_FILENAME
         confirmed = messagebox.askyesno(
-            "下载本地识别模型",
-            "本地识别引擎需要下载一个模型文件。\n\n"
-            "• 模型：Haas-ja v1.5 日语识别（三值量化版）\n"
-            f"• 大小：{local_asr_download.MODEL_SIZE_LABEL}"
-            f"（{local_asr_download.MODEL_BYTES:,} 字节）\n"
-            f"• 来源：huggingface.co（{local_asr_download.REPO_ID}）\n"
-            f"• 保存到：{target}\n\n"
-            "⚠ 这一步需要访问境外网络（Hugging Face）。"
-            "国内网络通常需要代理，或先手动下载再放入上面的目录。\n\n"
-            "下载完成后会自动校验 SHA-256，校验不通过会丢弃重来。\n"
-            "现在开始下载吗？",
+            "安装本地识别引擎",
+            "本地识别需要一次性下载运行环境与模型权重，总计约 330 MB。\n\n"
+            "需要能访问境外网络（Hugging Face 与 PyPI）。\n"
+            "下载完成后自动校验，中断可断点续传。\n\n"
+            f"安装位置：{launcher_settings.app_data_dir()}\n\n"
+            "现在开始安装吗？",
             icon="warning",
             default="no",
             parent=self.root,
         )
         if not confirmed:
-            self.log_queue.put("已取消下载本地识别模型；本地识别引擎暂不可用。")
+            self.log_queue.put("已取消安装本地识别引擎；本地识别暂不可用。")
             return False
-        return self.download_local_asr_model(target)
+        return self.prepare_local_engine()
 
-    def download_local_asr_model(self, target: Path) -> bool:
-        """Run the download off the UI thread while a progress window is shown."""
-        window = self._open_download_window(target)
-        state: Dict[str, object] = {"done": 0, "total": local_asr_download.MODEL_BYTES}
+    def prepare_local_engine(self) -> bool:
+        """Run the packaged installer in a child process and mirror its progress."""
+        window = self._open_download_window(local_asr_model_dir().parent)
+        state: Dict[str, object] = {"done": 0, "total": 1, "finished": False, "ok": False}
         lock = threading.Lock()
 
-        def progress(done: int, total: int) -> None:
-            with lock:
-                state["done"], state["total"] = done, total
+        command = [*backend_command_prefix(), "--prepare-local-engine"]
+        try:
+            proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    bufsize=1, text=True, encoding="utf-8",
+                                    errors="replace", env=self._child_environment())
+        except OSError as exc:
+            window.destroy()
+            self.log_queue.put(f"无法启动本地引擎安装：{exc}")
+            return False
 
-        def worker() -> None:
-            message = ""
-            ok = False
-            try:
-                local_asr_download.download(target=target, progress=progress)
-                ok, message = True, "下载完成，SHA-256 校验通过。"
-            except local_asr_download.DownloadError as exc:
-                message = str(exc)
-            except Exception as exc:  # never leave the window spinning
-                message = f"{type(exc).__name__}: {exc}"
+        def pump() -> None:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    message = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                event = message.get("event")
+                with lock:
+                    if event == "progress":
+                        state["done"] = int(message.get("done") or 0)
+                        state["total"] = max(1, int(message.get("total") or 1))
+                    elif event == "error":
+                        state["error"] = str(message.get("message") or "")
             with lock:
-                state["ok"], state["message"], state["finished"] = ok, message, True
+                state["finished"] = True
 
-        thread = threading.Thread(target=worker, name="local-asr-download", daemon=True)
-        thread.start()
+        reader = threading.Thread(target=pump, name="local-engine-install", daemon=True)
+        reader.start()
 
         def poll() -> None:
             with lock:
-                done = int(state.get("done") or 0)
-                total = int(state.get("total") or local_asr_download.MODEL_BYTES)
-                finished = bool(state.get("finished"))
-                ok = bool(state.get("ok"))
-                message = str(state.get("message") or "")
+                done, total = int(state["done"]), int(state["total"])
+                finished, error = bool(state["finished"]), str(state.get("error") or "")
             if window.winfo_exists():
-                percent = min(100.0, 100.0 * done / max(1, total))
+                percent = min(100.0, 100.0 * done / total)
                 window.bar["value"] = percent
                 window.status.configure(
-                    text=message if finished else
+                    text=error if finished and error else
                     f"{local_asr_download.human_bytes(done)} / "
                     f"{local_asr_download.human_bytes(total)}（{percent:.0f}%）")
             if not finished:
                 self.root.after(150, poll)
                 return
+            ok = self.local_asr_installed()
             if window.winfo_exists():
-                window.close_button.configure(state="normal",
-                                              text="完成" if ok else "关闭")
-            self.log_queue.put(f"本地识别模型已就绪：{target}" if ok
-                               else f"本地识别模型下载失败：{message}")
+                window.close_button.configure(state="normal", text="完成" if ok else "关闭")
+            self.log_queue.put("本地识别引擎已就绪。" if ok
+                               else f"本地识别引擎安装失败：{error or '见运行日志'}")
+            with lock:
+                state["ok"] = ok
 
         self.root.after(150, poll)
-        # Block until the thread ends so start() can decide whether to launch.
-        while thread.is_alive():
-            thread.join(timeout=0.1)
+        reader.join()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
         with lock:
             return bool(state.get("ok"))
-
-    def _open_download_window(self, target: Path):
-        """Non-modal progress window; closing it does not cancel the download."""
-        dialog = Toplevel(self.root)
-        dialog.title("正在下载本地识别模型")
-        dialog.geometry("520x190")
-        dialog.resizable(False, False)
-        dialog.transient(self.root)
-        ttk.Label(
-            dialog,
-            text=("Haas-ja v1.5 日语识别 · "
-                  f"{local_asr_download.MODEL_SIZE_LABEL}\n"
-                  f"来源 huggingface.co/{local_asr_download.REPO_ID}"),
-            justify=LEFT,
-        ).pack(anchor="w", padx=16, pady=(16, 8))
-        bar = ttk.Progressbar(dialog, orient="horizontal", mode="determinate",
-                              length=480, maximum=100)
-        bar.pack(padx=16, pady=(0, 8))
-        status = ttk.Label(dialog, text="正在连接 Hugging Face…")
-        status.pack(anchor="w", padx=16)
-        close_button = ttk.Button(dialog, text="后台继续", state="disabled",
-                                  command=dialog.destroy)
-        close_button.pack(side=RIGHT, padx=16, pady=12)
-        ttk.Label(dialog, text=f"保存到 {target.parent}",
-                  foreground="#6B7280").pack(side=LEFT, padx=16)
-        dialog.bar = bar
-        dialog.status = status
-        dialog.close_button = close_button
-        return dialog
 
     def show_model_pricing(self) -> Toplevel:
         previous = getattr(self, "pricing_window", None)
@@ -1728,6 +1716,15 @@ class Launcher:
             os.startfile(path)
             self.add_log("请在 edge://extensions 开启开发人员模式，然后加载此解压缩目录。")
 
+    def _child_environment(self) -> dict:
+        """Environment for backend helper calls (no API key needed)."""
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONNOUSERSITE"] = "1"
+        env.setdefault("LIVE_INTERPRETER_WORK_DIR", str(self.work_dir.get() or ""))
+        return env
+
     def current_settings(self) -> dict:
         """Collect widget values into the shared settings dict.
 
@@ -1745,19 +1742,7 @@ class Launcher:
         return session_config.normalize(self.current_settings())
 
     def command(self) -> list[str]:
-        if getattr(sys, "frozen", False):
-            backend = backend_executable_path()
-            if not backend.exists():
-                searched = "\n".join(f"  - {path}" for path in backend_executable_candidates())
-                raise RuntimeError(f"后台程序不存在，请重新安装。已查找：\n{searched}")
-            command_prefix = [str(backend)]
-        else:
-            script = runtime_script_path()
-            if not ENV_PYTHON.exists():
-                raise RuntimeError(f"Python environment not found: {ENV_PYTHON}")
-            if not script.exists():
-                raise RuntimeError(f"live_interpreter.py not found: {script}")
-            command_prefix = [str(ENV_PYTHON), str(script)]
+        command_prefix = backend_command_prefix()
 
         normalized = self.normalized_session()
         if not normalized.ok:

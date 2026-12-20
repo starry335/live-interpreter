@@ -407,3 +407,28 @@ def flag_eligibility(settings: Dict[str, object]) -> Dict[str, bool]:
         "visual": engine not in TRANSLATING_ENGINES,
         "needs_cloud_key": engine != engine_pairing.LOCAL_ENGINE,
     }
+
+
+def local_engine_available() -> Tuple[bool, str]:
+    """Whether the local recogniser can start right now.
+
+    Both halves are required: the packaged runtime (torch and friends, installed
+    on demand) and the model weights.  The installers deliberately exclude torch
+    (hundreds of MB for users who never pick this engine), so "the app ships
+    without it" is the normal state, not an error -- the UI offers a one-click
+    preparation instead of pretending the engine works.
+    """
+    import local_runtime
+    if not local_runtime.installed():
+        return False, "本地识别需要先安装运行环境与模型（一次性下载）"
+    missing = local_runtime.missing_modules()
+    if missing:
+        return False, ("本地识别运行环境不完整（缺少 " + "、".join(missing)
+                       + "），请重新安装")
+    import launcher_settings
+    import local_asr_download
+    weights = (launcher_settings.app_data_dir() / "models"
+               / local_asr_download.MODEL_FILENAME)
+    if not local_asr_download.looks_complete(weights):
+        return False, "本地识别模型权重尚未下载"
+    return True, ""

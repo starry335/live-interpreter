@@ -3,6 +3,17 @@
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files
 
+import sys as _sys
+
+#: The build helper lives next to this spec, but PyInstaller does not put the
+#: spec's directory on sys.path.
+_sys.path.insert(0, SPECPATH)
+
+import pyinstaller_local_runtime
+
+#: The local runtime's stdlib closure; see the helper's docstring.
+local_runtime_hiddenimports = pyinstaller_local_runtime.stdlib_hiddenimports(verbose=True)
+
 ROOT = Path(SPECPATH)
 
 a = Analysis(
@@ -43,6 +54,23 @@ a = Analysis(
         'name_decision_graph',
         'pronunciation_evidence',
         'launcher_settings',
+        # The on-demand runtime is unpacked next to the app, so PyInstaller
+        # cannot see what torch/soundfile import.  Without these stdlib pieces
+        # the frozen loader reports "No module named 'glob'" and the local
+        # engine never starts (found via --verify-local-runtime).
+        'glob',
+        'ctypes.util',
+        'ctypes',
+        'numbers',
+        'copyreg',
+        'pickle',
+        'email',
+        'email.mime',
+        'xml',
+        'xml.etree.ElementTree',
+        'shlex',
+        'tempfile',
+        *local_runtime_hiddenimports,
     ],
     hookspath=[],
     hooksconfig={},

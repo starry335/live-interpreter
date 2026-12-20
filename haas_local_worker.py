@@ -40,6 +40,16 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
+# The packaged runtime (torch and friends) lives in the app's data directory.
+# It must be on sys.path *before* these imports, or the module looks broken
+# while a perfectly good isolated environment sits next to it.
+try:
+    import local_runtime
+
+    local_runtime.ensure_path()
+except Exception:  # a source checkout without the runtime is still importable
+    pass
+
 try:  # optional deps are reported through a typed error, never a traceback
     import numpy as np
 except ImportError:  # pragma: no cover - environment dependent
@@ -99,9 +109,23 @@ def read_haas(args: argparse.Namespace):
     vendoring it.  Missing dependencies raise ImportError with the module name
     so the launcher can show an actionable message.
     """
-    repo = Path(args.haas_repo).expanduser().resolve()
-    if not (repo / "haas.py").is_file():
-        raise ImportError(f"haas.py not found under {repo}")
+    # The packaged runtime (torch + friends, plus the inference code) lives in
+    # the app's data directory.  It is put first on sys.path and never installed
+    # into this interpreter's site-packages, so a torch that already exists on
+    # the machine is left untouched.
+    runtime_repo = None
+    try:
+        import local_runtime
+        runtime_repo = local_runtime.ensure_path()
+    except Exception:
+        runtime_repo = None
+    repo_arg = str(getattr(args, "haas_repo", "") or "")
+    repo = Path(repo_arg).expanduser().resolve() if repo_arg else Path()
+    if not repo_arg or not (repo / "haas.py").is_file():
+        if runtime_repo is not None and (runtime_repo / "haas.py").is_file():
+            repo = runtime_repo
+        else:
+            raise ImportError(f"haas.py not found under {repo_arg or 'the runtime directory'}")
     if torch is None:
         raise ImportError("torch")
     if str(repo) not in sys.path:

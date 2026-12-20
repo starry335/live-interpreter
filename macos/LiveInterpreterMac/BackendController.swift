@@ -96,56 +96,117 @@ final class BackendController: ObservableObject {
         return size.int64Value == Self.localASRModelBytes
     }
 
-    /// Ask before any network download. Picking the local engine must never
-    /// start a silent 176 MB transfer, and the user has to know it needs
-    /// huggingface.co.
-    func offerLocalModelIfNeeded() {
-        guard !localASRDownload.isDownloading, !isLocalASRInstalled else { return }
-        let wantsLocal = settings.asr_engine == ASREnginePairing.localEngine
-            || (settings.asr_backup && settings.backupEngine == ASREnginePairing.localEngine)
-        guard wantsLocal else { return }
-        let alert = NSAlert()
-        alert.messageText = "下载本地识别模型"
-        alert.informativeText = """
-        本地识别引擎需要下载一个模型文件。
+    // MARK: - Runtime capabilities
 
-        • 模型：Haas-ja v1.5 日语识别（三值量化版）
-        • 大小：\(Self.localASRSizeLabel)（\(Self.localASRModelBytes.formatted()) 字节）
-        • 来源：huggingface.co（StudioYebisu-ship-it/Haas-ja-v1.5-Ternary-4bit）
-        • 保存到：\(localASRModelURL.path)
+    /// Whether this installation can run the local recogniser at all.  The
+    /// frozen .app deliberately excludes torch, so the engine must not pretend
+    /// to work: the user would pick it and hit a dependency error at start.
+    @Published var localEngineAvailable = true
+    @Published var localEngineReason = ""
+    private var backupForced = false
+    private var backupSaved = true
 
-        ⚠ 这一步需要访问境外网络（Hugging Face）。国内网络通常需要代理，或先手动下载再放入上面的目录。
-
-        下载完成后会自动校验 SHA-256，校验不通过会丢弃重来；中断后重试可断点续传。
-        """
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "开始下载")
-        alert.addButton(withTitle: "取消")
-        if alert.runModal() == .alertFirstButtonReturn {
-            downloadLocalASRModel()
-        } else {
-            appendLog("已取消下载本地识别模型；本地识别引擎暂不可用。")
+    func refreshCapabilities() {
+        guard let (exe, prefix) = locateBackendCommand() else { return }
+        let proc = Process()
+        proc.executableURL = exe
+        proc.arguments = prefix + ["--session-api", "schema"]
+        proc.environment = childEnvironment(includeSecrets: false)
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = Pipe()
+        guard (try? proc.run()) != nil else { return }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let caps = object["capabilities"] as? [String: Any] else { return }
+        localEngineAvailable = (caps["local_engine"] as? Bool) ?? true
+        localEngineReason = (caps["local_engine_reason"] as? String) ?? ""
+        if !localEngineAvailable,
+           settings.asr_engine == ASREnginePairing.localEngine {
+            settings.asr_engine = "qwen3.1-audio"
+            reconcileEngineSelection()
+            scheduleSave()
         }
     }
 
-    /// Download through the backend so the frozen bundle carries one copy of
-    /// the logic; progress arrives as JSONL on stdout.
-    func downloadLocalASRModel() {
+    /// Keep the backup switch honest across engine changes.
+    ///
+    /// Mirrors the launcher's forced/saved pair: when the chosen main engine has
+    /// no backup at all the switch is forced off, and the user's previous
+    /// preference comes back when a backup is possible again.
+    func reconcileEngineSelection() {
+        let options = ASREnginePairing.backupOptions(main: settings.asr_engine)
+        settings.backupEngine = ASREnginePairing.reconcile(main: settings.asr_engine,
+                                                          desired: settings.backupEngine)
+        if options.isEmpty {
+            if !backupForced {
+                backupForced = true
+                backupSaved = settings.asr_backup
+            }
+            settings.asr_backup = false
+        } else if backupForced {
+            backupForced = false
+            settings.asr_backup = backupSaved
+            if settings.backupEngine.isEmpty {
+                settings.backupEngine = options[0]
+            }
+        }
+    }
+
+    /// Ask once, install once.
+    ///
+    /// The runtime (torch and friends) and the weights are useless apart, so the
+    /// user is told one total size and watches one progress bar instead of being
+    /// walked through two downloads.
+    func offerLocalModelIfNeeded() {
+        guard !localASRDownload.isDownloading, !isLocalEngineReady else { return }
+        let wantsLocal = settings.asr_engine == ASREnginePairing.localEngine
+            || (settings.asr_backup && settings.backupEngine == ASREnginePairing.localEngine)
+        guard wantsLocal else { return }
+
+        let alert = NSAlert()
+        alert.messageText = "安装本地识别引擎"
+        alert.informativeText = """
+        本地识别需要一次性下载运行环境与模型权重，总计约 330 MB。
+
+        需要能访问境外网络（Hugging Face 与 PyPI）。下载完成后自动校验，
+        中断可断点续传。
+
+        安装位置：\(appDataDir.path)
+        """
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "开始安装")
+        alert.addButton(withTitle: "取消")
+        if alert.runModal() == .alertFirstButtonReturn {
+            prepareLocalEngine()
+        } else {
+            appendLog("已取消安装本地识别引擎；本地识别暂不可用。")
+        }
+    }
+
+    /// True only when both halves are in place.
+    var isLocalEngineReady: Bool {
+        FileManager.default.fileExists(
+            atPath: appDataDir.appendingPathComponent("local-runtime").path)
+            && isLocalASRInstalled
+    }
+
+    /// One subprocess, one progress stream: runtime first, then the weights.
+    func prepareLocalEngine() {
         guard !localASRDownload.isDownloading else { return }
         guard let (exe, prefix) = locateBackendCommand() else {
-            appendLog("找不到 LiveInterpreterBackend，无法下载本地模型。", level: .error)
+            appendLog("找不到 LiveInterpreterBackend，无法安装本地引擎。", level: .error)
             return
         }
-        try? FileManager.default.createDirectory(at: localASRModelDir,
-                                                 withIntermediateDirectories: true)
         localASRDownload.isDownloading = true
         localASRDownload.progress = 0
-        localASRDownload.message = "正在连接 Hugging Face…"
-        appendLog("开始下载本地识别模型（\(Self.localASRSizeLabel)）…")
+        localASRDownload.message = "正在准备安装…"
+        appendLog("开始安装本地识别引擎（运行环境 + 模型权重）…")
 
         let proc = Process()
         proc.executableURL = exe
-        proc.arguments = prefix + ["--download-local-asr", localASRModelURL.path]
+        proc.arguments = prefix + ["--prepare-local-engine", localASRModelURL.path]
         proc.environment = childEnvironment(includeSecrets: false)
         let pipe = Pipe()
         proc.standardOutput = pipe
@@ -164,14 +225,15 @@ final class BackendController: ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.localASRDownload.isDownloading = false
-                if self.isLocalASRInstalled {
+                if self.isLocalEngineReady {
                     self.localASRDownload.progress = 1
                     self.localASRDownload.isReady = true
-                    self.localASRDownload.message = "下载完成，SHA-256 校验通过。"
-                    self.appendLog("本地识别模型已就绪：\(self.localASRModelURL.path)")
+                    self.localASRDownload.message = "本地识别引擎已就绪。"
+                    self.appendLog("本地识别引擎已就绪。")
+                    self.refreshCapabilities()
                 } else if self.localASRDownload.message.isEmpty {
                     self.localASRDownload.message =
-                        "下载失败（退出码 \(finished.terminationStatus)），可重试续传。"
+                        "安装失败（退出码 \(finished.terminationStatus)），可重试续传。"
                     self.appendLog(self.localASRDownload.message, level: .error)
                 }
             }
@@ -180,7 +242,7 @@ final class BackendController: ObservableObject {
             try proc.run()
         } catch {
             localASRDownload.isDownloading = false
-            localASRDownload.message = "无法启动下载：\(error.localizedDescription)"
+            localASRDownload.message = "无法启动安装：\(error.localizedDescription)"
             appendLog(localASRDownload.message, level: .error)
         }
     }
@@ -195,13 +257,13 @@ final class BackendController: ObservableObject {
                 let done = (object["done"] as? NSNumber)?.doubleValue ?? 0
                 let total = (object["total"] as? NSNumber)?.doubleValue ?? 1
                 self.localASRDownload.progress = min(1, done / max(1, total))
-                let doneMB = done / 1_000_000
-                self.localASRDownload.message =
-                    String(format: "%.0f / 176 MB（%.0f%%）", doneMB,
-                           self.localASRDownload.progress * 100)
+                self.localASRDownload.message = String(
+                    format: "%.0f / %.0f MB（%.0f%%）", done / 1_000_000, total / 1_000_000,
+                    self.localASRDownload.progress * 100)
             case "error":
-                self.localASRDownload.message = (object["message"] as? String) ?? "下载失败"
-                self.appendLog("本地模型下载失败：\(self.localASRDownload.message)", level: .error)
+                self.localASRDownload.message = (object["message"] as? String) ?? "安装失败"
+                self.appendLog("本地引擎安装失败：\(self.localASRDownload.message)",
+                               level: .error)
             case "done":
                 self.localASRDownload.progress = 1
             default:
@@ -315,6 +377,7 @@ final class BackendController: ObservableObject {
         refreshAudioDevices()
         refreshRunningApps()
         loadHotwordEditorContent()
+        refreshCapabilities()
         appendLog("Live Interpreter macOS v\(Self.appVersion) 已就绪。")
     }
 

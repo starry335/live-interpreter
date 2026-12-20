@@ -396,17 +396,17 @@ private struct AudioEngineView: View {
                             GridRow {
                                 Text("识别引擎").foregroundStyle(.secondary)
                                 Picker("", selection: $controller.settings.asr_engine) {
-                                    ForEach(engines, id: \.self) {
-                                        Text(ASREnginePairing.label($0)).tag($0)
+                                    ForEach(engines, id: \.self) { engine in
+                                        Text(ASREnginePairing.label(engine)).tag(engine)
                                     }
                                 }
                                 .labelsHidden()
                                 .frame(width: 210)
-                                .onChange(of: controller.settings.asr_engine) { _, newValue in
+                                .onChange(of: controller.settings.asr_engine) { _, _ in
                                     // Main changed: the stored backup may now be
-                                    // illegal (or the local model may be absent).
-                                    controller.settings.backupEngine = ASREnginePairing.reconcile(
-                                        main: newValue, desired: controller.settings.backupEngine)
+                                    // illegal, and a forced-off backup switch must
+                                    // come back when the pairing allows one again.
+                                    controller.reconcileEngineSelection()
                                     controller.scheduleSave()
                                     controller.offerLocalModelIfNeeded()
                                 }
@@ -458,6 +458,7 @@ private struct AudioEngineView: View {
                                 Picker("", selection: Binding(
                                     get: { controller.settings.backupEngine },
                                     set: { controller.settings.backupEngine = $0
+                                           controller.reconcileEngineSelection()
                                            controller.scheduleSave()
                                            controller.offerLocalModelIfNeeded() }
                                 )) {
@@ -476,11 +477,29 @@ private struct AudioEngineView: View {
                             }
                         }
 
+                        if !controller.localEngineAvailable {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                Text(controller.localEngineReason).font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
                         if controller.localASRDownload.isDownloading
                             || controller.localASRDownload.isReady
                             || !controller.localASRDownload.message.isEmpty {
                             HStack(spacing: 8) {
-                                if controller.localASRDownload.isDownloading {
+                                if !controller.localEngineAvailable {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                Text(controller.localEngineReason).font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        if controller.localASRDownload.isDownloading {
                                     ProgressView(value: controller.localASRDownload.progress)
                                         .frame(width: 220)
                                 } else if controller.localASRDownload.isReady {

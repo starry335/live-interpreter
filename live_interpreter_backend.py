@@ -65,6 +65,32 @@ def main() -> int:
             return 1
         print(json.dumps({"event": "done", **info}), flush=True)
         return 0
+    if args[:1] == ["--verify-local-runtime"]:
+        import json
+        import local_runtime
+        print(json.dumps({"installed": local_runtime.installed(),
+                          "errors": local_runtime.import_errors()},
+                         ensure_ascii=False), flush=True)
+        return 0
+    if args[:1] == ["--prepare-local-engine"]:
+        # One download for the whole feature: the wheel set plus the weights.
+        # Progress is a single stream so the UI can drive one bar.
+        import json
+        import local_runtime
+        target = args[1] if len(args) >= 2 else ""
+
+        def report(label: str, done: int, total: int) -> None:
+            print(json.dumps({"event": "progress", "stage": label,
+                              "done": done, "total": total}), flush=True)
+
+        try:
+            info = local_runtime.setup(report, model_target=target or None)
+        except Exception as exc:  # always answer in protocol, never a traceback
+            print(json.dumps({"event": "error",
+                              "message": f"{type(exc).__name__}: {exc}"[:400]}), flush=True)
+            return 1
+        print(json.dumps({"event": "done", **info}, ensure_ascii=False), flush=True)
+        return 0
     if args[:1] == ["--session-api"] and len(args) >= 2:
         # Bridge for UI code that cannot import Python (currently the macOS
         # Swift app).  Keeps one definition of the settings schema, the
@@ -75,7 +101,11 @@ def main() -> int:
 
         command = args[1]
         if command == "schema":
-            print(json.dumps(session_config.schema(), ensure_ascii=False), flush=True)
+            available, reason = session_config.local_engine_available()
+            payload = session_config.schema()
+            payload["capabilities"] = {"local_engine": available,
+                                       "local_engine_reason": reason}
+            print(json.dumps(payload, ensure_ascii=False), flush=True)
             return 0
         if command == "argv" and len(args) >= 3:
             raw = json.loads(args[2])
