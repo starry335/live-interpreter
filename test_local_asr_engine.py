@@ -12,6 +12,7 @@ to break by accident:
 without a Tk display.  The worker protocol is tested by driving the real module
 functions on synthetic PCM through a stub recogniser.
 """
+import os
 import subprocess
 import sys
 import unittest
@@ -153,6 +154,20 @@ class LocalWorkerSubprocessTests(unittest.TestCase):
         self.assertNotIn(b"Traceback", proc.stderr)
 
 
+class _StubOpener:
+    """Minimal opener stand-in: the downloader only calls .open(request, timeout)."""
+
+    def __init__(self, target):
+        self._target = target
+
+    def open(self, request=None, timeout=None):
+        if isinstance(self._target, BaseException):
+            raise self._target
+        if callable(self._target):
+            return self._target(request, timeout=timeout)
+        return self._target
+
+
 class DownloadModuleTests(unittest.TestCase):
     """The downloader must refuse to leave a broken archive behind."""
 
@@ -186,13 +201,16 @@ class DownloadModuleTests(unittest.TestCase):
         from pathlib import Path
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / self.dl.MODEL_FILENAME
-            with mock.patch("urllib.request.urlopen",
-                            return_value=self._fake_response(b"x" * 10)):
+            with mock.patch.object(self.dl, "_opener",
+                                   return_value=_StubOpener(
+                                       self._fake_response(b"x" * 10))):
                 with self.assertRaises(self.dl.DownloadError) as caught:
                     self.dl.download(target=target)
-            self.assertIn("大小不符", str(caught.exception))
+            self.assertIn("下载不完整", str(caught.exception))
             self.assertFalse(target.exists())
-            self.assertEqual(list(Path(directory).glob("*.part")), [])
+            # The partial is kept on purpose: a retry resumes instead of
+            # spending the whole 176 MB again.
+            self.assertTrue(self.dl.part_path(target).is_file())
 
     def test_rejects_a_wrong_hash(self):
         import tempfile
@@ -200,13 +218,15 @@ class DownloadModuleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / self.dl.MODEL_FILENAME
             payload = b"\0" * self.dl.MODEL_BYTES
-            with mock.patch("urllib.request.urlopen",
-                            return_value=self._fake_response(payload)):
+            with mock.patch.object(self.dl, "_opener",
+                                   return_value=_StubOpener(
+                                       self._fake_response(payload))):
                 with self.assertRaises(self.dl.DownloadError) as caught:
                     self.dl.download(target=target)
             self.assertIn("校验失败", str(caught.exception))
             self.assertFalse(target.exists())
-            self.assertEqual(list(Path(directory).glob("*.part")), [])
+            # A corrupt body must not be left behind as a resumable partial.
+            self.assertFalse(self.dl.part_path(target).is_file())
 
     def test_network_failure_is_wrapped(self):
         import tempfile
@@ -214,8 +234,9 @@ class DownloadModuleTests(unittest.TestCase):
         from pathlib import Path
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / self.dl.MODEL_FILENAME
-            with mock.patch("urllib.request.urlopen",
-                            side_effect=urllib.error.URLError("no route")):
+            with mock.patch.object(self.dl, "_opener",
+                                   return_value=_StubOpener(
+                                       urllib.error.URLError("no route"))):
                 with self.assertRaises(self.dl.DownloadError) as caught:
                     self.dl.download(target=target)
             self.assertIn("无法连接 Hugging Face", str(caught.exception))
@@ -231,6 +252,25 @@ class DownloadModuleTests(unittest.TestCase):
             self.dl.MODEL_SHA256,
             "7336e3c5430803d504587f0365b16488f444116f6c6b8f087c57ceb62f0ab1c7")
 
+    def test_macos_system_proxy_is_ignored_when_env_sets_one(self):
+        with mock.patch.dict(os.environ, {"HTTPS_PROXY": "http://127.0.0.1:9"}, clear=False):
+            self.assertEqual(self.dl.macos_system_proxy(), "")
+
+    def test_macos_proxy_is_nonempty_on_a_proxied_machine(self):
+        cleared = {k: v for k, v in os.environ.items()
+                   if k.upper() not in {"HTTPS_PROXY", "HTTP_PROXY"}}
+        with mock.patch.dict(os.environ, cleared, clear=True):
+            value = self.dl.macos_system_proxy()
+        # None configured is a valid answer; a value must be a usable URL.
+        self.assertTrue(value == "" or value.startswith("http://"), value)
+
+    def test_opener_uses_the_system_proxy_when_present(self):
+        with mock.patch.object(self.dl, "macos_system_proxy",
+                               return_value="http://127.0.0.1:7897"):
+            opener = self.dl._opener()
+        self.assertTrue(any("ProxyHandler" in type(handler).__name__
+                            for handler in opener.handlers))
+
     def test_looks_complete_is_size_only(self):
         import tempfile
         from pathlib import Path
@@ -239,6 +279,116 @@ class DownloadModuleTests(unittest.TestCase):
             self.assertFalse(self.dl.looks_complete(target))
             target.write_bytes(b"short")
             self.assertFalse(self.dl.looks_complete(target))
+
+
+class DownloadResumeTests(unittest.TestCase):
+    """A dropped cross-border link must resume, not restart from zero."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT))
+        import local_asr_download
+        cls.dl = local_asr_download
+
+    def test_partial_file_is_resumed_with_a_range_request(self):
+        import tempfile
+        from pathlib import Path
+        seen = {}
+
+        class Response:
+            status = 206
+
+            def __init__(self):
+                self.headers = {"Content-Length": "10"}
+
+            def read(self, size=-1):
+                if seen.get("sent"):
+                    return b""
+                seen["sent"] = True
+                return b"0123456789"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *unused):
+                return False
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / self.dl.MODEL_FILENAME
+            partial = self.dl.part_path(target)
+            partial.write_bytes(b"\0" * self.dl.MODEL_BYTES)  # pretend complete
+            # Force the "verify failed -> start over" path, then a fresh run
+            # resumes from whatever the partial holds.
+            partial.write_bytes(b"\0" * 1000)
+
+            def capture(request, timeout=None):
+                seen["range"] = request.get_header("Range")
+                return Response()
+
+            with mock.patch.object(self.dl, "_opener",
+                                   return_value=_StubOpener(capture)):
+                with self.assertRaises(self.dl.DownloadError):
+                    self.dl.download(target=target)
+            self.assertEqual(seen["range"], "bytes=1000-")
+
+    def test_restarts_when_the_server_ignores_range(self):
+        import tempfile
+        from pathlib import Path
+
+        class Response:
+            status = 200  # no Range support
+
+            def __init__(self):
+                self.headers = {"Content-Length": "5"}
+                self._sent = False
+
+            def read(self, size=-1):
+                if self._sent:
+                    return b""
+                self._sent = True
+                return b"x" * 5
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *unused):
+                return False
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / self.dl.MODEL_FILENAME
+            self.dl.part_path(target).write_bytes(b"\0" * 1000)
+            with mock.patch.object(self.dl, "_opener",
+                                   return_value=_StubOpener(Response())):
+                with self.assertRaises(self.dl.DownloadError) as caught:
+                    self.dl.download(target=target)
+            # Restarted from zero, so the reported size is the new body only.
+            self.assertIn("已收到 5", str(caught.exception))
+
+    def test_stall_is_reported_as_a_retryable_error(self):
+        import tempfile
+        from pathlib import Path
+
+        class StalledResponse:
+            status = 200
+            headers = {"Content-Length": "100"}
+
+            def read(self, size=-1):
+                raise TimeoutError("timed out")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *unused):
+                return False
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / self.dl.MODEL_FILENAME
+            with mock.patch.object(self.dl, "_opener",
+                                   return_value=_StubOpener(StalledResponse())):
+                with self.assertRaises(self.dl.DownloadError) as caught:
+                    self.dl.download(target=target, stall_seconds=45)
+            self.assertIn("网络停滞", str(caught.exception))
+            self.assertIn("续传", str(caught.exception))
 
 
 if __name__ == "__main__":

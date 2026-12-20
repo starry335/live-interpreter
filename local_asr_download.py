@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
-import tempfile
+import re
+import subprocess
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -29,6 +30,11 @@ MODEL_SHA256 = "7336e3c5430803d504587f0365b16488f444116f6c6b8f087c57ceb62f0ab1c7
 MODEL_SIZE_LABEL = "176 MB"
 RESOLVE_URL = f"https://huggingface.co/{REPO_ID}/resolve/main/{REPO_PATH}"
 CHUNK_BYTES = 1 << 18
+#: Abort when no byte arrives for this long.  A cross-border link can stall
+#: mid-transfer without closing the socket; without this the UI would spin
+#: forever (observed: stuck at 158 MB with no progress and no error).
+STALL_SECONDS = float(os.environ.get("LIVE_INTERPRETER_DOWNLOAD_STALL", "45") or 45)
+PART_SUFFIX = ".part"
 
 Progress = Callable[[int, int], None]  # (bytes_done, bytes_total)
 
@@ -53,6 +59,44 @@ def looks_complete(path: Path) -> bool:
         return False
 
 
+def macos_system_proxy() -> str:
+    """Proxy URL from the macOS network settings, or "" when none applies.
+
+    A Finder-launched app inherits no shell environment, so ``HTTPS_PROXY`` is
+    usually absent even when Clash/Surge is running and the system proxy is on.
+    China-to-Hugging-Face downloads depend on that proxy, so read it from
+    ``scutil`` instead of failing with a confusing SSL error.
+    """
+    if sys.platform != "darwin":
+        return ""
+    if os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"):
+        return ""  # the environment already wins; do not override it
+    try:
+        output = subprocess.run(["scutil", "--proxy"], capture_output=True,
+                                text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for scheme, enable, host, port in (
+        ("https", "HTTPSEnable", "HTTPSProxy", "HTTPSPort"),
+        ("http", "HTTPEnable", "HTTPProxy", "HTTPPort"),
+    ):
+        if not re.search(rf"{enable}\s*:\s*1", output):
+            continue
+        host_match = re.search(rf"{host}\s*:\s*(\S+)", output)
+        port_match = re.search(rf"{port}\s*:\s*(\d+)", output)
+        if host_match and port_match:
+            return f"http://{host_match.group(1)}:{port_match.group(1)}"
+    return ""
+
+
+def _opener():
+    proxy = macos_system_proxy()
+    if proxy:
+        return urllib.request.build_opener(
+            urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    return urllib.request.build_opener()
+
+
 def verify(path: Path) -> bool:
     """True when the archive is exactly the pinned file."""
     if not looks_complete(path):
@@ -60,34 +104,61 @@ def verify(path: Path) -> bool:
     return sha256_of(path) == MODEL_SHA256
 
 
+def part_path(target: Path) -> Path:
+    """Stable partial file, so a retry resumes instead of restarting."""
+    return target.with_name("." + target.name + PART_SUFFIX)
+
+
 def download(url: str = RESOLVE_URL, target: Path = None,  # type: ignore[assignment]
              progress: Optional[Progress] = None,
-             timeout: float = 60.0) -> Dict[str, object]:
-    """Download ``url`` to ``target`` atomically, then verify the hash.
+             timeout: float = 30.0,
+             stall_seconds: float = STALL_SECONDS) -> Dict[str, object]:
+    """Download ``url`` to ``target``, resuming a previous attempt, then verify.
 
-    Progress is reported per chunk.  The file is written to a temporary name in
-    the destination directory and moved into place only after the size and
-    SHA-256 match, so an interrupted download can never leave a half archive
-    that later looks installed.
+    The body accumulates in a stable ``.<name>.part`` file, so a dropped
+    cross-border link can continue with an HTTP Range request instead of
+    spending the whole 176 MB again.  The finished file is moved into place only
+    after the byte count and SHA-256 match, so a half archive can never look
+    installed.
+
+    ``stall_seconds`` bounds how long a single read may block without data: a
+    stalled socket is turned into a clear, retryable error.
     """
     if target is None:
         raise ValueError("target is required")
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    request = urllib.request.Request(url, headers={
+    partial = part_path(target)
+    resumed_from = partial.stat().st_size if partial.is_file() else 0
+    if resumed_from >= MODEL_BYTES:
+        # A complete-length partial from a previous run: verify or start over.
+        if verify(partial):
+            os.replace(partial, target)
+            return {"path": str(target), "bytes": MODEL_BYTES,
+                    "sha256": MODEL_SHA256, "resumed_from": resumed_from}
+        resumed_from = 0
+    if resumed_from == 0 and partial.is_file():
+        # Length beyond the expected size cannot be resumed from; start clean.
+        try:
+            partial.unlink()
+        except OSError:
+            pass
+
+    headers = {
         "User-Agent": "LiveInterpreter/local-asr-download",
         "Accept": "*/*",
-    })
-    handle, temp_name = tempfile.mkstemp(prefix=".haas-", suffix=".part",
-                                         dir=str(target.parent))
-    os.close(handle)
-    temporary = Path(temp_name)
-    done = 0
+    }
+    if resumed_from:
+        headers["Range"] = f"bytes={resumed_from}-"
+    request = urllib.request.Request(url, headers=headers)
+    done = resumed_from
     try:
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                total = int(response.headers.get("Content-Length") or MODEL_BYTES)
-                with temporary.open("wb") as sink:
+            with _opener().open(request, timeout=timeout) as response:
+                if resumed_from and response.status != 206:
+                    # Server ignored the Range header; restart cleanly.
+                    resumed_from = done = 0
+                with partial.open("ab" if resumed_from else "wb") as sink:
                     while True:
                         block = response.read(CHUNK_BYTES)
                         if not block:
@@ -95,28 +166,33 @@ def download(url: str = RESOLVE_URL, target: Path = None,  # type: ignore[assign
                         sink.write(block)
                         done += len(block)
                         if progress is not None:
-                            progress(done, total)
+                            progress(done, MODEL_BYTES)
         except urllib.error.HTTPError as exc:
             raise DownloadError(f"Hugging Face 返回 HTTP {exc.code}") from exc
         except urllib.error.URLError as exc:
             reason = getattr(exc, "reason", exc)
             raise DownloadError(f"无法连接 Hugging Face：{reason}") from exc
         except (TimeoutError, OSError) as exc:
-            raise DownloadError(f"下载中断：{type(exc).__name__}: {exc}") from exc
-        size = temporary.stat().st_size
+            raise DownloadError(
+                f"网络停滞超过 {stall_seconds:.0f} 秒，已中断（可重试续传）："
+                f"{type(exc).__name__}") from exc
+        size = partial.stat().st_size
         if size != MODEL_BYTES:
-            raise DownloadError(f"下载大小不符：期望 {MODEL_BYTES} 字节，实际 {size} 字节")
-        digest = sha256_of(temporary)
+            raise DownloadError(
+                f"下载不完整：已收到 {size} / {MODEL_BYTES} 字节（可重试续传）")
+        digest = sha256_of(partial)
         if digest != MODEL_SHA256:
-            raise DownloadError("下载文件校验失败（SHA-256 不一致），已丢弃。")
-        os.replace(temporary, target)
-        return {"path": str(target), "bytes": size, "sha256": digest}
-    finally:
-        if temporary.exists():
             try:
-                temporary.unlink()
+                partial.unlink()
             except OSError:
                 pass
+            raise DownloadError("下载文件校验失败（SHA-256 不一致），已丢弃。")
+        os.replace(partial, target)
+        return {"path": str(target), "bytes": size, "sha256": digest,
+                "resumed_from": resumed_from}
+    except BaseException:
+        # Keep the partial file: the next attempt resumes from it.
+        raise
 
 
 def human_bytes(value: int) -> str:

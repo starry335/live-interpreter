@@ -33,6 +33,9 @@ def main() -> int:
         return runtime_safety.guard("qwen-live", qwen_livetranslate_worker.main, args[1:])
     if args[:1] == ["--gummy-worker"]:
         return runtime_safety.guard("gummy", gummy_realtime_worker.main, args[1:])
+    if args[:1] == ["--local-asr-worker"]:
+        import haas_local_worker
+        return runtime_safety.guard("local-asr", haas_local_worker.main, args[1:])
     if args[:1] == ["--write-selected-hotwords"] and len(args) >= 2:
         from pathlib import Path
         import hotword_groups
@@ -40,6 +43,27 @@ def main() -> int:
         groups = [g.strip() for g in (args[2] if len(args) >= 3 else "").split(",") if g.strip()]
         config = hotword_groups.write_selected(out_path, groups)
         print(f"OK pairs={len(config.pairs)} asr={len(config.asr_terms())}", flush=True)
+        return 0
+    if args[:1] == ["--download-local-asr"] and len(args) >= 2:
+        # Used by the macOS frontend: it runs in the frozen bundle, so the
+        # downloader must be reachable through this dispatcher rather than a
+        # second copy of the logic in Swift.  Progress goes out as JSONL so the
+        # app can drive a determinate bar.
+        import json
+        from pathlib import Path
+        import local_asr_download
+        target = Path(args[1])
+
+        def report(done: int, total: int) -> None:
+            print(json.dumps({"event": "progress", "done": done, "total": total}),
+                  flush=True)
+
+        try:
+            info = local_asr_download.download(target=target, progress=report)
+        except local_asr_download.DownloadError as exc:
+            print(json.dumps({"event": "error", "message": str(exc)}), flush=True)
+            return 1
+        print(json.dumps({"event": "done", **info}), flush=True)
         return 0
     return runtime_safety.guard("backend-main", live_interpreter.main, args)
 

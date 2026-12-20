@@ -126,6 +126,12 @@ struct AppSettings: Codable {
     var source_language: String = "ja"
     var target_language: String = "Chinese"
     var asr_engine: String = "qwen3.1-audio"
+    //: Backup ASR engine id ("paraformer-mt" / "local-asr" / "" = none).
+    //: Optional on purpose: the synthesised decoder only uses decodeIfPresent
+    //: for optionals, so a settings.json written before this field existed
+    //: still decodes instead of failing and silently resetting every other
+    //: preference. Use `backupEngine` for a non-optional view.
+    var asr_backup_engine: String? = nil
     var mt_model: String = "qwen3.8-max"
     var aliyun_workspace_id: String = ""
     var aliyun_region: String = "beijing"
@@ -155,6 +161,16 @@ struct AppSettings: Codable {
     var hotword_family: Bool = false
 
     var api_key_dpapi: String = ""
+}
+
+extension AppSettings {
+    /// Non-optional view of the backup engine, defaulting to Paraformer.
+    /// Computed on purpose: synthesised Codable ignores computed properties, so
+    /// this never adds a second key to the saved file.
+    var backupEngine: String {
+        get { asr_backup_engine ?? ASREnginePairing.defaultBackup }
+        set { asr_backup_engine = newValue }
+    }
 }
 
 struct SubtitleAppearanceSettings: Codable, Equatable {
@@ -197,4 +213,54 @@ extension Color {
         let b = Int(round(max(0, min(1, ns.blueComponent)) * 255))
         return String(format: "#%02X%02X%02X", r, g, b)
     }
+}
+
+// MARK: - ASR engine pairing
+
+/// Main/backup engine rules, mirroring `engine_pairing.py` so the macOS app and
+/// the Python launcher cannot disagree about a legal pairing.
+enum ASREnginePairing {
+    static let localEngine = "local-asr"
+    static let defaultBackup = "paraformer-mt"
+    /// Engines a cloud worker can hand over to today (`asr_fallback`).
+    static let backupCapable = ["paraformer-mt"]
+    /// Engines that accept an ASR-stage hotword vocabulary.
+    static let asrHotwordEngines: Set<String> = ["paraformer-mt", "qwen3.1-audio", "gummy"]
+
+    static let mainChoices = ["qwen3.1-audio", "paraformer-mt", "gummy", localEngine]
+
+    static func label(_ engine: String) -> String {
+        switch engine {
+        case localEngine: return "本地识别（离线 / 无热词）"
+        case "qwen3.1-audio": return "Qwen3.1"
+        case "paraformer-mt": return "Paraformer"
+        case "gummy": return "Gummy"
+        default: return engine.isEmpty ? "无" : engine
+        }
+    }
+
+    /// Main and backup are mutually exclusive, and the local engine never takes
+    /// both slots: with a local main there is nothing legal left to hand over to.
+    static func backupOptions(main: String) -> [String] {
+        if main == localEngine { return [] }
+        return backupCapable.filter { $0 != main }
+    }
+
+    static func reconcile(main: String, desired: String) -> String {
+        let options = backupOptions(main: main)
+        return options.contains(desired) ? desired : (options.first ?? "")
+    }
+
+    static func hotwordsSupported(_ engine: String) -> Bool {
+        asrHotwordEngines.contains(engine)
+    }
+}
+
+/// Local recogniser model download state for the confirmation/progress UI.
+struct LocalASRDownloadState {
+    var isPresented = false
+    var isDownloading = false
+    var progress: Double = 0
+    var message = ""
+    var isReady = false
 }

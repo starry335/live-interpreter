@@ -19,6 +19,7 @@ final class BackendController: ObservableObject {
     @Published var backendStatus: String = "未启动"
     @Published var audioTestSummary: String = ""
     @Published var audioTestActive: Bool? = nil
+    @Published var localASRDownload = LocalASRDownloadState()
     @Published var avDevices: [String] = []
     @Published var runningApps: [RunningAudioApp] = []
     @Published var selectedApp: RunningAudioApp? = nil
@@ -61,6 +62,153 @@ final class BackendController: ObservableObject {
     var selectedHotwordsURL: URL { appDataDir.appendingPathComponent("hotwords_selected.txt") }
     var customHotwordsURL: URL { appDataDir.appendingPathComponent("hotwords_custom.txt") }
     var defaultRuntimeURL: URL { appDataDir.appendingPathComponent("runtime", isDirectory: true) }
+
+    // MARK: - Local recogniser model (Haas-ja v1.5)
+
+    /// Where the on-demand download lands; must match `local_asr_model_path()`
+    /// in Python, which searches Application Support/LiveInterpreter/models.
+    var localASRModelDir: URL { appDataDir.appendingPathComponent("models", isDirectory: true) }
+    var localASRModelURL: URL {
+        localASRModelDir.appendingPathComponent("haas-ja-ternary.safetensors")
+    }
+    static let localASRModelBytes: Int64 = 176_211_094
+    static let localASRSizeLabel = "176 MB"
+
+    /// Present and the expected size. The hash is verified by the downloader.
+    /// Only the local recogniser is selected, so no cloud credential is needed.
+    var usesLocalEngineOnly: Bool {
+        settings.asr_engine == ASREnginePairing.localEngine
+    }
+
+    /// Block start when the local model is missing: the UI asks first, then
+    /// downloads, then calls start again.
+    var localModelReadyForSelection: Bool {
+        let wantsLocal = settings.asr_engine == ASREnginePairing.localEngine
+            || (settings.asr_backup && settings.backupEngine == ASREnginePairing.localEngine
+                && ASREnginePairing.backupOptions(main: settings.asr_engine)
+                    .contains(ASREnginePairing.localEngine))
+        return !wantsLocal || isLocalASRInstalled
+    }
+
+    var isLocalASRInstalled: Bool {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: localASRModelURL.path),
+              let size = attrs[.size] as? NSNumber else { return false }
+        return size.int64Value == Self.localASRModelBytes
+    }
+
+    /// Ask before any network download. Picking the local engine must never
+    /// start a silent 176 MB transfer, and the user has to know it needs
+    /// huggingface.co.
+    func offerLocalModelIfNeeded() {
+        guard !localASRDownload.isDownloading, !isLocalASRInstalled else { return }
+        let wantsLocal = settings.asr_engine == ASREnginePairing.localEngine
+            || (settings.asr_backup && settings.backupEngine == ASREnginePairing.localEngine)
+        guard wantsLocal else { return }
+        let alert = NSAlert()
+        alert.messageText = "下载本地识别模型"
+        alert.informativeText = """
+        本地识别引擎需要下载一个模型文件。
+
+        • 模型：Haas-ja v1.5 日语识别（三值量化版）
+        • 大小：\(Self.localASRSizeLabel)（\(Self.localASRModelBytes.formatted()) 字节）
+        • 来源：huggingface.co（StudioYebisu-ship-it/Haas-ja-v1.5-Ternary-4bit）
+        • 保存到：\(localASRModelURL.path)
+
+        ⚠ 这一步需要访问境外网络（Hugging Face）。国内网络通常需要代理，或先手动下载再放入上面的目录。
+
+        下载完成后会自动校验 SHA-256，校验不通过会丢弃重来；中断后重试可断点续传。
+        """
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "开始下载")
+        alert.addButton(withTitle: "取消")
+        if alert.runModal() == .alertFirstButtonReturn {
+            downloadLocalASRModel()
+        } else {
+            appendLog("已取消下载本地识别模型；本地识别引擎暂不可用。")
+        }
+    }
+
+    /// Download through the backend so the frozen bundle carries one copy of
+    /// the logic; progress arrives as JSONL on stdout.
+    func downloadLocalASRModel() {
+        guard !localASRDownload.isDownloading else { return }
+        guard let (exe, prefix) = locateBackendCommand() else {
+            appendLog("找不到 LiveInterpreterBackend，无法下载本地模型。", level: .error)
+            return
+        }
+        try? FileManager.default.createDirectory(at: localASRModelDir,
+                                                 withIntermediateDirectories: true)
+        localASRDownload.isDownloading = true
+        localASRDownload.progress = 0
+        localASRDownload.message = "正在连接 Hugging Face…"
+        appendLog("开始下载本地识别模型（\(Self.localASRSizeLabel)）…")
+
+        let proc = Process()
+        proc.executableURL = exe
+        proc.arguments = prefix + ["--download-local-asr", localASRModelURL.path]
+        proc.environment = childEnvironment(includeSecrets: false)
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard !data.isEmpty, let self = self else { return }
+            let lines = String(decoding: data, as: UTF8.self)
+                .split(separator: "\n").map(String.init)
+            DispatchQueue.main.async {
+                for line in lines { self.handleDownloadLine(line) }
+            }
+        }
+        proc.terminationHandler = { [weak self] finished in
+            pipe.fileHandleForReading.readabilityHandler = nil
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.localASRDownload.isDownloading = false
+                if self.isLocalASRInstalled {
+                    self.localASRDownload.progress = 1
+                    self.localASRDownload.isReady = true
+                    self.localASRDownload.message = "下载完成，SHA-256 校验通过。"
+                    self.appendLog("本地识别模型已就绪：\(self.localASRModelURL.path)")
+                } else if self.localASRDownload.message.isEmpty {
+                    self.localASRDownload.message =
+                        "下载失败（退出码 \(finished.terminationStatus)），可重试续传。"
+                    self.appendLog(self.localASRDownload.message, level: .error)
+                }
+            }
+        }
+        do {
+            try proc.run()
+        } catch {
+            localASRDownload.isDownloading = false
+            localASRDownload.message = "无法启动下载：\(error.localizedDescription)"
+            appendLog(localASRDownload.message, level: .error)
+        }
+    }
+
+    private func handleDownloadLine(_ line: String) {
+        guard let data = line.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let event = object["event"] as? String else { return }
+        DispatchQueue.main.async {
+            switch event {
+            case "progress":
+                let done = (object["done"] as? NSNumber)?.doubleValue ?? 0
+                let total = (object["total"] as? NSNumber)?.doubleValue ?? 1
+                self.localASRDownload.progress = min(1, done / max(1, total))
+                let doneMB = done / 1_000_000
+                self.localASRDownload.message =
+                    String(format: "%.0f / 176 MB（%.0f%%）", doneMB,
+                           self.localASRDownload.progress * 100)
+            case "error":
+                self.localASRDownload.message = (object["message"] as? String) ?? "下载失败"
+                self.appendLog("本地模型下载失败：\(self.localASRDownload.message)", level: .error)
+            case "done":
+                self.localASRDownload.progress = 1
+            default:
+                break
+            }
+        }
+    }
 
     var activeWorkDir: URL {
         let raw = settings.work_dir.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -550,15 +698,26 @@ final class BackendController: ObservableObject {
         if !settings.translate_enabled {
             args.append(contentsOf: ["--translation-engine", "none"])
         }
+        // Main/backup are mutually exclusive; derive the legal backup here so a
+        // stale stored value can never pair an engine with itself.
+        let backupEngine = ASREnginePairing.reconcile(main: engine, desired: settings.backupEngine)
         if engine == "paraformer-mt" || engine == "qwen3.1-audio" {
             args.append(contentsOf: [
                 "--mt-model", settings.mt_model.isEmpty ? "qwen3.8-max" : settings.mt_model,
                 "--mt-mode", "reference",
-                settings.asr_backup ? "--asr-backup" : "--no-asr-backup",
             ])
+            let backupOn = settings.asr_backup && !backupEngine.isEmpty
+            args.append(backupOn ? "--asr-backup" : "--no-asr-backup")
+            if backupOn {
+                args.append(contentsOf: ["--asr-backup-engine", backupEngine])
+            }
         }
 
-        if includeHotwords {
+        if engine == ASREnginePairing.localEngine {
+            // The local recogniser has no speech-biasing input: say so instead
+            // of forwarding a vocabulary it cannot use.
+            args.append(contentsOf: ["--hotwords-injection", "off"])
+        } else if includeHotwords {
             let external = settings.hotwords.trimmingCharacters(in: .whitespacesAndNewlines)
             if !external.isEmpty {
                 let path = (external as NSString).expandingTildeInPath
@@ -579,11 +738,19 @@ final class BackendController: ObservableObject {
         syncAppearanceFromSettings()
         publishAppearance()
 
+        // A local engine without its model cannot start; ask for the download
+        // instead of launching a backend that will exit with a typed error.
+        guard localModelReadyForSelection else {
+            appendLog("本地识别模型尚未下载，请先确认下载。", level: .warning)
+            offerLocalModelIfNeeded()
+            return
+        }
         guard let (exe, prefix) = locateBackendCommand() else {
             appendLog("找不到 LiveInterpreterBackend，请先执行 ./build_mac.sh 构建应用。", level: .error)
             return
         }
-        if apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !usesLocalEngineOnly {
             appendLog("请先在「音频与引擎」中填写阿里云百炼 API Key。", level: .error)
             return
         }

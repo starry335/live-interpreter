@@ -325,10 +325,19 @@ private struct AudioEngineView: View {
     @Binding var showAppPicker: Bool
     @Binding var showPricingSheet: Bool
 
-    private let engines = ["qwen3.1-audio", "paraformer-mt", "gummy"]
+    private var engines: [String] { ASREnginePairing.mainChoices }
     private let mtModels = ["qwen3.8-max", "qwen3.8-flash", "qwen-mt-plus", "qwen-mt-flash", "qwen-mt-lite", "deepseek-v4.1-flash-1017"]
     private let sourceLangs = ["ja", "auto", "en", "zh", "ko", "yue"]
     private let regions = ["beijing", "singapore"]
+
+    /// Why the hotword switches do not apply, when they do not.
+    private var hotwordNote: String {
+        if controller.settings.asr_engine == ASREnginePairing.localEngine {
+            return "本地识别不支持 ASR 热词注入（仅影响翻译术语表）"
+        }
+        return ASREnginePairing.hotwordsSupported(controller.settings.asr_engine)
+            ? "热词进 ASR 词表 + 术语表" : "热词只进翻译术语表"
+    }
 
     var body: some View {
         ScrollView {
@@ -387,11 +396,20 @@ private struct AudioEngineView: View {
                             GridRow {
                                 Text("识别引擎").foregroundStyle(.secondary)
                                 Picker("", selection: $controller.settings.asr_engine) {
-                                    ForEach(engines, id: \.self) { Text($0).tag($0) }
+                                    ForEach(engines, id: \.self) {
+                                        Text(ASREnginePairing.label($0)).tag($0)
+                                    }
                                 }
                                 .labelsHidden()
                                 .frame(width: 210)
-                                .onChange(of: controller.settings.asr_engine) { _, _ in controller.scheduleSave() }
+                                .onChange(of: controller.settings.asr_engine) { _, newValue in
+                                    // Main changed: the stored backup may now be
+                                    // illegal (or the local model may be absent).
+                                    controller.settings.backupEngine = ASREnginePairing.reconcile(
+                                        main: newValue, desired: controller.settings.backupEngine)
+                                    controller.scheduleSave()
+                                    controller.offerLocalModelIfNeeded()
+                                }
 
                                 Text("翻译模型").foregroundStyle(.secondary)
                                 HStack {
@@ -435,6 +453,56 @@ private struct AudioEngineView: View {
                                 .frame(width: 140)
                                 .onChange(of: controller.settings.aliyun_region) { _, _ in controller.scheduleSave() }
                             }
+                            GridRow {
+                                Text("备用识别").foregroundStyle(.secondary)
+                                Picker("", selection: Binding(
+                                    get: { controller.settings.backupEngine },
+                                    set: { controller.settings.backupEngine = $0
+                                           controller.scheduleSave()
+                                           controller.offerLocalModelIfNeeded() }
+                                )) {
+                                    Text("无").tag("")
+                                    ForEach(ASREnginePairing.backupOptions(
+                                        main: controller.settings.asr_engine), id: \.self) {
+                                        Text(ASREnginePairing.label($0)).tag($0)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(width: 210)
+                                .disabled(ASREnginePairing.backupOptions(
+                                    main: controller.settings.asr_engine).isEmpty)
+
+                                Text(hotwordNote).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+
+                        if controller.localASRDownload.isDownloading
+                            || controller.localASRDownload.isReady
+                            || !controller.localASRDownload.message.isEmpty {
+                            HStack(spacing: 8) {
+                                if controller.localASRDownload.isDownloading {
+                                    ProgressView(value: controller.localASRDownload.progress)
+                                        .frame(width: 220)
+                                } else if controller.localASRDownload.isReady {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                } else {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                }
+                                Text(controller.localASRDownload.message)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                if !controller.localASRDownload.isDownloading,
+                                   !controller.localASRDownload.isReady,
+                                   controller.settings.asr_engine == ASREnginePairing.localEngine
+                                       || controller.settings.backupEngine == ASREnginePairing.localEngine {
+                                    Button("重试下载") {
+                                        controller.offerLocalModelIfNeeded()
+                                    }
+                                    .controlSize(.small)
+                                }
+                            }
                         }
 
                         Divider()
@@ -442,6 +510,11 @@ private struct AudioEngineView: View {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
                             Toggle("启用翻译", isOn: $controller.settings.translate_enabled)
                             Toggle("ASR 自动热备", isOn: $controller.settings.asr_backup)
+                                .disabled(ASREnginePairing.backupOptions(
+                                    main: controller.settings.asr_engine).isEmpty)
+                                .help(ASREnginePairing.backupOptions(
+                                    main: controller.settings.asr_engine).isEmpty
+                                      ? "当前主引擎没有可用的备用引擎" : "")
                             Toggle("专名判定层（低虚警）", isOn: $controller.settings.core_name_decision)
                             Toggle("分块即时上屏", isOn: $controller.settings.chunk_commit)
                             Toggle("精确热词模式", isOn: $controller.settings.precision_hotwords)
