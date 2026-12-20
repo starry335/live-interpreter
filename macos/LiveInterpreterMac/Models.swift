@@ -168,7 +168,9 @@ extension AppSettings {
     /// Computed on purpose: synthesised Codable ignores computed properties, so
     /// this never adds a second key to the saved file.
     var backupEngine: String {
-        get { asr_backup_engine ?? ASREnginePairing.defaultBackup }
+        // Empty means "whatever the shared default is"; the controller
+        // resolves it against the published pairing.
+        get { asr_backup_engine ?? "" }
         set { asr_backup_engine = newValue }
     }
 }
@@ -217,46 +219,15 @@ extension Color {
 
 // MARK: - ASR engine pairing
 
-/// Main/backup engine rules, mirroring `engine_pairing.py` so the macOS app and
-/// the Python launcher cannot disagree about a legal pairing.
+/// What the shell knows before the schema arrives.
+///
+/// Only the identifiers the runtime itself needs (it cannot function without
+/// knowing the local engine id). Everything the *user* sees -- choice lists,
+/// display order, backup options, defaults, labels, feature support -- comes
+/// from `SessionSchema`, published by session_config, so the macOS app, the Tk
+/// launcher and the web page cannot drift.
 enum ASREnginePairing {
     static let localEngine = "local-asr"
-    static let defaultBackup = "paraformer-mt"
-    /// Engines a stall can hand over to (`asr_fallback` implements both: the
-    /// public Paraformer worker, and the local recogniser that keeps working
-    /// when the cloud itself is unreachable). Paraformer stays first because it
-    /// is the default backup.
-    static let backupCapable = ["paraformer-mt", localEngine]
-    /// Engines that accept an ASR-stage hotword vocabulary.
-    static let asrHotwordEngines: Set<String> = ["paraformer-mt", "qwen3.1-audio", "gummy"]
-
-    static let mainChoices = ["qwen3.1-audio", "paraformer-mt", "gummy", localEngine]
-
-    static func label(_ engine: String) -> String {
-        switch engine {
-        case localEngine: return "本地识别（离线 / 无热词）"
-        case "qwen3.1-audio": return "Qwen3.1"
-        case "paraformer-mt": return "Paraformer"
-        case "gummy": return "Gummy"
-        default: return engine.isEmpty ? "无" : engine
-        }
-    }
-
-    /// Main and backup are mutually exclusive, and the local engine never takes
-    /// both slots: with a local main there is nothing legal left to hand over to.
-    static func backupOptions(main: String) -> [String] {
-        if main == localEngine { return [] }
-        return backupCapable.filter { $0 != main }
-    }
-
-    static func reconcile(main: String, desired: String) -> String {
-        let options = backupOptions(main: main)
-        return options.contains(desired) ? desired : (options.first ?? "")
-    }
-
-    static func hotwordsSupported(_ engine: String) -> Bool {
-        asrHotwordEngines.contains(engine)
-    }
 }
 
 /// Local recogniser model download state for the confirmation/progress UI.

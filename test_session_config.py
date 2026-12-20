@@ -386,6 +386,52 @@ class BackupChoiceTests(unittest.TestCase):
             self.assertNotIn(main, engine_pairing.backup_options(
                 main, engine_pairing.ENGINE_LABELS))
 
-    def test_swift_offers_the_same_backup_list(self):
+    def test_the_macos_app_renders_the_published_backup_list(self):
+        # The list lives in engine_pairing and reaches the app through
+        # /api/schema; the shell no longer keeps a copy of it.
+        controller = (ROOT / "macos/LiveInterpreterMac/BackendController.swift").read_text(
+            encoding="utf-8")
+        self.assertIn('backupChoices = options', controller)
+        self.assertIn("backupChoices[main] ?? []", controller)
+
+
+class ShellStaysThinTests(unittest.TestCase):
+    """The three frontends must render one contract, not carry their own rules.
+
+    Each shell used to keep its own engine list, its own order, its own backup
+    rule and its own labels; they disagreed (Gummy first on macOS, Qwen first in
+    Tk) and each new engine had to be added three times.
+    """
+
+    def test_the_contract_publishes_every_choice_a_shell_renders(self):
+        engines = config.schema()["engines"]
+        for key in ("main", "main_all", "backup_options", "default_backup", "labels"):
+            self.assertIn(key, engines)
+        self.assertEqual(list(engines["main"]), list(engine_pairing.main_choices()))
+        self.assertEqual(sorted(engines["labels"]), sorted(engine_pairing.ENGINE_LABELS))
+
+    def test_backup_options_are_published_per_main_engine(self):
+        engines = config.schema()["engines"]
+        for engine in engine_pairing.ENGINE_LABELS:
+            self.assertIn(engine, engines["backup_options"])
+            self.assertNotIn(engine, engines["backup_options"][engine])
+
+    def test_the_tk_launcher_carries_no_engine_list_of_its_own(self):
+        source = (ROOT / "live_interpreter_launcher.py").read_text(encoding="utf-8")
+        self.assertIn("MAIN_ENGINE_CHOICES = engine_pairing.main_choices()", source)
+        self.assertIn("CLOUD_ENGINES = set(engine_pairing.CLOUD_ENGINES)", source)
+        # A hardcoded product list would silently stop matching the contract.
+        self.assertNotIn('("gummy", "paraformer-mt"', source)
+
+    def test_the_macos_app_carries_no_engine_list_of_its_own(self):
         models = (ROOT / "macos/LiveInterpreterMac/Models.swift").read_text(encoding="utf-8")
-        self.assertIn('static let backupCapable = ["paraformer-mt", localEngine]', models)
+        controller = (ROOT / "macos/LiveInterpreterMac/BackendController.swift").read_text(
+            encoding="utf-8")
+        self.assertIn("engines[\"main\"]", controller)
+        self.assertIn("backup_options", controller)
+        self.assertIn("default_backup", controller)
+        # The enum keeps only the runtime id it cannot function without.
+        self.assertIn('static let localEngine = "local-asr"', models)
+        for stale in ("static let backupCapable", "static let mainChoices",
+                      "static let defaultBackup", "static let asrHotwordEngines"):
+            self.assertNotIn(stale, models, stale)

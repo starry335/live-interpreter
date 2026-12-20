@@ -127,7 +127,19 @@ def schema(platform: Optional[str] = None) -> Dict[str, object]:
         "settings": [spec.as_dict() for spec in _SETTINGS],
         "defaults": defaults,
         "engines": {
-            "main": list(engine_pairing.ENGINE_LABELS),
+            "main": list(engine_pairing.main_choices()),
+            "main_all": list(engine_pairing.MAIN_ENGINE_ORDER),
+            # Per-main lists so a frontend never re-derives the pairing rule
+            # (it did: "main == local -> no backup" was hard-coded in each UI).
+            "backup_options": {
+                engine: engine_pairing.backup_options(
+                    engine, engine_pairing.ENGINE_LABELS)
+                for engine in engine_pairing.ENGINE_LABELS
+            },
+            "default_backup": {
+                engine: backup_engine_for(engine)
+                for engine in engine_pairing.ENGINE_LABELS
+            },
             "backup_capable": list(engine_pairing.BACKUP_CAPABLE_ENGINES),
             "hotword_capable": list(engine_pairing.ASR_HOTWORD_ENGINES),
             "labels": dict(engine_pairing.ENGINE_LABELS),

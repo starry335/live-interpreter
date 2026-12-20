@@ -325,7 +325,7 @@ private struct AudioEngineView: View {
     @Binding var showAppPicker: Bool
     @Binding var showPricingSheet: Bool
 
-    private var engines: [String] { ASREnginePairing.mainChoices }
+    private var engines: [String] { controller.engineChoices }
     private let mtModels = ["qwen3.8-max", "qwen3.8-flash", "qwen-mt-plus", "qwen-mt-flash", "qwen-mt-lite", "deepseek-v4.1-flash-1017"]
     private let sourceLangs = ["ja", "auto", "en", "zh", "ko", "yue"]
     private let regions = ["beijing", "singapore"]
@@ -335,7 +335,7 @@ private struct AudioEngineView: View {
         if controller.settings.asr_engine == ASREnginePairing.localEngine {
             return "本地识别不支持 ASR 热词注入（仅影响翻译术语表）"
         }
-        return ASREnginePairing.hotwordsSupported(controller.settings.asr_engine)
+        return controller.featureSupported("asr_hotwords")
             ? "热词进 ASR 词表 + 术语表" : "热词只进翻译术语表"
     }
 
@@ -397,7 +397,7 @@ private struct AudioEngineView: View {
                                 Text("识别引擎").foregroundStyle(.secondary)
                                 Picker("", selection: $controller.settings.asr_engine) {
                                     ForEach(engines, id: \.self) { engine in
-                                        Text(ASREnginePairing.label(engine)).tag(engine)
+                                        Text(controller.engineLabel(engine)).tag(engine)
                                     }
                                 }
                                 .labelsHidden()
@@ -463,14 +463,14 @@ private struct AudioEngineView: View {
                                            controller.offerLocalModelIfNeeded() }
                                 )) {
                                     Text("无").tag("")
-                                    ForEach(ASREnginePairing.backupOptions(
+                                    ForEach(controller.backupOptions(
                                         main: controller.settings.asr_engine), id: \.self) {
-                                        Text(ASREnginePairing.label($0)).tag($0)
+                                        Text(controller.engineLabel($0)).tag($0)
                                     }
                                 }
                                 .labelsHidden()
                                 .frame(width: 210)
-                                .disabled(ASREnginePairing.backupOptions(
+                                .disabled(controller.backupOptions(
                                     main: controller.settings.asr_engine).isEmpty)
 
                                 Text(hotwordNote).font(.caption).foregroundStyle(.secondary)
@@ -529,9 +529,9 @@ private struct AudioEngineView: View {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
                             Toggle("启用翻译", isOn: $controller.settings.translate_enabled)
                             Toggle("ASR 自动热备", isOn: $controller.settings.asr_backup)
-                                .disabled(ASREnginePairing.backupOptions(
+                                .disabled(controller.backupOptions(
                                     main: controller.settings.asr_engine).isEmpty)
-                                .help(ASREnginePairing.backupOptions(
+                                .help(controller.backupOptions(
                                     main: controller.settings.asr_engine).isEmpty
                                       ? "当前主引擎没有可用的备用引擎" : "")
                             // The capability matrix lives in session_config and is

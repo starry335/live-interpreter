@@ -11,11 +11,15 @@ side) are pure functions over two strings, so they live here and are covered by
 """
 from __future__ import annotations
 
-from typing import Dict, List, Sequence
+from typing import Optional, Dict, List, Sequence
 
 #: Engines that translate inside the cloud worker (they speak the
 #: "translation_final" dialect and can carry the MT glossary themselves).
 CLOUD_TRANSLATING_ENGINES = ("paraformer-mt", "qwen3.1-audio")
+
+#: Engines that run as a cloud worker.  Distinct from the translating pair
+#: above: Gummy is cloud-hosted but does its translation elsewhere.
+CLOUD_ENGINES: Tuple[str, ...] = ("paraformer-mt", "qwen3.1-audio", "gummy")
 
 #: The local recogniser.  It has no ASR speech-biasing and no translation, so
 #: the launcher has to hold the rules below for it.
@@ -43,6 +47,27 @@ ENGINE_LABELS: Dict[str, str] = {
     "sensevoice": "SenseVoice",
     "streaming": "Streaming",
 }
+
+
+#: Order the shells present the engines in. One list for Tk, SwiftUI and the
+#: web page -- they used to disagree (Gummy first on macOS, Qwen first in Tk).
+MAIN_ENGINE_ORDER: Tuple[str, ...] = (
+    "qwen3.1-audio", "paraformer-mt", "gummy", "local-asr",
+    "sensevoice", "streaming",
+)
+
+#: The FunASR pair needs the Windows environment the frozen build cannot carry,
+#: so a bundled app offers the other four only.
+BUNDLED_ENGINES: Tuple[str, ...] = ("qwen3.1-audio", "paraformer-mt", "gummy",
+                                    "local-asr")
+
+
+def main_choices(bundled: Optional[bool] = None) -> Tuple[str, ...]:
+    """Engines a shell may offer as the main recogniser, in display order."""
+    if bundled is None:
+        import sys as _sys
+        bundled = bool(getattr(_sys, "frozen", False))
+    return BUNDLED_ENGINES if bundled else MAIN_ENGINE_ORDER
 
 
 def label_of(engine: str) -> str:

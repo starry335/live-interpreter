@@ -135,6 +135,64 @@ class Session:
                 pass
 
 
+def audio_sources(platform: str) -> Dict[str, object]:
+    """Audio inputs a frontend may offer, in one platform-neutral shape.
+
+    A frontend never builds a device string itself: the labels and the raw
+    values come from here, so the web UI, the macOS app and the Tk launcher
+    cannot drift apart on what `audio_device` means.
+    """
+    out: Dict[str, object] = {
+        "loopback": {"label": session_config.loopback_label(platform),
+                     "value": session_config.LOOPBACK_DEVICE},
+        "browser": {"label": session_config.edge_tab_label(platform),
+                    "value": session_config.EDGE_TAB_DEVICE},
+        "apps": [],
+    }
+    # ``platform`` is None when the supervisor uses its default, which is the
+    # current machine; comparing it to "darwin" directly hid every app.
+    if (platform or sys.platform) != "darwin":
+        return out
+    try:
+        import live_interpreter  # local import: the path is platform specific
+        helper = live_interpreter._process_audio_helper()
+    except Exception as exc:  # noqa: BLE001 - report, never crash the endpoint
+        out["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        return out
+    if not helper.exists():
+        out["error"] = f"找不到 {helper.name}，无法枚举应用音频。"
+        return out
+    try:
+        completed = subprocess.run([str(helper), "--list"], capture_output=True,
+                                   text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError) as exc:
+        out["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        return out
+    if completed.returncode != 0:
+        out["error"] = (completed.stderr or "").strip()[:200] or "应用列表命令失败"
+        return out
+    apps = []
+    for line in (completed.stdout or "").splitlines():
+        parts = line.split("\t")
+        if len(parts) < 4:
+            continue
+        pid, created, name, title = parts[0].strip(), parts[1].strip(), parts[2], "\t".join(parts[3:])
+        try:
+            int(pid)
+        except ValueError:
+            continue
+        apps.append({
+            "label": f"应用音频 · {name} (PID {pid})",
+            "value": f"应用音频 [{pid}:{created}] {name}",
+            "pid": pid,
+            "name": name,
+            "title": title[:120],
+            "playing": ("🔊" in title) or ("正在播放" in title),
+        })
+    out["apps"] = apps
+    return out
+
+
 class Supervisor:
     """Owns settings, the running session and the log ring buffer."""
 
@@ -438,9 +496,15 @@ def make_handler(supervisor: Supervisor, token: str):
             if path == "/api/settings":
                 normalized = session_config.normalize(supervisor.settings,
                                                       supervisor.platform)
-                self._send(200, {"settings": normalized.settings,
-                                 "notes": normalized.notes,
-                                 "flags": session_config.flag_eligibility(normalized.settings)})
+                self._send(200, {
+                    "settings": normalized.settings,
+                    "notes": normalized.notes,
+                    "flags": session_config.flag_eligibility(normalized.settings),
+                    "warnings": session_config.unsupported_warnings(normalized.settings),
+                })
+                return
+            if path == "/api/audio-sources":
+                self._send(200, audio_sources(supervisor.platform))
                 return
             if path == "/api/status":
                 self._send(200, supervisor.status())

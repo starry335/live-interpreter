@@ -77,15 +77,10 @@ EDGE_TAB_LABEL = (
 EDGE_TAB_DEVICE = "__edge_tab_audio__"
 PROCESS_AUDIO_NAME = "ProcessAudio" if sys.platform == "darwin" else "ProcessAudio.exe"
 OVERLAY_MODES = {"桌面透明悬浮窗": "desktop", "直播透明窗口（免抠像）": "alpha"}
-# One source of truth for engines that can drive the cloud backend.
-CLOUD_ENGINES = {"gummy", "paraformer-mt", "qwen3.1-audio"}
-# The bundled build only ships the cloud engines plus the local recogniser; the
-# FunASR ones need the Windows environment that the frozen build cannot carry.
-MAIN_ENGINE_CHOICES = (
-    ("gummy", "paraformer-mt", "qwen3.1-audio", "local-asr")
-    if getattr(sys, "frozen", False)
-    else ("gummy", "paraformer-mt", "qwen3.1-audio", "local-asr", "sensevoice", "streaming")
-)
+# Both lists come from engine_pairing: the same order and the same bundled
+# subset the macOS app and the web page render, so the shells cannot drift.
+CLOUD_ENGINES = set(engine_pairing.CLOUD_ENGINES)
+MAIN_ENGINE_CHOICES = engine_pairing.main_choices()
 LOCAL_ENGINES = {"sensevoice", "streaming"}
 #: The offline recogniser runs in-process as a cloud-shaped worker (backend).
 LOCAL_CLOUD_SHAPED_ENGINES = {engine_pairing.LOCAL_ENGINE}

@@ -123,3 +123,16 @@ select:disabled, input:disabled { opacity: .5; }
 }
 
 .hidden { display: none !important; }
+.toggles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 6px 18px;
+  margin-top: 10px;
+}
+.toggles label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.toggles label:has(input:disabled) { opacity: 0.45; }
+.warnings { margin: 8px 0 0; padding-left: 18px; color: #b45309; font-size: 12px; }
+.warnings.hidden { display: none; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row select { flex: 1; }
+.grid label.wide { grid-column: 1 / -1; }

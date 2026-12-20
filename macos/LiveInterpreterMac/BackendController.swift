@@ -85,7 +85,7 @@ final class BackendController: ObservableObject {
     var localModelReadyForSelection: Bool {
         let wantsLocal = settings.asr_engine == ASREnginePairing.localEngine
             || (settings.asr_backup && settings.backupEngine == ASREnginePairing.localEngine
-                && ASREnginePairing.backupOptions(main: settings.asr_engine)
+                && backupOptions(main: settings.asr_engine)
                     .contains(ASREnginePairing.localEngine))
         return !wantsLocal || isLocalASRInstalled
     }
@@ -107,19 +107,36 @@ final class BackendController: ObservableObject {
     private var backupSaved = true
 
     func refreshCapabilities() {
+        // Runs the backend binary, so keep it off the main thread: capture what
+        // the main actor owns here, then probe on a background queue and apply
+        // the result back on the main actor.
         guard let (exe, prefix) = locateBackendCommand() else { return }
+        let environment = childEnvironment(includeSecrets: false)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let object = Self.probeSchema(exe: exe, prefix: prefix, environment: environment)
+            guard let object else { return }
+            DispatchQueue.main.async { self?.applySchema(object) }
+        }
+    }
+
+    nonisolated private static func probeSchema(exe: URL, prefix: [String],
+                                                environment: [String: String]) -> [String: Any]? {
         let proc = Process()
         proc.executableURL = exe
         proc.arguments = prefix + ["--session-api", "schema"]
-        proc.environment = childEnvironment(includeSecrets: false)
+        proc.environment = environment
         let pipe = Pipe()
         proc.standardOutput = pipe
         proc.standardError = Pipe()
-        guard (try? proc.run()) != nil else { return }
+        guard (try? proc.run()) != nil else { return nil }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let caps = object["capabilities"] as? [String: Any] else { return }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    @MainActor
+    private func applySchema(_ object: [String: Any]) {
+        guard let caps = object["capabilities"] as? [String: Any] else { return }
         if let features = object["features"] as? [String: Any] {
             var matrix: [String: [String]] = [:]
             for (name, value) in features {
@@ -129,6 +146,24 @@ final class BackendController: ObservableObject {
                 }
             }
             featureMatrix = matrix
+        }
+        if let engines = object["engines"] as? [String: Any] {
+            engineChoices = engines["main"] as? [String] ?? engineChoices
+            var labels: [String: String] = [:]
+            for (key, value) in (engines["labels"] as? [String: String]) ?? [:] {
+                labels[key] = value
+            }
+            engineLabels = labels
+            var options: [String: [String]] = [:]
+            for (key, value) in (engines["backup_options"] as? [String: [String]]) ?? [:] {
+                options[key] = value
+            }
+            backupChoices = options
+            var defaults: [String: String] = [:]
+            for (key, value) in (engines["default_backup"] as? [String: String]) ?? [:] {
+                defaults[key] = value
+            }
+            defaultBackups = defaults
         }
         localEngineAvailable = (caps["local_engine"] as? Bool) ?? true
         localEngineReason = (caps["local_engine_reason"] as? String) ?? ""
@@ -142,8 +177,37 @@ final class BackendController: ObservableObject {
 
     // MARK: - Feature capability matrix
 
+    // MARK: - Published contract (session_config is the only source)
+
+    /// Main-engine choices, in the order the shared contract defines.
+    @Published var engineChoices: [String] = ["qwen3.1-audio", "paraformer-mt",
+                                              "gummy", "local-asr"]
+    @Published var engineLabels: [String: String] = [:]
+    /// Legal backups per main engine; the rule lives in engine_pairing.
+    @Published var backupChoices: [String: [String]] = [:]
+    @Published var defaultBackups: [String: String] = [:]
     /// feature name -> engines that implement it, as published by the schema.
     @Published var featureMatrix: [String: [String]] = [:]
+
+    func backupOptions(main: String) -> [String] {
+        backupChoices[main] ?? []
+    }
+
+    func defaultBackup(main: String) -> String {
+        defaultBackups[main] ?? ""
+    }
+
+    /// Honour the stored backup when it is still legal, else the default.
+    func reconcileBackup(main: String, desired: String) -> String {
+        let fallback = defaultBackup(main: main)
+        if desired.isEmpty || desired == fallback { return fallback }
+        return backupOptions(main: main).contains(desired) ? desired : fallback
+    }
+
+    func engineLabel(_ engine: String) -> String {
+        if engine.isEmpty { return "无" }
+        return engineLabels[engine] ?? engine
+    }
 
     func featureSupported(_ feature: String) -> Bool {
         guard let engines = featureMatrix[feature] else { return true }
@@ -162,7 +226,7 @@ final class BackendController: ObservableObject {
     /// no backup at all the switch is forced off, and the user's previous
     /// preference comes back when a backup is possible again.
     func reconcileEngineSelection() {
-        let options = ASREnginePairing.backupOptions(main: settings.asr_engine)
+        let options = backupOptions(main: settings.asr_engine)
         // A Paraformer main still has a worker-side backup: the public endpoint,
         // i.e. the same engine against a different endpoint. It is not a
         // dropdown choice, but the switch must stay armed (the Python launcher
@@ -174,7 +238,7 @@ final class BackendController: ObservableObject {
             }
             return
         }
-        settings.backupEngine = ASREnginePairing.reconcile(main: settings.asr_engine,
+        settings.backupEngine = reconcileBackup(main: settings.asr_engine,
                                                           desired: settings.backupEngine)
         if options.isEmpty {
             if !backupForced {
@@ -433,6 +497,22 @@ final class BackendController: ObservableObject {
         appendLog("Live Interpreter macOS v\(Self.appVersion) 已就绪。")
     }
 
+    /// Read the API key off the main thread and report failure instead of hanging.
+    private func loadSecretInBackground(token: String) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let key = KeychainStore.load(token: token)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if key.isEmpty {
+                    self.appendLog("未能读取钥匙串中的 API Key（系统可能要求授权）。"
+                                   + "请在「音频与引擎」重新填写一次即可。", level: .warning)
+                } else if self.apiKey.isEmpty {
+                    self.apiKey = key
+                }
+            }
+        }
+    }
+
     func loadAllSettings() {
         let decoder = JSONDecoder()
         if let data = try? Data(contentsOf: settingsURL),
@@ -444,7 +524,11 @@ final class BackendController: ObservableObject {
                 settings.audio_device = Self.browserLabel
             }
             if !loaded.api_key_dpapi.isEmpty {
-                apiKey = KeychainStore.load(token: loaded.api_key_dpapi)
+                // Never block startup on a secret.  Re-signing the bundle (any
+                // rebuild) invalidates the Keychain ACL, and reading it then
+                // raises a system password prompt -- synchronously, before the
+                // window exists, so the app looked hung instead of starting.
+                loadSecretInBackground(token: loaded.api_key_dpapi)
             }
         }
         if settings.work_dir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
