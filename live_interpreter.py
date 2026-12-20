@@ -3671,11 +3671,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     audio_holder: Dict[str, Optional[subprocess.Popen]] = {"proc": None}
     cloud_holder: Dict[str, Optional[subprocess.Popen]] = {"proc": None}
     screen_proc: Optional[subprocess.Popen] = None
-    # The local recogniser speaks the same stdout contract as the cloud workers
-    # (result/source_final/ready), so it rides the same supervisor loop.  It is
-    # deliberately NOT in cloud_engines: that set also gates Edge-tab audio and
-    # API-key requirements, which must not apply to an offline engine.
-    worker_channel_engines = {"gummy", "paraformer-mt", "qwen3.1-audio", "local-asr", *QWEN_LIVE_MODELS}
+    # Two different questions, two different sets:
+    #   cloud_engines        needs the cloud (API key, Edge-tab audio allowed);
+    #   worker_channel_engines  is driven by cloud_stream_loop, which owns the
+    #                        PCM pump.  The local recogniser answers yes to the
+    #                        second and no to the first -- it is offline, so no
+    #                        key, but its audio still arrives through the loop.
+    cloud_engines = {"gummy", "paraformer-mt", "qwen3.1-audio", *QWEN_LIVE_MODELS}
+    worker_channel_engines = {*cloud_engines, "local-asr"}
     if args.asr_engine in worker_channel_engines:
         worker = threading.Thread(
             target=cloud_stream_loop,
@@ -3700,7 +3703,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             screen_proc = start_screen_recording(args.recordings_dir, args.screen_fps)
         if args.audio_device == BROWSER_DEVICE and args.asr_engine not in cloud_engines:
             raise RuntimeError("Edge tab audio requires a cloud realtime translation engine.")
-        if args.asr_engine not in cloud_engines:
+        if args.asr_engine not in worker_channel_engines:
             audio_proc = start_audio_capture(args.audio_device, args.chunks_dir, args.chunk_seconds)
             audio_holder["proc"] = audio_proc
             capture_monitor = threading.Thread(
@@ -3716,7 +3719,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             while not stop_event.is_set():
                 current_audio_proc = audio_holder.get("proc")
-                if args.asr_engine not in cloud_engines and current_audio_proc is not None and current_audio_proc.poll() is not None:
+                if args.asr_engine not in worker_channel_engines and current_audio_proc is not None and current_audio_proc.poll() is not None:
                     raise RuntimeError(f"Audio capture stopped with exit code {current_audio_proc.returncode}")
                 time.sleep(0.5)
     except KeyboardInterrupt:

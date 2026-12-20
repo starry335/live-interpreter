@@ -250,3 +250,41 @@ class WebUiTests(unittest.TestCase):
         status, body, _ = self.get("/api/settings")
         self.assertEqual(status, 200)
         self.assertNotIn("api_key", body.decode("utf-8"))
+
+
+class BackendSmokeTests(unittest.TestCase):
+    """Start the real backend once per engine class and fail on Python errors.
+
+    A rename inside ``main()`` left a stale ``cloud_engines`` reference that no
+    unit test touched; only launching the process surfaced it. This keeps that
+    class of bug (undefined name, bad branch) detectable without a display.
+    """
+
+    def _run_backend(self, args, extra_env=None):
+        import subprocess
+        env = dict(os.environ)
+        env.update(extra_env or {})
+        env["PYTHONIOENCODING"] = "utf-8"
+        return subprocess.run(
+            [sys.executable, str(ROOT / "live_interpreter.py"), *args],
+            capture_output=True, text=True, timeout=90, env=env, cwd=str(ROOT))
+
+    def test_local_engine_startup_has_no_undefined_names(self):
+        result = self._run_backend([
+            "--asr-engine", "local-asr",
+            "--audio-device", "__definitely_missing_device__",
+            "--test-audio",
+        ])
+        combined = (result.stdout or "") + (result.stderr or "")
+        for marker in ("NameError", "is not defined", "UnboundLocalError"):
+            self.assertNotIn(marker, combined, combined[-800:])
+
+    def test_unknown_device_fails_cleanly_rather_than_crashing(self):
+        result = self._run_backend([
+            "--asr-engine", "paraformer-mt",
+            "--audio-device", "__definitely_missing_device__",
+            "--test-audio",
+        ])
+        combined = (result.stdout or "") + (result.stderr or "")
+        for marker in ("NameError", "is not defined", "UnboundLocalError"):
+            self.assertNotIn(marker, combined, combined[-800:])
