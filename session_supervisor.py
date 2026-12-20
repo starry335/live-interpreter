@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import threading
@@ -133,6 +134,29 @@ class Session:
                 self.process.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
                 pass
+        self._reap_group()
+
+    def _reap_group(self) -> None:
+        """Take the capture helpers down with the session.
+
+        ``start_new_session`` gives the backend its own group; killing the group
+        guarantees the ProcessAudio taps go away even when the backend leaves
+        them behind.
+        """
+        if os.name != "posix":
+            return
+        pid = getattr(self.process, "pid", 0)
+        if not pid:
+            return
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            return
+        time.sleep(0.2)
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
 
 
 def audio_sources(platform: str) -> Dict[str, object]:
@@ -280,7 +304,11 @@ class Supervisor:
             try:
                 process = subprocess.Popen(
                     argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT, bufsize=0, env=env)
+                    stderr=subprocess.STDOUT, bufsize=0, env=env,
+                    # Own process group: the backend spawns capture helpers
+                    # (ProcessAudio) and an orphaned helper keeps a process tap
+                    # open, which starves the next session of audio.
+                    start_new_session=True)
             except OSError as exc:
                 raise SupervisorError(f"无法启动后端：{exc}") from exc
             session = Session(process=process, argv=argv,

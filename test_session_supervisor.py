@@ -7,6 +7,7 @@ real child process so "running" means a process, not a flag.
 """
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -408,3 +409,50 @@ class AppAudioLabelTests(unittest.TestCase):
         # The raw spec the backend parses lives beside the display label.
         self.assertIn("\u5e94\u7528\u97f3\u9891 [", models)
         self.assertIn("displayLabel", models)
+
+
+class HelperReclaimTests(unittest.TestCase):
+    """A stopped session must not leave an audio helper holding the tap.
+
+    Live: a supervisor session killed mid-flight left its ProcessAudio child
+    alive; the next session then produced zero subtitles while looking perfectly
+    healthy ("listening", translation connected). Two taps on one app starve each
+    other, and the symptom points nowhere near the cause.
+    """
+
+    def test_the_session_is_spawned_in_its_own_process_group(self):
+        source = (ROOT / "session_supervisor.py").read_text(encoding="utf-8")
+        self.assertIn("start_new_session=True", source)
+
+    def test_stopping_reaps_the_whole_group(self):
+        source = (ROOT / "session_supervisor.py").read_text(encoding="utf-8")
+        self.assertIn("def _reap_group", source)
+        self.assertIn("os.killpg(", source)
+
+    def test_a_stop_leaves_no_capture_helper_behind(self):
+        # Real process, real group: start a session that spawns a child helper
+        # and prove the group is gone afterwards.
+        script = (
+            "import subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+            "print(child.pid, flush=True)\n"
+            "time.sleep(30)\n")
+        process = subprocess.Popen([sys.executable, "-c", script],
+                                   stdout=subprocess.PIPE, text=True,
+                                   start_new_session=True)
+        helper_pid = int(process.stdout.readline().strip())
+
+        class Fake:  # the reap only needs pid + attributes Session provides
+            pass
+        fake = Fake()
+        fake.process = process
+        supervisor_module.Session._reap_group(fake)
+        process.wait(timeout=5)
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            try:
+                os.kill(helper_pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        self.fail("the helper survived its session")
