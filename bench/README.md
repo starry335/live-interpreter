@@ -170,7 +170,6 @@ LIVE_INTERPRETER_FFMPEG     ffmpeg
 - 数据集：https://huggingface.co/datasets/zhongyihuang/bangdream-hotword-bench
 - 上游 benchmark 仓库：https://github.com/HudsonHuang/bangdream-hotword-bench
 - 详细口径：`bench/dataset/skill/docs/`
-- 历史报告：`bench/reports/`
 
 ## 8. 加新模型/新配置
 

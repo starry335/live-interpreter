@@ -19,7 +19,7 @@
 ## macOS 真机实测验证
 
 已在 macOS (Apple Silicon) 配合 Chrome 梦限大直播实际音频完成端到端实测，确认以下组合及功能正常：
-- `Qwen3.1` + `Paraformer` 热备 + `qwen3.8-max`（含热词、专名判定、透明浮窗）
+- `Qwen3.1` + `Paraformer` 热备 + `qwen3.8-max`（含内置专名词表、透明浮窗）
 - `Qwen3.1` + `本地识别` 热备 + `qwen-mt-flash`
 - `Qwen3.1` + 无热备 + `deepseek-v4.1-flash-1214`
 - `本地识别（Haas-ja v1.5）` + `qwen3.8-flash` 与纯离线无翻译模式
@@ -66,7 +66,7 @@
 ## 核心新增与变更
 
 - **本地识别引擎（Haas-ja v1.5）**：
-  - 支持作为零成本主识别引擎或云端卡顿时的离线热备，与云端 worker 共用同一套判定层、术语表与翻译管线。
+  - 支持作为零成本主识别引擎或云端卡顿时的离线热备，与云端引擎共享同一套内置词表与翻译管线。
   - 运行时（PyTorch 等）与 176 MB 模型权重按需隔离安装至应用数据目录，支持 HTTP Range 断点续传、HF commit 锁定与 SHA-256 校验；Windows 实测（i5-9400F 纯 CPU）RTF ~0.145。
   - 自适应底噪 `EnergyVad` 适配低音量 Windows WASAPI 桌面音频；离线/无翻译模式字幕浮窗自动降级显示识别原文。
 - **字幕显示区域加宽 & 字数容量 +25%**：
@@ -75,7 +75,7 @@
   - 批处理与实时字幕字数预算同步提升 +25%（`--overlay-batch-min-chars 100`、`--overlay-batch-max-chars 215`、`--overlay-live-max-chars 1500`）。
 - **统一契约与可组合管线**：
   - `session_config.py` / `engine_pairing.py` 统一两端默认值、主备互斥、参数拼装与能力矩阵；默认主引擎为 **Qwen3.1** + **Paraformer 热备** + **`qwen3.8-max`**。
-  - `stages.py` / `pipeline.py` / `decision_gate.py` 解耦识别、判定、术语表与翻译；新增 `session_supervisor.py` 统一会话生命周期与进程树回收。
+  - `stages.py` / `pipeline.py` 解耦识别、词表与翻译模块；新增 `session_supervisor.py` 统一会话生命周期与进程树回收。
 - **翻译模型更新**：
   - `deepseek-v4.1-flash-1017` 升级为 `deepseek-v4.1-flash-1214`（旧配置文件启动时自动平滑迁移，忙/闲时单价不变）。
 - **原生 macOS 支持**：
@@ -88,99 +88,19 @@
 
 ---
 
-# Live Interpreter v0.6.0 — Our Notes 词表与梦限大硬规则
+# Live Interpreter v0.6.0 — Our Notes 关联词表与译名规范优化
 
-本版把专名处理从“单点词表补词”推进到 **Our Notes 五团 25 人结构化词表**，并补上长词低权重 ASR、梦限大硬读音规则和 Decision 词性判断。它也累积了真实直播音频反馈后对敬辞、错写、短词候选和 chunk 术语裁决的修复。
+本版扩充了 **Our Notes 五团 25 人**及关联专名译名覆盖，统一了日语敬辞与团体写法规范，并针对真实直播常见错译做了系统性修正。
 
-## Our Notes 词表
+## 主要变更
 
-- 新增 Our Notes 五团 / 25 人：
-  - MyGO!!!!!
-  - Ave Mujica
-  - 夢限大みゅーたいぷ
-  - millsage
-  - 一家Dumb Rock!
-- 5 个团体名、25 个成员全名、日文读音和常用短昵称进入 tier 2 / bangdream 一度词表。
-- 同一人物的多种写法归并到同一实体，召回、判定和计分口径一致。
-- 新成员补齐人物/乐队分类，Decision 按人物、乐队、作品、游戏等词性提问。
-- `みあちゃん`、`あののか`、`ガルパ`、`アワーノーツ` 等实际直播变体按确认程度进入普通词表或候选。
-
-## 敬辞与中文写法
-
-- 人物名 + `さん` → `桑`，避免 MT 自行推断为“先生/小姐/女士”。
-- 人物名 + `ちゃん` → `酱`。
-- 词表显式例外优先，例如 `さきちゃん` → `小祥`、`ともりちゃん` → `灯酱`、`あのんちゃん` → `爱音酱`。
-- `千石さん` / `千石由乃さん` → `千石桑` / `千石由乃桑`。
-- 输出层兜底纠正 `千石先生`、`阿农酱`、`小咲`、`Soyo` 等固定错写。
-
-## 团体名与符号清理
-
-- `MyGO!!!!!`、`Ave Mujica`、`millsage` 保持英文名。
-- `一家Dumb Rock!` / `一家愚石` → `一家Dumb Rock`。
-- 去除不发音符号：`MyGO!!!!!`、`ゆめ∞みた`、`Pastel*Palettes`、`BanG Dream!` 等统一为无符号写法。
-- 删除历史明显错写：`無限大名タイプ`、`無限大宮タイプ`、`中町あろる`、`ラカマチオルレ`、`宮永アノノカ`、`戦国ユーノ` 等。
-
-## 梦限大硬读音规则
-
-这是用户授权的项目语境例外：
-
-```text
-無限大                    → 夢限大
-無限大 + タイプ类后缀     → 夢限大MewType
-裸 無限                   → 保持 無限
-```
-
-- `無限大` 进入 ASR，weight 1。
-- 新增实际 ASR 变体：`無限大ミュウタイプ`、`無限大闇タイプ`、`無限大みゅうたいぷ`。
-- 只修改 MT 输入，不修改字幕 source。
-- 输出兜底：`无限大暗类型` → `梦限大MewType`，`无限大` → `梦限大`。
-
-## 长词 ASR
-
-- 当前前端已勾选词表组中，源词长度 ≥5 的条目进入低权重 ASR，weight 1。
-- 只从已勾选组取词：
-  - 只勾梦限大 → 只加载梦限大组的长词；
-  - 只勾邦多利其他 → 只加载邦多利组的长词；
-  - family 同理。
-- 短词仍走 MT / Decision，不因长词规则被抬进 ASR。
-- `group` 导出会保留 `[candidates]`，不会丢失候选词。
-
-## Decision 与短词
-
-- `--term-decision-tier 2` 默认开启，覆盖邦多利一度成员/乐队。
-- 跨句实体记忆默认开启；确认过的实体减少重复 Decision 调用。
-- 新增短词候选词性判断：`湯の`、`夢見た`、`一家団欒`、`無限大` 等先召回，再问是否为普通名词/语法成分。
-- Decision 同句 keep 后候选立即进入 `term_confirmed`，不需要等下一句。
-- chunk 模式整句 term 裁决按 `sentence_id` 缓存，不再被第一个 chunk 消耗；final 后清理并带 TTL/上限兜底。
-
-## 启动与兼容
-
-- backend 接受并转发 `--term-decision-tier`。
-- Qwen3.1 默认命令自动带最新 Decision/分块/精确热词参数。
-- Paraformer 保持 legacy 整句链路，不接收 Qwen 专属参数。
-- 新增启动参数回归测试，避免再次出现 unrecognized arguments。
-
-## 验证
-
-- 完整测试：**427 tests OK**。
-- PR #7 CI：通过。
-- gold-v0.3 文本层探针（现有 full run 的 ASR source，非完整音频重跑）：
-  - 加权名字覆盖 **122 / 131 ≈ 0.931**
-  - 23 个有 gold name mentions 的 clip 中 21 个至少命中一个名字
-- 0.1 旧测试集仅作误召参考：Decision precision 约 **0.968**，少量虚警来自 `湯の` / `ゆの` 等短词；该数据集故意包含大量 hard negatives，不作为硬门槛。
-- 未对 32 条 gold-v0.3 音频做完整端到端重跑。
+- **Our Notes 词表扩充**：新增 MyGO、Ave Mujica、梦限大MewType、millsage、一家Dumb Rock 等关联团体与成员常用译名，支持在界面中按分组勾选。
+- **敬辞与译名规范**：统一人物敬称（`さん` →「桑」、`ちゃん` →「酱」），保留社区习惯称呼（如 `さきちゃん` →「小祥」、`ともりちゃん` →「灯酱」、`あのんちゃん` →「爱音酱」），减少「先生 / 小姐」等机翻腔。
+- **团体名与符号清理**：统一官方/英文写法（`MyGO`、`Ave Mujica`、`millsage`、`一家Dumb Rock`、`梦限大MewType`），移除多余装饰符号，清理历史错写。
+- **启动与兼容性**：完善启动参数透传与回归测试覆盖，保持与旧版引擎的向后兼容。
 
 ## 下载与安装
 
 - Windows：`LiveInterpreter-Setup-v0.6.0.exe`（推荐）、`LiveInterpreter-v0.6.0-portable.zip`、`LiveInterpreter_Edge_Extension-v0.6.0.zip`、`SHA256SUMS-v0.6.0.txt`。
 - 需要自己的阿里云百炼北京 API Key；Qwen 引擎还需要同地域 Workspace ID。
 - 按应用采集需要 Windows build 20348 或更新版本。
-
-## 已知限制
-
-- 仅提供 Windows 安装包。
-- 硬规则 `無限大 → 夢限大` 可能误伤普通数学/日常语境，这是用户明确接受的取舍。
-- `RAISE A SUILEN` 在游戏联动语境里可能指角色“露易丝”，保留候选/召回取舍。
-- gold-v0.3 中 ASR source 完全没出现的名字，词表层无法恢复，只能重跑 ASR。
-- `みあちゃん` / `あののか` 是低频特殊昵称，保留候选，不保证所有上下文都命中。
-- 完整端到端音频评测和真实安装包 smoke test 仍需在发布前复测。
