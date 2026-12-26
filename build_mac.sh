@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
 APP_NAME="LiveInterpreter"
-VERSION="0.8.0"
+VERSION="0.8.1"
 ARCH="$(uname -m)"
 TARGET="arm64-apple-macosx14.2"
 if [[ "$ARCH" != "arm64" ]]; then

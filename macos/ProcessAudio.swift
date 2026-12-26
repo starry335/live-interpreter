@@ -592,7 +592,10 @@ private func runTapCapture(tapDescription: CATapDescription, parentPID: pid_t, d
 
     tapDescription.muteBehavior = .unmuted
     tapDescription.isPrivate = true
-    tapDescription.isExclusive = false
+    // Preserve `isExclusive` set by the CATapDescription initializer:
+    // - stereoGlobalTapButExcludeProcesses sets isExclusive = true (tap all except excluded)
+    // - stereoMixdownOfProcesses sets isExclusive = false (tap only listed processes)
+    // Overwriting isExclusive = false here broke --system global audio capture into silence.
     tapDescription.name = "LiveInterpreterTap"
 
     let debug = ProcessInfo.processInfo.environment["PROCESS_AUDIO_DEBUG"] == "1"

@@ -411,11 +411,16 @@ export function AudioEngineView({
                   备用识别
                 </span>
                 <select
-                  value={settings.asr_backup_engine}
+                  value={settings.asr_backup ? settings.asr_backup_engine : ""}
                   disabled={backupOptions.length === 0}
-                  onChange={(e) =>
-                    onPatchSettings({ asr_backup_engine: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (!val) {
+                      onPatchSettings({ asr_backup: false });
+                    } else {
+                      onPatchSettings({ asr_backup: true, asr_backup_engine: val });
+                    }
+                  }}
                   className="flex-1 rounded-lg border px-2.5 py-1.5 text-[12.5px] outline-none focus:border-blue-500 disabled:opacity-45"
                   style={{
                     backgroundColor: "var(--bg-input)",

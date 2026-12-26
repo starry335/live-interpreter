@@ -3,7 +3,7 @@
   Build the unified Tauri v2 + Python Sidecar Windows portable package.
 #>
 param(
-    [string]$Version = "0.8.0",
+    [string]$Version = "0.8.1",
     [string]$OutputDir = "",
     [string]$PythonExe = "",
     [switch]$SkipBackendBuild

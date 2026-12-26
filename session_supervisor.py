@@ -50,7 +50,7 @@ import overlay_style
 import session_config
 import subtitle_appearance
 
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.8.1"
 LOOPBACK = "127.0.0.1"
 DEFAULT_PORT = 8791
 TOKEN_FILENAME = "supervisor.token"
@@ -202,12 +202,10 @@ def api_key_status(path: Optional[Path] = None) -> Dict[str, object]:
     except Exception:
         document = {}
     blob = str(document.get("api_key_dpapi") or "").strip()
-    if blob.startswith("dpapi:"):
+    if blob.startswith("dpapi:") and os.name == "nt":
         return {"configured": True, "storage": "dpapi"}
-    if blob.startswith("keychain:"):
+    if blob.startswith("keychain:") and sys.platform == "darwin":
         return {"configured": True, "storage": "keychain"}
-    if blob:
-        return {"configured": True, "storage": "stored"}
     if os.environ.get("DASHSCOPE_API_KEY", "").strip():
         return {"configured": True, "storage": "env"}
     return {"configured": False, "storage": "none"}
@@ -235,7 +233,11 @@ def load_plaintext_api_key(path: Optional[Path] = None) -> str:
     except Exception:
         document = {}
     blob = str(document.get("api_key_dpapi") or "").strip()
-    if blob:
+    is_supported_blob = (
+        (blob.startswith("dpapi:") and os.name == "nt")
+        or (blob.startswith("keychain:") and sys.platform == "darwin")
+    )
+    if is_supported_blob:
         try:
             key = launcher_settings.unprotect_api_key(blob).strip()
             if key:
@@ -482,6 +484,16 @@ class Session:
     port: str = ""
     error: str = ""
     _job_handle: Optional[int] = field(default=None, repr=False)
+    _pgid: Optional[int] = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        if os.name == "posix" and self._pgid is None:
+            pid = getattr(self.process, "pid", 0)
+            if pid:
+                try:
+                    self._pgid = os.getpgid(pid)
+                except (ProcessLookupError, PermissionError, OSError):
+                    self._pgid = None
 
     @property
     def running(self) -> bool:
@@ -565,13 +577,24 @@ class Session:
             return
         if os.name != "posix" or not pid:
             return
+        pgid = self._pgid
+        if pgid is None:
+            try:
+                pgid = os.getpgid(pid)
+            except (ProcessLookupError, PermissionError, OSError):
+                pgid = pid
         try:
-            os.killpg(os.getpgid(pid), signal.SIGTERM)
+            if not pgid or pgid == os.getpgrp():
+                return
+        except OSError:
+            return
+        try:
+            os.killpg(pgid, signal.SIGTERM)
         except (ProcessLookupError, PermissionError, OSError):
             return
         time.sleep(0.2)
         try:
-            os.killpg(os.getpgid(pid), signal.SIGKILL)
+            os.killpg(pgid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError, OSError):
             pass
 
@@ -1601,6 +1624,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     server.supervisor.append_log(f"Live Interpreter {platform_label} v{APP_VERSION} 已就绪。", level="info")  # type: ignore[attr-defined]
     print(json.dumps({"event": "supervisor-ready", "port": actual_port,
                       "token_file": str(token_path())}), flush=True)
+    if os.name == "posix":
+        def _handle_sigterm(_signum, _frame):
+            threading.Thread(target=server.shutdown, daemon=True).start()
+        try:
+            signal.signal(signal.SIGTERM, _handle_sigterm)
+        except (ValueError, OSError):
+            pass
     try:
         server.serve_forever()
     except KeyboardInterrupt:

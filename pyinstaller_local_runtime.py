@@ -55,34 +55,41 @@ def stdlib_hiddenimports(verbose: bool = False) -> List[str]:
         import local_runtime  # noqa: WPS433 - build-time helper
     except Exception:
         return list(FALLBACK)
+    saved_sys_path = list(sys.path)
     try:
-        local_runtime.ensure_path()
-    except Exception:
-        return list(FALLBACK)
-
-    before = set(sys.modules)
-    loaded = []
-    for name in _RUNTIME_MODULES:
         try:
-            __import__(name)
-            loaded.append(name)
-        except Exception as exc:  # a partial runtime is still useful
-            if verbose:
-                print(f"[hiddenimports] {name} unavailable: {exc}")
-    if not loaded:
-        return list(FALLBACK)
+            local_runtime.ensure_path()
+        except Exception:
+            return list(FALLBACK)
 
-    stdlib = sysconfig.get_paths()["stdlib"]
-    names = set()
-    for name in set(sys.modules) - before:
-        module = sys.modules.get(name)
-        path = getattr(module, "__file__", None) or ""
-        if not path.startswith(stdlib) or "site-packages" in path:
-            continue
-        if any(name == skip or name.startswith(skip + ".") for skip in _SKIP):
-            continue
-        names.add(name)
-    names.update(FALLBACK)
-    if verbose:
-        print(f"[hiddenimports] {len(names)} stdlib modules from {', '.join(loaded)}")
-    return sorted(names)
+        before = set(sys.modules)
+        loaded = []
+        for name in _RUNTIME_MODULES:
+            try:
+                __import__(name)
+                loaded.append(name)
+            except Exception as exc:  # a partial runtime is still useful
+                if verbose:
+                    print(f"[hiddenimports] {name} unavailable: {exc}")
+        if not loaded:
+            return list(FALLBACK)
+
+        stdlib = sysconfig.get_paths()["stdlib"]
+        names = set()
+        for name in set(sys.modules) - before:
+            module = sys.modules.get(name)
+            path = getattr(module, "__file__", None) or ""
+            if not path.startswith(stdlib) or "site-packages" in path:
+                continue
+            if any(name == skip or name.startswith(skip + ".") for skip in _SKIP):
+                continue
+            names.add(name)
+        names.update(FALLBACK)
+        if verbose:
+            print(f"[hiddenimports] {len(names)} stdlib modules from {', '.join(loaded)}")
+        return sorted(names)
+    finally:
+        # Never leave the on-demand local-runtime directory on sys.path while
+        # PyInstaller runs Analysis, or numpy/soundfile/safetensors leak into
+        # the frozen bundle.
+        sys.path[:] = saved_sys_path

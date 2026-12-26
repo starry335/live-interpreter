@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
 APP_NAME="Live Interpreter"
-VERSION="0.8.0"
+VERSION="0.8.1"
 ARCH="$(uname -m)"
 TARGET="arm64-apple-macosx14.2"
 if [[ "$ARCH" != "arm64" ]]; then
@@ -24,6 +24,7 @@ if [[ -z "$SDK_PATH" ]]; then
   done
 fi
 echo "==> Using SDK: $SDK_PATH (target: $TARGET)"
+export SDKROOT="$SDK_PATH"
 
 echo "==> 1. Compiling macOS native helpers (ProcessAudio + SubtitleOverlay)..."
 mkdir -p "$ROOT/tools"
@@ -68,20 +69,36 @@ cp "$ROOT/hotwords/yumemita_bangdream.txt" "$RES/hotwords/"
 cp "$ROOT/hotwords/yumemita_background.md" "$RES/hotwords/"
 cp -R "$ROOT/edge_extension/." "$RES/edge_extension/"
 
-# Add audio capture usage descriptions for TCC
+# Add audio capture usage descriptions & local networking for TCC / ATS
 PLIST="$APP_BUNDLE/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Add :NSAudioCaptureUsageDescription string 'Live Interpreter 需要捕获系统或单个应用的音频以进行实时语音识别与翻译。'" "$PLIST" 2>/dev/null \
   || /usr/libexec/PlistBuddy -c "Set :NSAudioCaptureUsageDescription 'Live Interpreter 需要捕获系统或单个应用的音频以进行实时语音识别与翻译。'" "$PLIST"
 /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Live Interpreter 需要访问音频输入设备以进行实时语音识别与翻译。'" "$PLIST" 2>/dev/null \
   || /usr/libexec/PlistBuddy -c "Set :NSMicrophoneUsageDescription 'Live Interpreter 需要访问音频输入设备以进行实时语音识别与翻译。'" "$PLIST"
+/usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST" 2>/dev/null \
+  || /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsLocalNetworking true" "$PLIST"
 
-echo "==> 5. Signing with stable dev identity..."
+echo "==> 5. Signing macOS app bundle..."
 SIGN_IDENTITY="-"
-if [ "${LIVE_INTERPRETER_ADHOC:-0}" != "1" ] && [ -x "$ROOT/macos/dev-signing.sh" ]; then
+if [ -n "${LIVE_INTERPRETER_SIGN_IDENTITY:-}" ]; then
+  if codesign --force --deep --sign "$LIVE_INTERPRETER_SIGN_IDENTITY" "$APP_BUNDLE"; then
+    SIGN_IDENTITY="$LIVE_INTERPRETER_SIGN_IDENTITY"
+  fi
+elif [ "${LIVE_INTERPRETER_RELEASE:-0}" != "1" ] && [ "${LIVE_INTERPRETER_ADHOC:-0}" != "1" ] && [ -x "$ROOT/macos/dev-signing.sh" ]; then
   DEV_KEYCHAIN="$("$ROOT/macos/dev-signing.sh" 2>/dev/null | tail -1)"
   if [ -n "$DEV_KEYCHAIN" ] && [ -f "$DEV_KEYCHAIN" ]; then
     DEV_PASSWORD="$(cat "$(dirname "$DEV_KEYCHAIN")/keychain-password" 2>/dev/null)"
     security unlock-keychain -p "$DEV_PASSWORD" "$DEV_KEYCHAIN" >/dev/null 2>&1 || true
+    EXISTING_KEYCHAINS=()
+    while IFS= read -r kc; do
+      kc="${kc#"${kc%%[![:space:]]*}"}"
+      kc="${kc%"${kc##*[![:space:]]}"}"
+      kc="${kc%\"}"
+      kc="${kc#\"}"
+      [ -n "$kc" ] && [ "$kc" != "$DEV_KEYCHAIN" ] && EXISTING_KEYCHAINS+=("$kc")
+    done < <(security list-keychains -d user 2>/dev/null || true)
+    security list-keychains -d user -s "$DEV_KEYCHAIN" "${EXISTING_KEYCHAINS[@]}" >/dev/null 2>&1 || true
     if codesign --force --deep --sign "Live Interpreter Dev" "$APP_BUNDLE" 2>/dev/null; then
       SIGN_IDENTITY="Live Interpreter Dev"
     fi
@@ -90,6 +107,7 @@ fi
 if [ "$SIGN_IDENTITY" = "-" ]; then
   codesign --force --deep --sign - "$APP_BUNDLE"
 fi
+echo "    Signed with: $SIGN_IDENTITY"
 codesign --verify --deep --strict "$APP_BUNDLE"
 
 DMG_PATH="$ROOT/dist/LiveInterpreter-v${VERSION}-desktop-macOS-${ARCH}.dmg"
