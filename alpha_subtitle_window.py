@@ -564,7 +564,8 @@ def source_fallback_enabled(args) -> bool:
 
 
 def _run_macos_alpha_subtitle_window(args, state, stop_event):
-    from live_interpreter import compose_live_units, load_overlay_geometry
+    from live_interpreter import (compose_live_units, load_overlay_geometry,
+                                  save_overlay_geometry, widen_overlay_geometry)
 
     helper = _macos_overlay_helper()
     if not helper.is_file():
@@ -578,7 +579,22 @@ def _run_macos_alpha_subtitle_window(args, state, stop_event):
         or Path(args.work_dir) / subtitle_appearance.FILENAME
     )
     live_appearance = subtitle_appearance.LiveAppearance(appearance_path)
+    had_saved_geom = geom_path.exists()
     width, height, x, y = load_overlay_geometry(geom_path, args.overlay_geometry)
+    width_marker = Path(args.work_dir) / (
+        "overlay_width_25pct_v2" if is_desktop else "alpha_width_25pct_v2"
+    )
+    if not width_marker.exists():
+        if had_saved_geom or width < 1350:
+            width, height, x, y = widen_overlay_geometry(
+                width, height, x, y,
+                scale=float(getattr(args, "overlay_width_scale", 1.25)),
+            )
+            save_overlay_geometry(geom_path, (width, height, x, y))
+        try:
+            width_marker.write_text("1", encoding="utf-8")
+        except OSError:
+            pass
     font_size = max(15, int(getattr(args, "overlay_font_size", 32)))
     color = overlay_style.normalize(getattr(args, "overlay_color", "#FFFFFF"))
     style = getattr(args, "overlay_style", "solid")
@@ -763,6 +779,7 @@ def run_alpha_subtitle_window(args, state, stop_event):
     appearance_path = (subtitle_appearance.path_from_env()
                        or args.work_dir / subtitle_appearance.FILENAME)
     live_appearance = subtitle_appearance.LiveAppearance(appearance_path)
+    had_saved_geom = path.exists()
     width, height, x, y = load_overlay_geometry(path, args.overlay_geometry)
     root = tk.Tk()
     vroot_x = int(root.winfo_vrootx())
@@ -773,15 +790,16 @@ def run_alpha_subtitle_window(args, state, stop_event):
             y + height < vroot_y or y > vroot_y + vroot_height):
         x = vroot_x + 20
         y = vroot_y + vroot_height - height - 40
-    width_marker = args.work_dir / "alpha_width_20pct_v1"
-    if not width_marker.exists():
-        width, height, x, y = widen_overlay_geometry(
-            width, height, x, y,
-            scale=float(getattr(args, "overlay_width_scale", 1.2)),
-            screen_width=vroot_width, screen_x=vroot_x)
-        save_overlay_geometry(path, (width, height, x, y))
+    width_marker_v2 = args.work_dir / "alpha_width_25pct_v2"
+    if not width_marker_v2.exists():
+        if had_saved_geom or width < 1350:
+            width, height, x, y = widen_overlay_geometry(
+                width, height, x, y,
+                scale=float(getattr(args, "overlay_width_scale", 1.25)),
+                screen_width=vroot_width, screen_x=vroot_x)
+            save_overlay_geometry(path, (width, height, x, y))
         try:
-            width_marker.write_text("1", encoding="utf-8")
+            width_marker_v2.write_text("1", encoding="utf-8")
         except OSError:
             pass
     root.title("Live Interpreter Subtitles")

@@ -26,6 +26,16 @@ class WidenGeometryTests(unittest.TestCase):
         self.assertGreaterEqual(x, -1920)
         self.assertLessEqual(x + width, 1920)
 
+    def test_widens_25_percent_and_caps_to_monitor_width(self):
+        width, height, x, y = widen_overlay_geometry(
+            1080, 260, 180, 620, scale=1.25, screen_width=1920)
+        self.assertEqual((width, height, x, y), (1350, 260, 45, 620))
+        clamped_w, _, clamped_x, _ = widen_overlay_geometry(
+            1200, 260, 80, 620, scale=1.25, screen_width=1366)
+        self.assertEqual(clamped_w, 1326)
+        self.assertGreaterEqual(clamped_x, 0)
+        self.assertLessEqual(clamped_x + clamped_w, 1366)
+
 
 if __name__ == "__main__":
     unittest.main()

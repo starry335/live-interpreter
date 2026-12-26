@@ -13,7 +13,7 @@
       .panel {
         --li-font-size: 16px; --li-source-size: 14px;
         position: fixed; left: 50%; bottom: 7%; z-index: 2147483647;
-        width: min(980px, 90vw); min-width: min(360px, 95vw); min-height: 120px;
+        width: min(1225px, 94vw); min-width: min(360px, 95vw); min-height: 120px;
         transform: translateX(-50%); box-sizing: border-box;
         color: #f7f8fa; font-family: "Microsoft YaHei UI", "Noto Sans JP", sans-serif;
         letter-spacing: 0; pointer-events: auto; user-select: none;

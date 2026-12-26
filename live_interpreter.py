@@ -1345,7 +1345,7 @@ HTML_PAGE = r"""<!doctype html>
       font-size: 13px;
     }
     main {
-      max-width: 1040px;
+      max-width: 1300px;
       margin: 0 auto;
       padding: 18px 20px 60px;
     }
@@ -1440,6 +1440,8 @@ def widen_overlay_geometry(width: int, height: int, x: int, y: int,
     being forced back to (0, 0).
     """
     new_width = max(480, int(round(max(1, width) * max(1.0, float(scale)))))
+    if screen_width is not None and screen_width > 0:
+        new_width = min(new_width, max(480, int(screen_width) - 40))
     new_x = int(round(x - (new_width - width) / 2))
     if screen_width is not None and screen_width > 0:
         left = int(screen_x)
@@ -1606,7 +1608,20 @@ def run_overlay_window(args: argparse.Namespace, state: State, stop_event: threa
     from tkinter import font as tkfont
 
     geometry_path = args.work_dir / "overlay_window.json"
+    had_saved_geometry = geometry_path.exists()
     width, height, x, y = load_overlay_geometry(geometry_path, args.overlay_geometry)
+    width_marker = args.work_dir / "overlay_width_25pct_v2"
+    if not width_marker.exists():
+        if had_saved_geometry or width < 1350:
+            width, height, x, y = widen_overlay_geometry(
+                width, height, x, y,
+                scale=float(getattr(args, "overlay_width_scale", 1.25)),
+            )
+            save_overlay_geometry(geometry_path, (width, height, x, y))
+        try:
+            width_marker.write_text("1", encoding="utf-8")
+        except OSError:
+            pass
     drag_offset = {"x": None, "y": None}
     resize_state = {
         "mode": "",
@@ -2115,7 +2130,7 @@ def run_overlay_window(args: argparse.Namespace, state: State, stop_event: threa
             args.overlay_live_events,
             max(20, args.overlay_live_max_events),
             max(60.0, args.overlay_hold_seconds),
-            max(900, args.overlay_live_max_chars),
+            max(1125, args.overlay_live_max_chars),
             now=now,
         )
 
@@ -3643,20 +3658,20 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--overlay-geometry",
         type=parse_geometry,
-        default=parse_geometry("980x280+240+620"),
-        help="Overlay size and position, for example 980x280+240+620.",
+        default=parse_geometry("1350x260+45+620"),
+        help="Overlay size and position, for example 1350x260+45+620.",
     )
     parser.add_argument("--overlay-font", default="Microsoft YaHei")
     parser.add_argument("--overlay-font-size", type=int, default=15)
     parser.add_argument("--overlay-hold-seconds", type=float, default=8.0)
-    parser.add_argument("--overlay-batch-min-chars", type=int, default=80)
-    parser.add_argument("--overlay-batch-max-chars", type=int, default=170)
+    parser.add_argument("--overlay-batch-min-chars", type=int, default=100)
+    parser.add_argument("--overlay-batch-max-chars", type=int, default=215)
     parser.add_argument("--overlay-batch-max-events", type=int, default=4)
     parser.add_argument("--overlay-live-mode", dest="overlay_live_mode", action="store_true", default=True)
     parser.add_argument("--overlay-batch-mode", dest="overlay_live_mode", action="store_false")
     parser.add_argument("--overlay-live-events", type=int, default=3)
     parser.add_argument("--overlay-live-max-events", type=int, default=6)
-    parser.add_argument("--overlay-live-max-chars", type=int, default=360)
+    parser.add_argument("--overlay-live-max-chars", type=int, default=450)
     parser.add_argument("--overlay-rows", type=int, default=4,
                         help="Alpha subtitle window: maximum visual rows of scrolling sentence units.")
     parser.add_argument("--overlay-min-font-size", type=int, default=28,
@@ -3666,8 +3681,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--overlay-merge-short-chars", type=int, default=4,
                         help="Fold final VAD fragments this short into a neighbouring sentence "
                              "instead of giving them their own row.")
-    parser.add_argument("--overlay-width-scale", type=float, default=1.2,
-                        help="One-time alpha overlay width multiplier (default 1.2).")
+    parser.add_argument("--overlay-width-scale", type=float, default=1.25,
+                        help="One-time overlay width multiplier (default 1.25, +25%).")
     parser.add_argument("--overlay-color", default="#ffffff")
     parser.add_argument("--overlay-style", choices=("solid", "gradient"), default="solid")
     parser.add_argument("--overlay-alpha", type=float, default=0.94)

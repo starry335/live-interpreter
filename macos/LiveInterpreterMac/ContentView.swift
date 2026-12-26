@@ -764,7 +764,7 @@ private struct AppearanceView: View {
                             }
                             GridRow {
                                 Text("窗口位置 (WxH+X+Y)").foregroundStyle(.secondary)
-                                TextField("1080x260+180+620", text: $controller.settings.overlay_geometry)
+                                TextField("1350x260+45+620", text: $controller.settings.overlay_geometry)
                                     .textFieldStyle(.roundedBorder)
                                     .frame(width: 210)
                                     .onChange(of: controller.settings.overlay_geometry) { _, _ in controller.scheduleSave() }

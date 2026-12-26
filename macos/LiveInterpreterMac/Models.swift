@@ -137,7 +137,7 @@ struct AppSettings: Codable {
     var aliyun_region: String = "beijing"
     var gummy_max_end_silence: String = "500"
     var chunk_seconds: String = "1"
-    var overlay_geometry: String = "1080x260+180+620"
+    var overlay_geometry: String = "1350x260+45+620"
     var overlay_font_size: String = "32"
     var overlay_hold_seconds: String = "8"
     var port: String = "8765"

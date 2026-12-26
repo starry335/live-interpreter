@@ -603,7 +603,7 @@ private func parseGeometry(_ spec: String) -> GeometryRecord {
             return GeometryRecord(width: max(480, w), height: max(180, h), x: x, y: y)
         }
     }
-    return GeometryRecord(width: 980, height: 260, x: 180, y: 600)
+    return GeometryRecord(width: 1350, height: 260, x: 45, y: 620)
 }
 
 private func appKitRect(fromTopLeft geom: GeometryRecord) -> NSRect {
@@ -627,7 +627,7 @@ private func topLeftGeometry(fromAppKit frame: NSRect) -> GeometryRecord {
 
 private final class OverlayController: NSObject, NSApplicationDelegate {
     var state = OverlayRenderState()
-    var geometry = GeometryRecord(width: 980, height: 260, x: 180, y: 600)
+    var geometry = GeometryRecord(width: 1350, height: 260, x: 45, y: 620)
     var geometryFilePath: String?
     var appearanceFilePath: String?
     var windowTitle: String = "Live Interpreter Subtitles"

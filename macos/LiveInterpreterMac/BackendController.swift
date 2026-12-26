@@ -1167,7 +1167,7 @@ final class BackendController: ObservableObject {
         proc.executableURL = overlayBin
         proc.arguments = [
             "--preview",
-            "--geometry", settings.overlay_geometry.isEmpty ? "1080x260+180+620" : settings.overlay_geometry,
+            "--geometry", settings.overlay_geometry.isEmpty ? "1350x260+45+620" : settings.overlay_geometry,
             "--geometry-file", geomFile.path,
             "--appearance-file", appearanceURL.path,
             "--font", normalizedFontFamily(settings.overlay_font),
