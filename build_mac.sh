@@ -119,9 +119,17 @@ if [ "${LIVE_INTERPRETER_ADHOC:-0}" != "1" ] && [ -x "$ROOT/macos/dev-signing.sh
   if [ -n "$DEV_KEYCHAIN" ] && [ -f "$DEV_KEYCHAIN" ]; then
     DEV_PASSWORD="$(cat "$(dirname "$DEV_KEYCHAIN")/keychain-password" 2>/dev/null)"
     security unlock-keychain -p "$DEV_PASSWORD" "$DEV_KEYCHAIN" >/dev/null 2>&1 || true
-    # codesign only looks in the user search list, so the development keychain has
-    # to be added to it (and left there: it holds no other secrets).
-    security list-keychains -d user -s "$DEV_KEYCHAIN" "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 || true
+    # codesign only looks in the user search list; append our dev keychain
+    # without wiping other keychains the developer already configured.
+    EXISTING_KEYCHAINS=()
+    while IFS= read -r kc; do
+      kc="${kc#"${kc%%[![:space:]]*}"}"
+      kc="${kc%"${kc##*[![:space:]]}"}"
+      kc="${kc%\"}"
+      kc="${kc#\"}"
+      [ -n "$kc" ] && [ "$kc" != "$DEV_KEYCHAIN" ] && EXISTING_KEYCHAINS+=("$kc")
+    done < <(security list-keychains -d user 2>/dev/null || true)
+    security list-keychains -d user -s "$DEV_KEYCHAIN" "${EXISTING_KEYCHAINS[@]}" >/dev/null 2>&1 || true
     if codesign --force --deep --sign "Live Interpreter Dev" "$APP_BUNDLE" 2>/dev/null; then
       SIGN_IDENTITY="Live Interpreter Dev"
     fi

@@ -29,12 +29,21 @@ _SKIP = (
 )
 
 #: Enough for a cold start when the build machine has no runtime installed.
+#: Computed from importing torch/soundfile/numpy/sentencepiece/safetensors on
+#: Python 3.13 (including Windows-only ``sysconfig`` used by both torch and
+#: soundfile's libsndfile loader).
 FALLBACK = (
-    "glob", "ctypes", "ctypes.util", "numbers", "copyreg", "pickle",
-    "email", "email.mime", "xml", "xml.etree.ElementTree", "shlex",
-    "tempfile", "timeit", "difflib", "dataclasses", "enum", "importlib.util",
-    "pkgutil", "platform", "uuid", "weakref", "warnings", "traceback",
-    "hashlib", "concurrent.futures", "unittest.mock",
+    "abc", "argparse", "ast", "asyncio", "bisect", "bz2", "cmath",
+    "concurrent", "concurrent.futures", "contextvars", "copy", "copyreg",
+    "csv", "ctypes", "ctypes.util", "dataclasses", "datetime", "difflib",
+    "dis", "email", "email.mime", "enum", "fnmatch", "gettext", "glob",
+    "graphlib", "gzip", "hashlib", "importlib.util", "inspect", "ipaddress",
+    "json", "logging", "lzma", "numbers", "opcode", "pathlib", "pickle",
+    "pickletools", "pkgutil", "platform", "pprint", "queue", "quopri",
+    "random", "runpy", "selectors", "shlex", "shutil", "socket", "ssl",
+    "subprocess", "sysconfig", "tarfile", "tempfile", "textwrap", "timeit",
+    "token", "tokenize", "traceback", "typing", "unittest", "unittest.mock",
+    "urllib", "uuid", "warnings", "weakref", "winreg", "zipfile",
 )
 
 #: The packages whose imports we need to cover.

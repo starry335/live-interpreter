@@ -85,12 +85,19 @@ def model_search_paths(explicit: str = "", env_dir: str = "") -> List[Path]:
     """Candidate locations, in priority order.
 
     Exposed as a function so the launcher and the tests agree on one list.
+    An explicit ``--model`` overrides all defaults so a bad path reports
+    ``local_model_missing`` instead of silently loading a different archive.
     """
-    paths: List[Path] = []
     if explicit:
-        paths.append(Path(explicit).expanduser())
+        return [Path(explicit).expanduser()]
+    paths: List[Path] = []
     if env_dir:
         paths.append(Path(env_dir).expanduser() / MODEL_FILENAME)
+    try:
+        import launcher_settings
+        paths.append(launcher_settings.app_data_dir() / "models" / MODEL_FILENAME)
+    except Exception:
+        pass
     for candidate in DEFAULT_MODEL_CANDIDATES:
         paths.append(Path(candidate).expanduser())
     return paths
@@ -164,7 +171,7 @@ class EnergyVad:
     default and the launcher exposes it as an advanced option.
     """
 
-    def __init__(self, threshold: float = 0.012, preroll_ms: int = 200,
+    def __init__(self, threshold: float = 0.0015, preroll_ms: int = 200,
                  end_silence_ms: int = 420, min_voiced_ms: int = 300,
                  max_sentence_s: float = 20.0) -> None:
         self.threshold = float(threshold)
@@ -181,6 +188,7 @@ class EnergyVad:
         self.voiced = 0
         self.active = False
         self.started_at = 0.0
+        self._noise_floor = 0.0
 
     def push(self, samples, position_s: float) -> Optional[Dict[str, object]]:
         """Feed one hop.  ``samples`` is float32 in [-1, 1] or raw PCM16.
@@ -188,7 +196,13 @@ class EnergyVad:
         Accepting PCM16 as well keeps the gate testable without numpy: the
         dependency only matters for the model, not for the segmentation maths.
         """
-        loud = _rms(samples) > self.threshold
+        rms = _rms(samples)
+        effective_threshold = max(self.threshold, self._noise_floor * 2.2)
+        loud = rms > effective_threshold
+        if rms < self._noise_floor:
+            self._noise_floor = 0.8 * self._noise_floor + 0.2 * rms
+        elif not self.active and not loud:
+            self._noise_floor = min(0.015, 0.95 * self._noise_floor + 0.05 * rms)
         if not self.active:
             if not loud:
                 self.preroll.append(samples)
@@ -265,7 +279,7 @@ def build_pipeline(args: argparse.Namespace):
     import stages
 
     config = None
-    path = str(getattr(args, "hotwords", "") or "").strip()
+    path = str(getattr(args, "hotwords", "") or getattr(args, "hotwords_file", "") or "").strip()
     if path:
         try:
             import hotwords
@@ -274,8 +288,13 @@ def build_pipeline(args: argparse.Namespace):
             emit({"event": "warning",
                   "message": f"glossary ignored: {type(exc).__name__}: {exc}"})
 
-    host = (f"{getattr(args, 'workspace_id', '')}.cn-beijing.maas.aliyuncs.com"
-            if getattr(args, "workspace_id", "") else "dashscope.aliyuncs.com")
+    region = str(getattr(args, "region", "beijing") or "beijing").strip().lower()
+    workspace = str(getattr(args, "workspace_id", "") or "").strip()
+    if workspace:
+        region_slug = "ap-southeast-1" if region == "singapore" else "cn-beijing"
+        host = f"{workspace}.{region_slug}.maas.aliyuncs.com"
+    else:
+        host = "dashscope-intl.aliyuncs.com" if region == "singapore" else "dashscope.aliyuncs.com"
     url = f"https://{host}/compatible-mode/v1/chat/completions"
     api_key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
 
@@ -311,7 +330,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="torch intra-op threads; 0 = all physical cores")
     parser.add_argument("--bf16", action="store_true",
                         help="Run the encoder in bfloat16 (slower on Apple Silicon, matches the card)")
-    parser.add_argument("--vad-threshold", type=float, default=0.012)
+    parser.add_argument("--vad-threshold", type=float, default=0.0015)
     parser.add_argument("--max-end-silence", type=int, default=600,
                         help="Silence (ms) that ends a subtitle sentence")
     parser.add_argument("--min-voiced-ms", type=int, default=300)
@@ -336,7 +355,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--mt-model", default="qwen3.8-max")
     parser.add_argument("--mt-mode", default="reference")
     parser.add_argument("--context-turns", type=int, default=0)
-    parser.add_argument("--workspace-id", default="")
+    parser.add_argument("--workspace-id", default=os.environ.get("DASHSCOPE_WORKSPACE_ID", ""))
     parser.add_argument("--region", default="beijing")
     return parser.parse_args(argv)
 
@@ -371,13 +390,19 @@ def main(argv: Optional[List[str]] = None) -> int:
                          f"Re-run the installer to add torch/sentencepiece."})
         return 3
 
+    pipeline = build_pipeline(args)
+    glossary_config = getattr(pipeline.glossary, "config", None) if pipeline.glossary is not None else None
+    mt_terms_count = len(glossary_config.mt_terms()) if glossary_config is not None else 0
     emit({"event": "session_config", "model": model_path.name,
           "source_language": args.source_language, "target_language": args.target_language,
-          "engine": "local-haas", "hotwords": "", "vad_threshold": args.vad_threshold,
+          "engine": "local-haas", "hotwords": "", "mt_mode": args.mt_mode,
+          "vad_threshold": args.vad_threshold,
           "max_end_silence": args.max_end_silence})
-    emit({"event": "hotword_vocabulary", "asr_terms": 0, "mt_terms": 0,
+    emit({"event": "hotword_vocabulary", "asr_terms": 0, "mt_terms": mt_terms_count,
           "note": "local engine has no ASR speech-biasing"})
     emit({"event": "ready"})
+
+    import queue as _queue
 
     vad = EnergyVad(threshold=args.vad_threshold, end_silence_ms=args.max_end_silence,
                     min_voiced_ms=args.min_voiced_ms, max_sentence_s=args.max_sentence_s)
@@ -390,9 +415,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     total = 0
     pending = bytearray()
     buffer_lock = threading.RLock()
-    queue: "list[Dict[str, object]]" = []
-    queue_lock = threading.Lock()
-    speaking: List[bool] = [False]
+    decode_queue: "_queue.Queue[object]" = _queue.Queue()
+    _DONE = object()
 
     def heartbeat() -> None:
         while not stop.wait(5.0):
@@ -402,12 +426,11 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     def transcribe_worker() -> None:
         nonlocal counter
-        while not stop.is_set():
-            with queue_lock:
-                item = queue.pop(0) if queue else None
-            if item is None:
-                stop.wait(0.02)
-                continue
+        while True:
+            item = decode_queue.get()
+            if item is _DONE:
+                return
+            assert isinstance(item, dict)
             began = time.monotonic()
             try:
                 with torch.inference_mode():
@@ -437,12 +460,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                     sentence_id=sentence_id, source=piece, final=True,
                     begin_ms=round(line_begin * 1000), end_ms=round(line_end * 1000)))
 
-    pipeline = build_pipeline(args)
     pipeline.start("local-asr-pipeline")
-    threading.Thread(target=transcribe_worker, name="local-asr-decode", daemon=True).start()
+    decode_thread = threading.Thread(target=transcribe_worker, name="local-asr-decode", daemon=True)
+    decode_thread.start()
 
     stdin = sys.stdin.buffer
-    position = 0
+    position = 0.0
     try:
         while True:
             data = stdin.read1(frame_bytes or 1) if hasattr(stdin, "read1") else stdin.read(frame_bytes)
@@ -455,33 +478,26 @@ def main(argv: Optional[List[str]] = None) -> int:
                 samples = np.frombuffer(frame, dtype="<i2").astype(np.float32) / 32768.0
                 position += 30 / 1000.0
                 total += len(frame)
-                speaking[0] = True
                 piece = vad.push(samples, position)
                 if piece is not None:
                     piece["tensor"] = torch.from_numpy(piece.pop("audio").astype(np.float32))
-                    with queue_lock:
-                        queue.append(piece)
+                    decode_queue.put(piece)
     except (BrokenPipeError, KeyboardInterrupt):
         pass
     finally:
-        # Let the decoder finish the queue before the process exits; decoding is
-        # ~15x faster than real time, so this is a bounded, short wait.
-        deadline = time.monotonic() + 30.0
-        while time.monotonic() < deadline:
-            with queue_lock:
-                if not queue:
-                    break
-            time.sleep(0.02)
+        with buffer_lock:
+            tail = vad.flush(position)
+        if tail is not None:
+            tail["tensor"] = torch.from_numpy(tail.pop("audio").astype(np.float32))
+            decode_queue.put(tail)
+        decode_queue.put(_DONE)
+        decode_thread.join(timeout=30.0)
         stop.set()
-        time.sleep(0.05)
-        # Let queued sentences finish so the last subtitle is not lost.
-        pipeline.stop_after_drain(8.0)
-    with buffer_lock:
-        tail = vad.flush(position)
-    if tail is not None:
-        emit({"event": "usage_summary", "engine": "local-haas",
-              "audio_seconds": round(total / (TARGET_HZ * BYTES_PER_SAMPLE), 2),
-              "sentences": counter})
+        # Let queued sentences and any in-flight translation/fallback finish.
+        pipeline.stop_after_drain(15.0)
+    emit({"event": "usage_summary", "engine": "local-haas",
+          "audio_seconds": round(total / (TARGET_HZ * BYTES_PER_SAMPLE), 2),
+          "sentences": counter})
     emit({"event": "finished"})
     return 0
 

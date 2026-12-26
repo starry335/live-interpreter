@@ -61,6 +61,29 @@ class PlatformTests(unittest.TestCase):
             self.skipTest("running on Windows")
         self.assertFalse(runtime._platform_ok("torch-2.16.0-cp312-cp312-win_amd64.whl"))
 
+    def test_64bit_windows_rejects_win32_wheels(self):
+        with mock.patch.object(sys, "platform", "win32"), \
+             mock.patch.object(runtime.os, "name", "nt"), \
+             mock.patch.object(sys, "maxsize", 2**63 - 1):
+            self.assertTrue(runtime._platform_ok("numpy-2.5.5-cp313-cp313-win_amd64.whl"))
+            self.assertFalse(runtime._platform_ok("numpy-2.5.5-cp313-cp313-win32.whl"))
+
+    def test_free_threaded_wheel_is_rejected(self):
+        tag = f"cp{sys.version_info.major}{sys.version_info.minor}"
+        self.assertIsNone(runtime._tag_rank(f"numpy-2.5.5-{tag}-{tag}t-win_amd64.whl"))
+        self.assertEqual(runtime._tag_rank(f"numpy-2.5.5-{tag}-{tag}-win_amd64.whl"), 3)
+
+    def test_hf_scripts_are_pinned_with_sha256(self):
+        self.assertEqual(len(runtime.HF_REVISION), 40)
+        self.assertIn("{rev}", runtime.HF_URL)
+        for name in runtime.HF_FILES:
+            self.assertEqual(len(runtime.HF_FILE_SHA256[name]), 64)
+
+    def test_pyinstaller_fallback_includes_sysconfig(self):
+        import pyinstaller_local_runtime
+        self.assertIn("sysconfig", pyinstaller_local_runtime.FALLBACK)
+        self.assertIn("asyncio", pyinstaller_local_runtime.FALLBACK)
+
 
 class SelectionTests(unittest.TestCase):
     def test_select_wheel_raises_when_nothing_fits(self):

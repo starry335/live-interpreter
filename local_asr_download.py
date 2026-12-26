@@ -153,8 +153,15 @@ def download(url: str = RESOLVE_URL, target: Path = None,  # type: ignore[assign
     request = urllib.request.Request(url, headers=headers)
     done = resumed_from
     try:
+        open_timeout = min(timeout, stall_seconds) if stall_seconds and stall_seconds > 0 else timeout
         try:
-            with _opener().open(request, timeout=timeout) as response:
+            with _opener().open(request, timeout=open_timeout) as response:
+                sock = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+                if sock is not None and stall_seconds and stall_seconds > 0:
+                    try:
+                        sock.settimeout(stall_seconds)
+                    except OSError:
+                        pass
                 if resumed_from and response.status != 206:
                     # Server ignored the Range header; restart cleanly.
                     resumed_from = done = 0

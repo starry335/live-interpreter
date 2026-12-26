@@ -134,6 +134,44 @@ class ProcessLifecycleTests(unittest.TestCase):
         self.assertIn('"taskkill", "/T", "/F", "/PID"', source)
         self.assertIn('start_new_session=(os.name != "nt")', source)
 
+    def test_local_backup_forwards_workspace_and_decision(self):
+        import argparse
+        import asr_fallback
+        args = argparse.Namespace(
+            asr_backup_engine="local-asr",
+            asr_backup_max_end_silence=500,
+            gummy_max_end_silence=500,
+            workspace_id="ws-worker",
+            region="singapore",
+            core_name_decision=True,
+            term_decision_tier=2,
+            mt_model="qwen3.8-max",
+            mt_mode="reference",
+            source_language="ja",
+            target_language="Chinese",
+            hotwords="",
+            hotwords_file="",
+            translation_enabled=True,
+        )
+        cmd = asr_fallback.build_local_command(args, None)
+        self.assertIn("--workspace-id", cmd)
+        self.assertEqual(cmd[cmd.index("--workspace-id") + 1], "ws-worker")
+        self.assertEqual(cmd[cmd.index("--region") + 1], "singapore")
+        self.assertIn("--core-name-decision", cmd)
+
+    def test_offline_source_fallback_reaches_compose_live_units(self):
+        import live_interpreter
+        events = [{
+            "chunk": "L1",
+            "source": "あられちゃんの配信だよ。",
+            "translated": "あられちゃんの配信だよ。",
+            "final": True,
+            "source_fallback": True,
+        }]
+        units = live_interpreter.compose_live_units(events, allow_source=False)
+        self.assertEqual(len(units), 1)
+        self.assertEqual(units[0]["text"], "あられちゃんの配信だよ。")
+
 
 if __name__ == "__main__":
     unittest.main()

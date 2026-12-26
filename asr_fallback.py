@@ -119,7 +119,11 @@ def build_local_command(args, work_dir: Optional[Path]) -> List[str]:
     # engine keeps the same silence so a hand-over does not change the rhythm.
     silence = int(getattr(args, "asr_backup_max_end_silence", 0)
                   or getattr(args, "gummy_max_end_silence", 600) or 600)
-    arguments = ["--max-end-silence", str(silence)]
+    arguments = [
+        "--source-language", str(getattr(args, "source_language", "ja") or "ja"),
+        "--target-language", str(getattr(args, "target_language", "Chinese") or "Chinese"),
+        "--max-end-silence", str(silence),
+    ]
     # Take over the *whole* pipeline, not just the recogniser: a backup that
     # stopped translating would flip the subtitles from Chinese to Japanese in
     # the middle of a stream.  When the cloud really is unreachable the pipeline
@@ -128,9 +132,23 @@ def build_local_command(args, work_dir: Optional[Path]) -> List[str]:
     if mt_model:
         arguments.extend(["--mt-model", mt_model])
         arguments.extend(["--mt-mode", str(getattr(args, "mt_mode", "reference") or "reference")])
-    workspace = str(getattr(args, "aliyun_workspace_id", "") or "")
+    workspace = str(
+        getattr(args, "workspace_id", "")
+        or getattr(args, "aliyun_workspace_id", "")
+        or os.environ.get("DASHSCOPE_WORKSPACE_ID", "")
+        or ""
+    ).strip()
     if workspace:
         arguments.extend(["--workspace-id", workspace])
+    region = str(getattr(args, "region", "") or getattr(args, "aliyun_region", "beijing") or "beijing").strip()
+    if region:
+        arguments.extend(["--region", region])
+    if bool(getattr(args, "core_name_decision", False)):
+        arguments.extend([
+            "--core-name-decision",
+            "--term-decision-tier",
+            str(max(1, int(getattr(args, "term_decision_tier", 2) or 2))),
+        ])
     glossary = str(getattr(args, "hotwords", "") or getattr(args, "hotwords_file", "") or "")
     if glossary:
         arguments.extend(["--hotwords", glossary])

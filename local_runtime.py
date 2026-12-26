@@ -23,6 +23,7 @@ Layout::
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -53,9 +54,18 @@ WHEEL_PACKAGES: Tuple[str, ...] = (
 )
 
 #: Inference code from the weight repository; ``packing`` imports ``fetch_data``.
+#: Pinned to an immutable commit hash with SHA-256 verification so an upstream
+#: change cannot run unverified Python inside the app.
 HF_REPO = "StudioYebisu-ship-it/Haas-ja-v1.5-Ternary-4bit"
-HF_FILES: Tuple[str, ...] = ("haas.py", "packing.py", "fetch_data.py", "speaker.py")
-HF_URL = "https://huggingface.co/{repo}/resolve/main/{path}"
+HF_REVISION = "fcf26b08e09086a101995644c6d29cfc28cf9563"
+HF_FILE_SHA256: Dict[str, str] = {
+    "haas.py": "dbb4a06104f0c1789639f15254cb89ee5fb2dd3f3021500aef6e5d13754ad3c2",
+    "packing.py": "858b44c081057354615eeabc9e32fe0e5f3bd1425d0da3924c1bca89ab233f44",
+    "fetch_data.py": "6ccde49beac1e68d8d700d3b60716979ff26a88ee1f5fc11f8fea7d8e65c260e",
+    "speaker.py": "834f1297fb855234c6aedbc445b7d263e443bb77848adb702ec58cfb56e6f02a",
+}
+HF_FILES: Tuple[str, ...] = tuple(HF_FILE_SHA256)
+HF_URL = "https://huggingface.co/{repo}/resolve/{rev}/{path}"
 PYPI_URL = "https://pypi.org/pypi/{package}/json"
 
 #: A version override, e.g. LIVE_INTERPRETER_LOCAL_RUNTIME_PINS="torch=2.16.0".
@@ -86,11 +96,21 @@ def _opener():
     return local_asr_download._opener()
 
 
+def _curl_proxy_args() -> List[str]:
+    try:
+        import local_asr_download
+        proxy = local_asr_download.macos_system_proxy()
+    except Exception:
+        proxy = ""
+    return ["--proxy", proxy] if proxy else []
+
+
 def _curl_get(url: str, timeout: float) -> Optional[bytes]:
     curl = _curl_binary()
     if not curl:
         return None
     done = subprocess.run([curl, "-L", "--fail", "--silent", "--show-error",
+                           *_curl_proxy_args(),
                            "--connect-timeout", "20", "--max-time", str(int(timeout)),
                            url], capture_output=True)
     if done.returncode == 0 and done.stdout:
@@ -155,30 +175,36 @@ def _tag_rank(filename: str) -> Optional[int]:
     """Higher is better; None means the wheel cannot be used by this interpreter.
 
     Handles the three shapes PyPI actually publishes:
-    ``cp312-cp312`` (exact), ``cp310-abi3`` (stable ABI, forward compatible) and
+    ``cp312-cp312`` (exact, rejecting free-threaded ``cp313t``),
+    ``cp310-abi3`` (stable ABI, forward compatible) and
     ``py3-none`` (pure Python, e.g. soundfile).
     """
+    if not filename.endswith(".whl"):
+        return None
+    parts = filename[:-4].split("-")
+    if len(parts) < 5:
+        return None
+    py_tags = parts[-3].split(".")
+    abi_tag = parts[-2]
+    plat_tag = parts[-1]
     version = f"cp{sys.version_info.major}{sys.version_info.minor}"
-    if version in filename:
+    if version in py_tags and abi_tag in (version, "none"):
         return 3
-    if "-abi3-" in filename:
-        for part in filename.split("-"):
-            if part.startswith("cp") and part[2:].isdigit():
-                digits = part[2:]
-                # cp39 / cp312: the first digit is the major version, the rest
-                # the minor one. Comparing int("310") to minor=12 is wrong.
+    if abi_tag == "abi3":
+        for tag in py_tags:
+            if tag.startswith("cp") and tag[2:].isdigit():
+                digits = tag[2:]
                 major = int(digits[0])
                 minor = int(digits[1:]) if len(digits) > 1 else 0
                 current = (sys.version_info.major, sys.version_info.minor)
                 return 2 if (major, minor) <= current else None
         return None
-    if "-none-any.whl" in filename:
-        # Generic fallback: some packages ship both a bare wheel and a
-        # platform wheel that bundles native libraries (soundfile ships
-        # libsndfile only in the platform wheel), so this ranks last.
-        return 1
-    if "-py3-none-" in filename or "-py2.py3-none-" in filename:
+    if abi_tag == "none" and plat_tag != "any" and ("py3" in py_tags or "py2" in py_tags):
+        # Platform-specific pure wheel (soundfile bundles libsndfile here).
         return 2
+    if abi_tag == "none" and plat_tag == "any":
+        # Generic fallback: ranks last so platform wheels win when both exist.
+        return 1
     return None
 
 
@@ -194,7 +220,9 @@ def _platform_ok(filename: str) -> bool:
             return "arm64" in filename
         return "x86_64" in filename or "universal2" in filename
     if os.name == "nt":
-        return "win_amd64" in filename or "win32" in filename
+        if sys.maxsize > 2**32:
+            return "win_amd64" in filename
+        return "win32" in filename and "win_amd64" not in filename
     if sys.platform.startswith("linux"):
         return "manylinux" in filename or "linux" in filename
     return False
@@ -281,7 +309,9 @@ def _download_with_curl(url: str, target: Path, progress: Optional[Progress],
         return False
     tmp = target.with_suffix(target.suffix + ".curl")
     proc = subprocess.Popen(
-        [curl, "-L", "--fail", "--silent", "--show-error", "--connect-timeout", "30",
+        [curl, "-L", "--fail", "--silent", "--show-error",
+         *_curl_proxy_args(),
+         "--connect-timeout", "30",
          "--max-time", "1800", "-o", str(tmp), url],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     stop = threading.Event()
@@ -348,7 +378,21 @@ def _extract_wheel(path: Path, destination: Path) -> None:
         raise RuntimeError_(f"解包 {path.name} 失败：{exc}") from exc
 
 
-def ensure_path() -> Optional[Path]:
+def _remove_tree(path: Path) -> None:
+    if not path.exists():
+        return
+    for item in sorted(path.rglob("*"), reverse=True):
+        try:
+            item.unlink() if item.is_file() or item.is_symlink() else item.rmdir()
+        except OSError:
+            pass
+    try:
+        path.rmdir()
+    except OSError:
+        pass
+
+
+def ensure_path(directory: Optional[Path] = None) -> Optional[Path]:
     """Put the installed runtime first on ``sys.path``; return it, or None.
 
     This is the isolation boundary: the wheels live in the app's own data
@@ -357,9 +401,10 @@ def ensure_path() -> Optional[Path]:
     private directory goes to the front of ``sys.path`` so it also wins over a
     user-site copy, and the launcher additionally sets PYTHONNOUSERSITE=1.
     """
-    directory = runtime_dir()
-    if not (directory / "MANIFEST.json").is_file():
-        return None
+    if directory is None:
+        directory = runtime_dir()
+        if not (directory / "MANIFEST.json").is_file():
+            return None
     text = str(directory)
     if text in sys.path:
         sys.path.remove(text)
@@ -371,13 +416,13 @@ def installed() -> bool:
     return (runtime_dir() / "MANIFEST.json").is_file()
 
 
-def import_errors() -> Dict[str, str]:
+def import_errors(directory: Optional[Path] = None) -> Dict[str, str]:
     """Per-module import failures with the underlying message.
 
     ``missing_modules`` answers "is it broken"; this answers "why", which is
     what a user report and a bug like the frozen-bundle torch load need.
     """
-    ensure_path()
+    ensure_path(directory=directory)
     errors: Dict[str, str] = {}
     for module in RUNTIME_IMPORTS:
         try:
@@ -387,13 +432,13 @@ def import_errors() -> Dict[str, str]:
     return errors
 
 
-def missing_modules() -> List[str]:
+def missing_modules(directory: Optional[Path] = None) -> List[str]:
     """Which of the runtime's imports are unavailable *with the runtime applied*.
 
     The runtime directory is added to ``sys.path`` first, so this answers "could
     the worker start right now", not "is torch installed globally".
     """
-    return list(import_errors())
+    return list(import_errors(directory=directory))
 
 
 def install(progress: Optional[Progress] = None,
@@ -401,62 +446,61 @@ def install(progress: Optional[Progress] = None,
             offset: int = 0, total_bytes: int = 0) -> Dict[str, object]:
     """Download wheels and inference code into the runtime directory.
 
-    Writes into a staging directory and swaps it into place only after the
-    imports succeed, so a half-installed runtime is never picked up.
+    Writes into a staging directory, swaps it into place, verifies imports, and
+    only writes ``MANIFEST.json`` after the imports succeed so a failed install
+    never looks installed and retries cleanly.
     """
     directory = runtime_dir()
     staging = directory.with_name(directory.name + ".staging")
-    if staging.exists():
-        for item in sorted(staging.rglob("*"), reverse=True):
-            try:
-                item.unlink() if item.is_file() else item.rmdir()
-            except OSError:
-                pass
-        try:
-            staging.rmdir()
-        except OSError:
-            pass
+    _remove_tree(staging)
     staging.mkdir(parents=True, exist_ok=True)
 
     if downloads is None:
         downloads = resolve_downloads()
     if not total_bytes:
         total_bytes = offset + sum(item["size"] for item in downloads)
-    wheels_dir = staging / ".wheels"
-    wheels_dir.mkdir(exist_ok=True)
     cache = runtime_root() / ".wheels"
     cache.mkdir(parents=True, exist_ok=True)
     done = offset
     for item in downloads:
-        target = wheels_dir / item["filename"]
-        size = item["size"]
+        size = int(item["size"])
         cached = cache / item["filename"]
-        if cached.is_file() and cached.stat().st_size == size:
-            target.write_bytes(cached.read_bytes())
+        if not (cached.is_file() and cached.stat().st_size == size):
+            part = cache / (item["filename"] + ".part")
+
+            def relay(label: str, part_done: int, _whole: int, _size: int = size) -> None:
+                if progress is not None:
+                    progress(label, done + min(part_done, _size), total_bytes)
+
+            _download(item["url"], part, relay, item["package"], size)
+            os.replace(part, cached)
+        else:
             if progress is not None:
                 progress(item["package"], done + size, total_bytes)
-        else:
-            def relay(label: str, part: int, _whole: int, _size: int = size) -> None:
-                if progress is not None:
-                    progress(label, done + min(part, _size), total_bytes)
-
-            _download(item["url"], target, relay, item["package"], size)
-            try:
-                cached.write_bytes(target.read_bytes())
-            except OSError:
-                pass
-        _extract_wheel(target, staging)
+        _extract_wheel(cached, staging)
         done += size
         if progress is not None:
             progress(item["package"], done, total_bytes)
 
     code_dir = staging
     for name in HF_FILES:
-        def relay_code(label: str, part: int, whole: int) -> None:
-            if progress is not None:
-                progress(label, min(done + part, total_bytes), total_bytes)
+        dest = code_dir / name
 
-        _download(HF_URL.format(repo=HF_REPO, path=name), code_dir / name, relay_code, name)
+        def relay_code(label: str, part_done: int, whole: int) -> None:
+            if progress is not None:
+                progress(label, min(done + part_done, total_bytes), total_bytes)
+
+        _download(HF_URL.format(repo=HF_REPO, rev=HF_REVISION, path=name), dest, relay_code, name)
+        expected_sha = HF_FILE_SHA256[name]
+        actual_sha = hashlib.sha256(dest.read_bytes()).hexdigest()
+        if actual_sha != expected_sha:
+            try:
+                dest.unlink()
+            except OSError:
+                pass
+            raise RuntimeError_(
+                f"推理脚本 {name} 校验失败（SHA-256 不一致），已丢弃。"
+            )
 
     total_bytes = total_bytes or sum(item["size"] for item in downloads)
     manifest = {
@@ -464,33 +508,36 @@ def install(progress: Optional[Progress] = None,
         "python": f"{sys.version_info.major}.{sys.version_info.minor}",
         "platform": sys.platform,
         "machine": platform.machine(),
+        "revision": HF_REVISION,
         "packages": {item["package"]: item["version"] for item in downloads},
         "code": list(HF_FILES),
+        "code_sha256": dict(HF_FILE_SHA256),
         "total_bytes": sum(item["size"] for item in downloads),
     }
-    (staging / "MANIFEST.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
 
-    # Swap into place, then prove it imports before declaring success.
+    # Swap into place without MANIFEST.json, prove imports work, and only then
+    # write MANIFEST.json so a broken runtime is never treated as installed.
     if directory.exists():
         retired = directory.with_name(directory.name + ".old")
-        if retired.exists():
-            for item in sorted(retired.rglob("*"), reverse=True):
-                try:
-                    item.unlink() if item.is_file() else item.rmdir()
-                except OSError:
-                    pass
+        _remove_tree(retired)
         directory.rename(retired)
         staging.rename(directory)
+        _remove_tree(retired)
     else:
         staging.rename(directory)
 
-    ensure_path()
-    missing = missing_modules()
-    if missing:
-        detail = import_errors()
+    manifest_path = directory / "MANIFEST.json"
+    detail = import_errors(directory=directory)
+    if detail:
+        try:
+            manifest_path.unlink()
+        except OSError:
+            pass
+        missing = list(detail)
         summary = "；".join(f"{name}: {detail.get(name, '')}" for name in missing)
         raise RuntimeError_("本地识别运行时安装后仍缺少：" + "、".join(missing)
                             + "（" + summary + "）")
+    manifest_path.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     return manifest
 
 def setup(progress: Optional[Progress] = None,
@@ -517,7 +564,7 @@ def setup(progress: Optional[Progress] = None,
 
     done = runtime_bytes
     if model_bytes:
-        def relay(label: str, part: int, _total: int) -> None:
+        def relay(part: int, _total: int) -> None:
             if progress is not None:
                 progress("模型权重", done + min(part, model_bytes), total)
 

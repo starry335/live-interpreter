@@ -273,8 +273,6 @@ class ParaformerMTConnection(GummyConnection):
         history = list(self.source_history) if final else []
         if final:
             self.source_history.append(text)
-            if self.decision_gate is not None:
-                self.decision_gate.remember(text)
         result = {
             "event": "result", "sentence_id": sentence_id, "source": text,
             "source_final": final, "begin_time": sentence.get("begin_time"),

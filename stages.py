@@ -23,15 +23,24 @@ decision off, translation off, a different recogniser, a different MT model.
 """
 from __future__ import annotations
 
+import collections
 import json
+import ssl
 import time
 import urllib.error
 import urllib.request
-import collections
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Sequence, Set
 
 import hotwords
+
+
+def _ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
 
 
 @dataclass(frozen=True)
@@ -249,7 +258,7 @@ class TranslationStage:
                 headers={"Authorization": f"Bearer {self.api_key}",
                          "Content-Type": "application/json"}, method="POST")
             try:
-                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                with urllib.request.urlopen(request, timeout=self.timeout, context=_ssl_context()) as response:
                     payload = json.loads(response.read() or b"{}")
                     self.on_usage(payload.get("usage") or {})
                     return payload

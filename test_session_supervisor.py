@@ -197,8 +197,43 @@ class TokenTests(unittest.TestCase):
             token = supervisor_module.ensure_token(path)
             self.assertEqual(token, supervisor_module.ensure_token(path))
             self.assertGreater(len(token), 20)
-            mode = path.stat().st_mode & 0o777
-            self.assertEqual(mode, 0o600)
+            if os.name != "nt":
+                mode = path.stat().st_mode & 0o777
+                self.assertEqual(mode, 0o600)
+
+    def test_put_unknown_path_returns_404(self):
+        import urllib.error
+        import urllib.request
+        sup = make_supervisor()
+        self.addCleanup(sup.stop)
+        server = supervisor_module.serve(0, supervisor=sup, token="t-put")
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/unknown",
+            data=b'{"asr_engine": "local-asr"}',
+            headers={"X-Live-Interpreter-Token": "t-put", "Content-Type": "application/json"},
+            method="PUT",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(req, timeout=3)
+        self.assertEqual(ctx.exception.code, 404)
+        server.shutdown()
+
+    def test_windows_server_disables_so_reuseaddr(self):
+        self.assertEqual(supervisor_module._SupervisorHTTPServer.allow_reuse_address, os.name != "nt")
+
+    def test_main_returns_1_on_busy_port(self):
+        import socket
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        busy_port = sock.getsockname()[1]
+        try:
+            self.assertEqual(supervisor_module.main(["--port", str(busy_port)]), 1)
+        finally:
+            sock.close()
 
 
 if __name__ == "__main__":
@@ -427,22 +462,29 @@ class HelperReclaimTests(unittest.TestCase):
             "time.sleep(30)\n")
         process = subprocess.Popen([sys.executable, "-c", script],
                                    stdout=subprocess.PIPE, text=True,
-                                   start_new_session=True)
+                                   start_new_session=(os.name != "nt"))
         helper_pid = int(process.stdout.readline().strip())
 
-        class Fake:  # the reap only needs pid + attributes Session provides
-            pass
-        fake = Fake()
-        fake.process = process
-        supervisor_module.Session._reap_group(fake)
+        session = supervisor_module.Session(
+            process=process, argv=[],
+            _job_handle=supervisor_module._attach_windows_job(process.pid) if os.name == "nt" else None,
+        )
+        session.stop(timeout=3.0)
         process.wait(timeout=5)
         deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline:
-            try:
-                os.kill(helper_pid, 0)
-            except ProcessLookupError:
-                return
-            time.sleep(0.05)
+        if os.name == "nt":
+            import runtime_safety
+            while time.monotonic() < deadline:
+                if not runtime_safety._windows_process_alive(helper_pid):
+                    return
+                time.sleep(0.05)
+        else:
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(helper_pid, 0)
+                except ProcessLookupError:
+                    return
+                time.sleep(0.05)
         self.fail("the helper survived its session")
 
 

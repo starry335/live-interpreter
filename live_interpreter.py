@@ -56,9 +56,14 @@ def local_asr_model_path() -> Optional[Path]:
     if sys.platform == "darwin":
         candidates.append(Path.home() / "Library" / "Application Support" / "LiveInterpreter"
                           / "models" / LOCAL_ASR_MODEL_FILENAME)
-    elif os.name == "nt":
-        candidates.append(Path(os.environ.get("LOCALAPPDATA", "")) / "LiveInterpreter"
-                          / "models" / LOCAL_ASR_MODEL_FILENAME)
+    else:
+        try:
+            import launcher_settings
+            candidates.append(launcher_settings.app_data_dir() / "models" / LOCAL_ASR_MODEL_FILENAME)
+        except Exception:
+            if os.name == "nt":
+                candidates.append(Path(os.environ.get("LOCALAPPDATA", "")) / "LiveInterpreter"
+                                  / "models" / LOCAL_ASR_MODEL_FILENAME)
     for candidate in candidates:
         if candidate and candidate.is_file():
             return candidate
@@ -73,7 +78,9 @@ QWEN_LIVE_MODELS = {
 
 def _resolve_ffmpeg() -> Path:
     if sys.platform != "darwin" and os.name == "nt":
-        return ENV_ROOT / "Library" / "bin" / "ffmpeg.exe"
+        env_ffmpeg = ENV_ROOT / "Library" / "bin" / "ffmpeg.exe"
+        if env_ffmpeg.is_file():
+            return env_ffmpeg
     found = shutil.which("ffmpeg")
     if found:
         return Path(found)
@@ -81,7 +88,7 @@ def _resolve_ffmpeg() -> Path:
         Path.home() / ".local" / "bin" / "ffmpeg",
         Path("/opt/homebrew/bin/ffmpeg"),
         Path("/usr/local/bin/ffmpeg"),
-        ROOT / "tools" / "ffmpeg",
+        ROOT / "tools" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"),
         Path(sys.executable).resolve().parent.parent / "Resources" / "tools" / "ffmpeg",
     ):
         if candidate.is_file():
@@ -172,9 +179,13 @@ def configure_environment() -> None:
     os.environ["PYTHONIOENCODING"] = "utf-8"
     os.environ["PYTHONUTF8"] = "1"
     if not getattr(sys, "frozen", False):
-        os.environ["TCL_LIBRARY"] = str(ENV_TCL)
-        os.environ["TK_LIBRARY"] = str(ENV_TK)
-        os.environ["PATH"] = str(ENV_ROOT / "Library" / "bin") + os.pathsep + os.environ.get("PATH", "")
+        if ENV_TCL.is_dir():
+            os.environ["TCL_LIBRARY"] = str(ENV_TCL)
+        if ENV_TK.is_dir():
+            os.environ["TK_LIBRARY"] = str(ENV_TK)
+        env_bin = ENV_ROOT / "Library" / "bin"
+        if env_bin.is_dir():
+            os.environ["PATH"] = str(env_bin) + os.pathsep + os.environ.get("PATH", "")
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -681,6 +692,7 @@ class State:
         source: Optional[str] = None,
         translated: Optional[str] = None,
         final: Optional[bool] = None,
+        source_fallback: Optional[bool] = None,
     ) -> None:
         with self.lock:
             now = time.monotonic()
@@ -692,6 +704,7 @@ class State:
                     "translated": translated or "",
                     "chunk": chunk,
                     "final": bool(final),
+                    "source_fallback": bool(source_fallback),
                     "updated_at": now,
                     "created_at": now,
                     "finalized_at": now if final else None,
@@ -703,6 +716,8 @@ class State:
                 item["source"] = source
             if translated is not None:
                 item["translated"] = translated
+            if source_fallback is not None:
+                item["source_fallback"] = bool(source_fallback)
             if final:
                 item["final"] = True
                 item["finalized_at"] = now
@@ -984,10 +999,10 @@ def compose_live_units(
     candidates: List[Dict[str, object]] = []
     for item in events:
         translated = str(item.get("translated", "")).strip()
-        if allow_source and (not translated or is_pending_translation(translated)):
-            # Zero-cost mode: the local recogniser runs without a translator, so
-            # the overlay would otherwise stay blank while subtitles exist. Fall
-            # back to the recognised source text instead of showing nothing.
+        item_allow_source = allow_source or bool(item.get("source_fallback"))
+        if item_allow_source and (not translated or is_pending_translation(translated)):
+            # Zero-cost mode or offline translation fallback: keep the overlay
+            # readable with the recognised source text instead of going blank.
             fallback = str(item.get("source", "")).strip()
             if fallback and not is_pending_translation(fallback):
                 item = dict(item)
@@ -995,7 +1010,7 @@ def compose_live_units(
                 translated = fallback
         if not translated or is_pending_translation(translated):
             continue
-        if subtitle_units.contains_kana(translated) and not allow_source:
+        if subtitle_units.contains_kana(translated) and not item_allow_source:
             # Defensive: never let a raw Japanese/draft line reach the 4-row view.
             continue
         candidates.append(item)
@@ -1021,7 +1036,7 @@ def compose_live_units(
     if pending_dots:
         pending = _newest_pending_source(events)
         if pending is not None:
-            dots = _pending_dots(pending, now, maximum_chars)
+            dots = _pending_dots(pending, current_time, maximum_chars)
             if units:
                 units[-1]["heartbeat"] = dots
             else:
@@ -2724,6 +2739,8 @@ def test_audio_device(audio_device: str, work_dir: Path, seconds: float = 3.0) -
         output = work_dir / "chunk_000000.wav"
         rms, peak = wav_level(output)
         return rms, peak, output
+    if not FFMPEG.is_file() and shutil.which(str(FFMPEG)) is None:
+        raise RuntimeError("找不到 ffmpeg，无法测试非 Loopback DirectShow 设备。请改用默认电脑声音 (WASAPI Loopback) 或安装 ffmpeg。")
     output = work_dir / "audio_probe.wav"
     input_fmt = "avfoundation" if sys.platform == "darwin" else "dshow"
     input_spec = _resolve_avfoundation_audio_spec(audio_device) if sys.platform == "darwin" else f"audio={audio_device}"
@@ -2907,6 +2924,10 @@ def handle_cloud_output(
                 source=str(source) if source is not None else None,
                 translated=str(translated) if translated is not None else None,
                 final=final,
+                source_fallback=(
+                    True if (message.get("source_fallback") or message.get("translation_disabled"))
+                    else None
+                ),
             )
             label = "final" if final else "partial"
             if message.get("fallback"):
@@ -2943,9 +2964,15 @@ def handle_cloud_output(
                 print(f"{engine_name} chunk {sentence_id}#{chunk_index}: "
                       f"{message.get('translation')}", flush=True)
         elif event == "asr_stall_handover":
-            state.set_status(f"listening ({engine_name}, Paraformer fallback)")
-            print(f"{engine_name} fallback: Paraformer took over after "
+            backup_label = str(message.get("engine") or "backup")
+            state.set_status(f"listening ({engine_name}, {backup_label} fallback)")
+            print(f"{engine_name} fallback: {backup_label} took over after "
                   f"{message.get('age_s')}s without 3.1 results", flush=True)
+        elif event == "asr_fallback":
+            backup_label = str(message.get("engine") or "backup")
+            state.set_status(f"listening ({engine_name}, {backup_label} fallback)")
+            print(f"{engine_name} fallback: {backup_label} active "
+                  f"(replayed {message.get('replayed_ms')} ms)", flush=True)
         elif event == "asr_fallback_done":
             print(f"{engine_name} fallback: recycling the worker after "
                   f"{message.get('after_s')}s to return to 3.1", flush=True)
@@ -3287,8 +3314,13 @@ def run_cloud_session(
             ready,
             connection_state,
             args.asr_engine in QWEN_LIVE_MODELS
-            or args.asr_engine in {"qwen3.1-audio", "local-asr"}
-            or args.translation_engine != "none",
+            or (
+                args.translation_engine != "none"
+                and (
+                    args.asr_engine != "local-asr"
+                    or bool(os.environ.get("DASHSCOPE_API_KEY", "").strip())
+                )
+            ),
             engine_name,
             session_id,
         ),

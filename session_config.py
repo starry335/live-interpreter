@@ -424,26 +424,34 @@ def build_backend_argv(normalized: Normalized, *,
     if settings["record_screen"]:
         argv.append("--record-screen")
 
+    if settings["core_name_decision"] and engine_supports(engine, "decision"):
+        argv.extend(["--core-name-decision",
+                     # Also judge first-degree terms (other bands, cast,
+                     # ガルパ / アワーノーツ): their verdict withholds the
+                     # glossary term for that sentence instead of rewriting
+                     # the ASR source.
+                     "--term-decision-tier", "2"])
+    else:
+        argv.append("--no-core-name-decision")
+
     if engine in LIVE_CHUNK_ENGINES:
-        if settings["core_name_decision"]:
-            argv.extend(["--core-name-decision",
-                         # Also judge first-degree terms (other bands, cast,
-                         # ガルパ / アワーノーツ): their verdict withholds the
-                         # glossary term for that sentence instead of rewriting
-                         # the ASR source.
-                         "--term-decision-tier", "2"])
         argv.append("--chunk-commit" if settings["chunk_commit"] else "--no-chunk-commit")
         argv.append("--precision-hotwords" if settings["precision_hotwords"]
                     else "--no-precision-hotwords")
+    else:
+        # The backend CLI defaults these switches to True; emit explicit --no-*
+        # for engines that do not implement them so logs never emit false warnings.
+        argv.extend(["--no-chunk-commit", "--no-precision-hotwords"])
 
     use_visual = bool(settings["visual_enabled"]) and engine not in TRANSLATING_ENGINES
     argv.append("--visual-input" if use_visual else "--no-visual-input")
     if not settings["translate_enabled"]:
         argv.extend(["--translation-engine", "none"])
 
-    if engine in TRANSLATING_ENGINES:
+    if engine_supports(engine, "translation"):
         argv.extend(["--mt-model", str(settings["mt_model"] or "qwen3.8-max"),
                      "--mt-mode", "reference"])
+    if engine in TRANSLATING_ENGINES:
         backup_engine = str(settings["asr_backup_engine"] or "")
         argv.append("--asr-backup" if backup_engine and settings["asr_backup"]
                     else "--no-asr-backup")

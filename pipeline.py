@@ -55,10 +55,9 @@ class SentencePipeline:
         self._thread.start()
 
     def stop_after_drain(self, timeout: float = 8.0) -> None:
-        deadline = time.monotonic() + max(0.0, timeout)
-        while time.monotonic() < deadline and not self.queue.empty():
-            time.sleep(0.02)
         self.stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=max(0.0, timeout))
 
     def close(self) -> None:
         self.stop.set()
@@ -108,7 +107,8 @@ class SentencePipeline:
             self.emit({"event": "result", "sentence_id": sentence.sentence_id,
                        "source": sentence.source, "translation": "",
                        "source_final": True, "translation_final": False,
-                       "translation_disabled": True, **timings})
+                       "translation_disabled": True, "source_fallback": True,
+                       **timings})
             return None
 
         self.emit({"event": "translation_started", "sentence_id": sentence.sentence_id})
@@ -125,7 +125,7 @@ class SentencePipeline:
             self.emit({"event": "result", "sentence_id": sentence.sentence_id,
                        "source": sentence.source, "translation": sentence.source,
                        "source_final": True, "translation_final": True,
-                       "fallback": True, **timings})
+                       "fallback": True, "source_fallback": True, **timings})
             return None
 
         if self.glossary is not None:

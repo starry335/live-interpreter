@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
-from tkinter import BOTH, END, LEFT, RIGHT, BooleanVar, Canvas, StringVar, Text, Tk, Toplevel, filedialog, messagebox
+from tkinter import BOTH, END, LEFT, RIGHT, BooleanVar, Canvas, IntVar, StringVar, Text, Tk, Toplevel, filedialog, messagebox
 from tkinter import ttk
 
 from hotword_memory import load_memory, parse_hotwords, save_memory
@@ -58,12 +58,36 @@ BOOL_SETTINGS = ("overlay_enabled", "overlay_show_source", "record_screen", "tra
                  "precision_hotwords",
                  "hotword_mewtype", "hotword_bangdream", "hotword_family")
 ENV_ROOT = Path(os.environ.get("LIVE_INTERPRETER_ENV", r"E:\ANACONDA\envs\funasr_py38"))
-ENV_PYTHON = Path(sys.executable) if sys.platform == "darwin" else ENV_ROOT / "python.exe"
-FFMPEG = (
-    Path(shutil.which("ffmpeg") or (Path.home() / ".local" / "bin" / "ffmpeg"))
-    if sys.platform == "darwin"
-    else ENV_ROOT / "Library" / "bin" / "ffmpeg.exe"
-)
+
+
+def _resolve_env_python() -> Path:
+    if sys.platform == "darwin":
+        return Path(sys.executable)
+    candidate = ENV_ROOT / "python.exe"
+    if candidate.is_file():
+        return candidate
+    return Path(sys.executable)
+
+
+def _resolve_ffmpeg() -> Path:
+    if sys.platform != "darwin" and os.name == "nt":
+        candidate = ENV_ROOT / "Library" / "bin" / "ffmpeg.exe"
+        if candidate.is_file():
+            return candidate
+    found = shutil.which("ffmpeg")
+    if found:
+        return Path(found)
+    for candidate in (
+        Path.home() / ".local" / "bin" / "ffmpeg",
+        Path(__file__).resolve().parent / "tools" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"),
+    ):
+        if candidate.is_file():
+            return candidate
+    return Path("ffmpeg")
+
+
+ENV_PYTHON = _resolve_env_python()
+FFMPEG = _resolve_ffmpeg()
 FUNASR_MODELS = Path(os.environ.get("FUNASR_ROOT", r"E:\FunAsr")) / "models"
 ENV_TCL = ENV_ROOT / "tcl" / "tcl8.6"
 ENV_TK = ENV_ROOT / "tcl" / "tk8.6"
@@ -164,6 +188,22 @@ def backend_command_prefix() -> list[str]:
         raise RuntimeError(f"Python environment not found: {ENV_PYTHON}")
     if not script.exists():
         raise RuntimeError(f"live_interpreter.py not found: {script}")
+    return [str(ENV_PYTHON), str(script)]
+
+
+def backend_dispatcher_prefix() -> list[str]:
+    """Entry point that handles backend control flags (--prepare-local-engine, --session-api)."""
+    if getattr(sys, "frozen", False):
+        backend = backend_executable_path()
+        if not backend.exists():
+            searched = "\n".join(f"  - {path}" for path in backend_executable_candidates())
+            raise RuntimeError(f"后台程序不存在，请重新安装。已查找：\n{searched}")
+        return [str(backend)]
+    script = app_dir() / "live_interpreter_backend.py"
+    if not script.exists():
+        script = Path(__file__).resolve().with_name("live_interpreter_backend.py")
+    if not script.exists():
+        raise RuntimeError(f"live_interpreter_backend.py not found: {script}")
     return [str(ENV_PYTHON), str(script)]
 
 
@@ -286,21 +326,24 @@ def child_environment() -> dict[str, str]:
         str(Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0"),
     ]
     path_parts.extend(inherited_path)
+    if ENV_ROOT.is_dir():
+        env["CONDA_PREFIX"] = str(ENV_ROOT)
+        env["CONDA_DEFAULT_ENV"] = "funasr_py38"
     env.update(
         {
             "PATH": os.pathsep.join(path_parts),
             "MODELSCOPE_CACHE": str(FUNASR_MODELS),
             "HF_HOME": str(FUNASR_MODELS / "huggingface"),
             "TRANSFORMERS_CACHE": str(FUNASR_MODELS / "huggingface"),
-            "CONDA_PREFIX": str(ENV_ROOT),
-            "CONDA_DEFAULT_ENV": "funasr_py38",
             "PYTHONNOUSERSITE": "1",
             "PYTHONIOENCODING": "utf-8",
             "PYTHONUTF8": "1",
-            "TCL_LIBRARY": str(ENV_TCL),
-            "TK_LIBRARY": str(ENV_TK),
         }
     )
+    if ENV_TCL.is_dir():
+        env["TCL_LIBRARY"] = str(ENV_TCL)
+    if ENV_TK.is_dir():
+        env["TK_LIBRARY"] = str(ENV_TK)
     return env
 
 
@@ -409,7 +452,10 @@ class Launcher:
         self.asr_backup = BooleanVar(value=True)
         # Backup ASR engine.  Empty means "no backup"; the launcher reconciles
         # it against the main engine on every change (see engine_pairing).
+        # ``asr_backup_label`` is bound to the Combobox so Chinese display
+        # labels never overwrite canonical engine IDs in ``asr_backup_engine``.
         self.asr_backup_engine = StringVar(value="paraformer-mt")
+        self.asr_backup_label = StringVar(value=engine_pairing.label_of("paraformer-mt"))
         self.core_name_decision = BooleanVar(value=True)
         self.chunk_commit = BooleanVar(value=True)
         self.precision_hotwords = BooleanVar(value=True)
@@ -472,7 +518,15 @@ class Launcher:
             self.add_log(f"上次的主 ASR 引擎 {self.asr_engine.get()} 不可用，已切回 "
                          f"{engine_pairing.label_of(fallback)}。")
             self.asr_engine.set(fallback)
-        stored_backup = (self.asr_backup_engine.get()
+        raw_backup = self.asr_backup_engine.get()
+        if raw_backup == "无":
+            raw_backup = ""
+        elif raw_backup and raw_backup not in engine_pairing.ENGINE_LABELS:
+            reverse_labels = {label: eid for eid, label in engine_pairing.ENGINE_LABELS.items()}
+            if raw_backup in reverse_labels:
+                raw_backup = reverse_labels[raw_backup]
+                self.asr_backup_engine.set(raw_backup)
+        stored_backup = (raw_backup
                          or session_config.resolve_backup_engine(
                              self.asr_engine.get(), ""))
         reconciled = engine_pairing.reconcile_backup(self.asr_engine.get(), stored_backup,
@@ -570,20 +624,20 @@ class Launcher:
     def update_hotword_group_state(self, *unused) -> None:
         external = bool(self.hotwords.get().strip())
         mode = self.hotword_injection_mode()
-        # A local main engine has no ASR vocabulary to feed, so the group
-        # switches are disabled and the note says why.  The MT-side glossary is
-        # still applied either way, which is what the note reports.
+        # A local main engine has no ASR vocabulary to feed, but the glossary
+        # still drives MT terms and the Decision layer, so keep the group
+        # checkboxes usable unless an external glossary overrides them.
         for check in getattr(self, "hotword_group_checks", ()):
-            check.configure(state="disabled" if external or mode == "off" else "normal")
+            check.configure(state="disabled" if external else "normal")
         check_button = getattr(self, "hotword_check_button", None)
         if check_button is not None:
             check_button.configure(state="normal" if external else "disabled")
         note = getattr(self, "hotword_group_note", None)
         if note is not None:
-            if mode == "off":
-                text, colour = "本地识别不支持 ASR 热词注入（仅影响翻译术语表）", "#B45309"
-            elif external:
+            if external:
                 text, colour = "外部热词表优先，分组不可用", "#B45309"
+            elif mode == "off":
+                text, colour = "本地识别：热词表仅用于翻译术语与专名判定（不含 ASR 热词注入）", "#B45309"
             else:
                 text, colour = "仅内置词表生效", "#6B7280"
             note.configure(text=text, foreground=colour)
@@ -962,7 +1016,7 @@ class Launcher:
         ttk.Label(asr_box, text="备用").pack(side=LEFT, padx=(12, 6))
         self.backup_combo = backup_combo = ttk.Combobox(
             asr_box,
-            textvariable=self.asr_backup_engine,
+            textvariable=self.asr_backup_label,
             values=engine_pairing.backup_options(self.asr_engine.get(), MAIN_ENGINE_CHOICES),
             state="readonly",
             width=13,
@@ -1392,12 +1446,14 @@ class Launcher:
         if is_qwen_asr:
             self.visual_enabled.set(False)
         if is_local:
-            # The local recogniser never sees video and has no translation, so
-            # the MT model combo and the visual panel do not apply.
+            # The local recogniser never sees video, but keeps cloud MT and the
+            # glossary/decision stages enabled.
             self.visual_enabled.set(False)
         self.visual_button.configure(
             state="disabled" if is_paraformer_mt or is_qwen_asr or is_local else "normal")
-        is_text_mt = self.asr_engine.get() in {"paraformer-mt", "qwen3.1-audio"}
+        is_text_mt = self.asr_engine.get() in {
+            "paraformer-mt", "qwen3.1-audio", engine_pairing.LOCAL_ENGINE
+        }
         self.mt_combo.configure(state="readonly" if is_text_mt else "disabled")
         self.source_combo.configure(state="readonly")
         self.silence_entry.configure(state="normal")
@@ -1435,21 +1491,24 @@ class Launcher:
         if wanted != self.asr_backup_engine.get():
             self.asr_backup_engine.set(wanted)
         current = engine_pairing.label_of(wanted) if wanted else "无"
-        # ttk reads the display value from the variable, so store the label in
-        # a parallel map instead of leaking labels into settings.
+        # Store display labels in ``asr_backup_label`` so ``asr_backup_engine``
+        # always keeps canonical engine IDs.
         self._backup_label_map = {engine_pairing.label_of(engine): engine for engine in options}
         self._backup_label_map["无"] = ""
-        combo.set(current)
+        if hasattr(self, "asr_backup_label"):
+            self.asr_backup_label.set(current)
+        else:
+            combo.set(current)
         combo.configure(state="readonly" if options else "disabled")
-        if self.asr_backup.get() != bool(wanted):
-            self.asr_backup.set(bool(wanted))
+        if not wanted and self.asr_backup.get():
+            self.asr_backup.set(False)
 
     def update_backup_engine(self, event=None) -> None:
         """User picked a backup engine: store the id, not the label."""
         combo = getattr(self, "backup_combo", None)
         if combo is None:
             return
-        label = combo.get()
+        label = self.asr_backup_label.get() if hasattr(self, "asr_backup_label") else combo.get()
         engine = getattr(self, "_backup_label_map", {}).get(label, "")
         if engine and engine not in engine_pairing.backup_options(
                 self.asr_engine.get(), MAIN_ENGINE_CHOICES):
@@ -1506,7 +1565,33 @@ class Launcher:
             self._download_prompted = False
 
     def local_asr_installed(self) -> bool:
-        """True only when the runtime *and* the weights are in place."""
+        """True only when the runtime *and* the weights are in place.
+
+        In frozen builds (or when the backend uses a different Python than the
+        GUI), query ``LiveInterpreterBackend --session-api schema`` instead of
+        importing torch inside the GUI process or checking the wrong pyXY tag.
+        """
+        use_subprocess = bool(getattr(sys, "frozen", False))
+        if not use_subprocess:
+            try:
+                use_subprocess = ENV_PYTHON.resolve() != Path(sys.executable).resolve()
+            except OSError:
+                use_subprocess = False
+        if use_subprocess:
+            try:
+                proc = subprocess.run(
+                    [*backend_dispatcher_prefix(), "--session-api", "schema"],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", env=self._child_environment(),
+                    creationflags=child_creation_flags(), timeout=15,
+                )
+                lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+                if lines:
+                    payload = json.loads(lines[-1])
+                    return bool((payload.get("capabilities") or {}).get("local_engine"))
+            except Exception:
+                return False
+            return False
         try:
             available, _ = session_config.local_engine_available()
             return bool(available)
@@ -1560,16 +1645,24 @@ class Launcher:
         return window
 
     def prepare_local_engine(self) -> bool:
-        """Run the packaged installer in a child process and mirror its progress."""
-        window = self._open_download_window(local_asr_model_dir().parent)
-        state: Dict[str, object] = {"done": 0, "total": 1, "finished": False, "ok": False}
-        lock = threading.Lock()
+        """Run the packaged installer in a child process and mirror its progress.
 
-        command = [*backend_command_prefix(), "--prepare-local-engine"]
+        Uses ``wait_variable`` instead of ``thread.join()`` so the Tk event loop
+        keeps painting the progress dialog while downloading.
+        """
+        window = self._open_download_window(local_asr_model_dir().parent)
+        state: Dict[str, object] = {
+            "done": 0, "total": 1, "stage": "准备中", "finished": False, "ok": False,
+        }
+        lock = threading.Lock()
+        done_var = IntVar(master=self.root, value=0)
+
+        command = [*backend_dispatcher_prefix(), "--prepare-local-engine"]
         try:
             proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     bufsize=1, text=True, encoding="utf-8",
-                                    errors="replace", env=self._child_environment())
+                                    errors="replace", env=self._child_environment(),
+                                    creationflags=child_creation_flags())
         except OSError as exc:
             window.destroy()
             self.log_queue.put(f"无法启动本地引擎安装：{exc}")
@@ -1590,9 +1683,17 @@ class Launcher:
                     if event == "progress":
                         state["done"] = int(message.get("done") or 0)
                         state["total"] = max(1, int(message.get("total") or 1))
+                        stage = str(message.get("stage") or "").strip()
+                        if stage:
+                            state["stage"] = stage
                     elif event == "error":
                         state["error"] = str(message.get("message") or "")
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
             with lock:
+                state["returncode"] = proc.returncode
                 state["finished"] = True
 
         reader = threading.Thread(target=pump, name="local-engine-install", daemon=True)
@@ -1601,31 +1702,42 @@ class Launcher:
         def poll() -> None:
             with lock:
                 done, total = int(state["done"]), int(state["total"])
+                stage = str(state.get("stage") or "准备中")
                 finished, error = bool(state["finished"]), str(state.get("error") or "")
+                returncode = state.get("returncode")
             if window.winfo_exists():
-                percent = min(100.0, 100.0 * done / total)
+                percent = min(100.0, 100.0 * done / total) if total > 1 else 0.0
                 window.bar["value"] = percent
-                window.status.configure(
-                    text=error if finished and error else
-                    f"{local_asr_download.human_bytes(done)} / "
-                    f"{local_asr_download.human_bytes(total)}（{percent:.0f}%）")
+                if finished and error:
+                    status_text = error
+                elif finished:
+                    status_text = "安装完成，正在验证…"
+                elif total <= 1:
+                    status_text = f"{stage}…"
+                else:
+                    status_text = (f"{stage} · {local_asr_download.human_bytes(done)} / "
+                                   f"{local_asr_download.human_bytes(total)}（{percent:.0f}%）")
+                window.status.configure(text=status_text)
             if not finished:
                 self.root.after(150, poll)
                 return
-            ok = self.local_asr_installed()
+            ok = (returncode == 0) and self.local_asr_installed()
             if window.winfo_exists():
+                window.bar["value"] = 100.0 if ok else window.bar["value"]
+                window.status.configure(
+                    text="本地识别引擎已就绪。" if ok else (error or "安装未完成，可重试续传。")
+                )
                 window.close_button.configure(state="normal", text="完成" if ok else "关闭")
+                window.protocol("WM_DELETE_WINDOW", window.destroy)
             self.log_queue.put("本地识别引擎已就绪。" if ok
                                else f"本地识别引擎安装失败：{error or '见运行日志'}")
             with lock:
                 state["ok"] = ok
+            done_var.set(1)
 
         self.root.after(150, poll)
-        reader.join()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
+        self.root.wait_variable(done_var)
+        reader.join(timeout=1.0)
         with lock:
             return bool(state.get("ok"))
 
@@ -1788,8 +1900,12 @@ class Launcher:
         self.overlay_hold_seconds.set(str(settings["overlay_hold_seconds"]))
         if self.asr_backup_engine.get() != str(settings["asr_backup_engine"]):
             self.asr_backup_engine.set(str(settings["asr_backup_engine"]))
-        if not session_config.flag_eligibility(settings)["live_chunk"]:
-            self.add_log("当前引擎使用 legacy 整句字幕；低虚警/分块/精确热词仅 Qwen3.1 streaming 生效。")
+        eligibility = session_config.flag_eligibility(settings)
+        if not eligibility["live_chunk"]:
+            if eligibility["decision"]:
+                self.add_log("当前引擎支持专名判定层；分块即时上屏与精确热词模式仅 Qwen3.1 streaming 生效。")
+            else:
+                self.add_log("当前引擎使用 legacy 整句字幕；低虚警/分块/精确热词仅 Qwen3.1 streaming 生效。")
 
         audio_arg = session_config.audio_device_argument(
             str(settings["audio_device"]), application_device=getattr(self, "_application_device", None))
@@ -1805,8 +1921,7 @@ class Launcher:
         and on the group checkboxes.
         """
         if engine == engine_pairing.LOCAL_ENGINE:
-            self.add_log("本地识别引擎：已关闭 ASR 阶段热词注入。")
-            return []
+            self.add_log("本地识别引擎：已关闭 ASR 阶段热词注入，热词表仅用于翻译与专名判定。")
         external_hotwords = self.hotwords.get().strip()
         if external_hotwords:
             resolved = Path(external_hotwords).expanduser().resolve()
@@ -1814,7 +1929,7 @@ class Launcher:
             self.add_log(f"热词表：外部 {resolved}（{len(custom.pairs)} 条译名 / "
                          f"{len(custom.asr_terms())} 条识别词）")
             return ["--hotwords", str(resolved)]
-        if engine not in {"paraformer-mt", "qwen3.1-audio", "gummy"}:
+        if engine not in {"paraformer-mt", "qwen3.1-audio", "gummy", engine_pairing.LOCAL_ENGINE}:
             return []
         selected_groups = self.selected_hotword_groups()
         if selected_groups:
@@ -1951,7 +2066,8 @@ class Launcher:
             messagebox.showwarning(APP_TITLE, "请先填写阿里云百炼 API Key。")
             return False
         if (selected_engine == engine_pairing.LOCAL_ENGINE
-                or self.asr_backup_engine.get() == engine_pairing.LOCAL_ENGINE):
+                or (self.asr_backup.get()
+                    and self.asr_backup_engine.get() == engine_pairing.LOCAL_ENGINE)):
             if not self.offer_local_asr_download():
                 return False
             if selected_engine != engine_pairing.LOCAL_ENGINE:
@@ -1968,7 +2084,8 @@ class Launcher:
         if backup_engine:
             self.asr_backup_engine.set(backup_engine)
             self._backup_engine_saved = backup_engine
-        self.asr_backup.set(bool(backup_engine))
+        else:
+            self.asr_backup.set(False)
         try:
             port = int(self.port.get() or "8765")
         except ValueError:

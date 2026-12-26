@@ -290,9 +290,9 @@ final class BackendController: ObservableObject {
         安装位置：\(appDataDir.path)
         """
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "开始安装")
         alert.addButton(withTitle: "取消")
-        if alert.runModal() == .alertFirstButtonReturn {
+        alert.addButton(withTitle: "开始安装")
+        if alert.runModal() == .alertSecondButtonReturn {
             prepareLocalEngine()
         } else {
             appendLog("已取消安装本地识别引擎；本地识别暂不可用。")
@@ -335,21 +335,34 @@ final class BackendController: ObservableObject {
         let pipe = Pipe()
         proc.standardOutput = pipe
         proc.standardError = pipe
+        var lineBuffer = Data()
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard !data.isEmpty, let self = self else { return }
-            let lines = String(decoding: data, as: UTF8.self)
-                .split(separator: "\n").map(String.init)
-            DispatchQueue.main.async {
-                for line in lines { self.handleDownloadLine(line) }
+            lineBuffer.append(data)
+            var lines: [String] = []
+            while let newline = lineBuffer.firstIndex(of: 0x0A) {
+                let slice = lineBuffer.prefix(upTo: newline)
+                lines.append(String(decoding: slice, as: UTF8.self))
+                lineBuffer.removeSubrange(lineBuffer.startIndex...newline)
+            }
+            if !lines.isEmpty {
+                DispatchQueue.main.async {
+                    for line in lines { self.handleDownloadLine(line) }
+                }
             }
         }
         proc.terminationHandler = { [weak self] finished in
             pipe.fileHandleForReading.readabilityHandler = nil
+            let tail = lineBuffer
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                if !tail.isEmpty {
+                    let line = String(decoding: tail, as: UTF8.self)
+                    if !line.isEmpty { self.handleDownloadLine(line) }
+                }
                 self.localASRDownload.isDownloading = false
-                if self.isLocalEngineReady {
+                if finished.terminationStatus == 0 && self.isLocalEngineReady {
                     self.localASRDownload.progress = 1
                     self.localASRDownload.isReady = true
                     self.localASRDownload.message = "本地识别引擎已就绪。"

@@ -125,11 +125,36 @@ class LocalWorkerProtocolTests(unittest.TestCase):
         for index in range(40):
             self.assertIsNone(vad.push(b"\x00\x00" * 480, 0.03 * (index + 2)))
 
+    def test_energy_vad_triggers_on_quiet_windows_loopback_level(self):
+        import math
+        vad = self.worker.EnergyVad(end_silence_ms=420, min_voiced_ms=90)
+        hop = 480
+        position = 0.0
+        pieces = []
+
+        def pcm16(amplitude):
+            return b"".join(
+                int(32767 * amplitude * math.sin(index * 0.3)).to_bytes(2, "little", signed=True)
+                for index in range(hop))
+
+        def feed(values):
+            nonlocal position
+            position += hop / 16000
+            return vad.push(values, position)
+
+        for _ in range(40):
+            pieces.append(feed(pcm16(0.004)))
+        for _ in range(25):
+            pieces.append(feed(b"\x00\x00" * hop))
+        flushed = [piece for piece in pieces if piece is not None]
+        self.assertEqual(len(flushed), 1)
+
     def test_model_search_prefers_the_explicit_path(self):
         with mock.patch.object(Path, "is_file", return_value=True):
             paths = self.worker.model_search_paths("/opt/models/x.safetensors", "/opt/dir")
-        self.assertEqual(paths[0], Path("/opt/models/x.safetensors"))
-        self.assertEqual(paths[1].name, "haas-ja-ternary.safetensors")
+            default_paths = self.worker.model_search_paths("", "/opt/dir")
+        self.assertEqual(paths, [Path("/opt/models/x.safetensors")])
+        self.assertEqual(default_paths[0], Path("/opt/dir") / "haas-ja-ternary.safetensors")
 
 
 class LocalWorkerSubprocessTests(unittest.TestCase):

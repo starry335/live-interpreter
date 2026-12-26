@@ -103,6 +103,108 @@ def ensure_token(path: Optional[Path] = None) -> str:
 
 
 # -- session process ----------------------------------------------------------
+def _attach_windows_job(pid: int) -> Optional[int]:
+    """Bind a child process to a Job Object that kills its whole tree on close."""
+    if os.name != "nt" or not pid:
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+        class _IO_COUNTERS(ctypes.Structure):
+            _fields_ = [
+                ("ReadOperationCount", ctypes.c_uint64),
+                ("WriteOperationCount", ctypes.c_uint64),
+                ("OtherOperationCount", ctypes.c_uint64),
+                ("ReadTransferCount", ctypes.c_uint64),
+                ("WriteTransferCount", ctypes.c_uint64),
+                ("OtherTransferCount", ctypes.c_uint64),
+            ]
+
+        class _BASIC_LIMIT_INFO(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", ctypes.c_int64),
+                ("PerJobUserTimeLimit", ctypes.c_int64),
+                ("LimitFlags", wintypes.DWORD),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", wintypes.DWORD),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", wintypes.DWORD),
+                ("SchedulingClass", wintypes.DWORD),
+            ]
+
+        class _EXTENDED_LIMIT_INFO(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", _BASIC_LIMIT_INFO),
+                ("IoInfo", _IO_COUNTERS),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+        JobObjectExtendedLimitInformation = 9
+        PROCESS_SET_QUOTA = 0x0100
+        PROCESS_TERMINATE = 0x0001
+
+        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        kernel32.SetInformationJobObject.restype = wintypes.BOOL
+        kernel32.SetInformationJobObject.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+        ]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+        kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        job = kernel32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        info = _EXTENDED_LIMIT_INFO()
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel32.SetInformationJobObject(
+            job, JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info)
+        ):
+            kernel32.CloseHandle(job)
+            return None
+        proc_handle = kernel32.OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, False, pid)
+        if not proc_handle:
+            kernel32.CloseHandle(job)
+            return None
+        assigned = kernel32.AssignProcessToJobObject(job, proc_handle)
+        kernel32.CloseHandle(proc_handle)
+        if not assigned:
+            kernel32.CloseHandle(job)
+            return None
+        return int(job)
+    except Exception:
+        return None
+
+
+def _close_windows_job(job_handle: Optional[int], terminate: bool = False) -> None:
+    if os.name != "nt" or not job_handle:
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        if terminate:
+            kernel32.TerminateJobObject(wintypes.HANDLE(job_handle), 1)
+        kernel32.CloseHandle(wintypes.HANDLE(job_handle))
+    except Exception:
+        pass
+
+
 @dataclass
 class Session:
     """One child ``live_interpreter`` run."""
@@ -112,28 +214,53 @@ class Session:
     started_at: float = field(default_factory=time.monotonic)
     port: str = ""
     error: str = ""
+    _job_handle: Optional[int] = field(default=None, repr=False)
 
     @property
     def running(self) -> bool:
         return self.process.poll() is None
 
     def stop(self, timeout: float = STOP_TIMEOUT) -> None:
-        if self.process.poll() is not None:
-            return
-        try:
-            if self.process.stdin:
-                self.process.stdin.close()
-        except OSError:
-            pass
-        self.process.terminate()
-        try:
-            self.process.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
+        job_handle = getattr(self, "_job_handle", None)
+        self._job_handle = None
+        if self.process.poll() is None:
             try:
-                self.process.wait(timeout=2.0)
-            except subprocess.TimeoutExpired:
+                if self.process.stdin:
+                    self.process.stdin.close()
+            except OSError:
                 pass
+            if os.name == "nt":
+                # On Windows, kill the process tree while the root PID is still
+                # alive; once the parent exits, ``taskkill /T`` loses the tree.
+                # Run both taskkill /T (covers children spawned before job
+                # assignment) and Job Object termination (covers descendants
+                # whose parent already exited).
+                self._reap_group()
+                if job_handle:
+                    _close_windows_job(job_handle, terminate=True)
+                    job_handle = None
+                if self.process.poll() is None:
+                    self.process.terminate()
+                try:
+                    self.process.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    try:
+                        self.process.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        pass
+                return
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                try:
+                    self.process.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    pass
+        if job_handle:
+            _close_windows_job(job_handle, terminate=True)
         self._reap_group()
 
     def _reap_group(self) -> None:
@@ -182,7 +309,7 @@ def audio_sources(platform: str) -> Dict[str, object]:
     }
     # ``platform`` is None when the supervisor uses its default, which is the
     # current machine; comparing it to "darwin" directly hid every app.
-    if (platform or sys.platform) != "darwin":
+    if (platform or sys.platform) not in ("darwin", "win32"):
         return out
     try:
         import live_interpreter  # local import: the path is platform specific
@@ -195,7 +322,7 @@ def audio_sources(platform: str) -> Dict[str, object]:
         return out
     try:
         completed = subprocess.run([str(helper), "--list"], capture_output=True,
-                                   text=True, timeout=5)
+                                   text=True, encoding="utf-8", errors="replace", timeout=5)
     except (OSError, subprocess.SubprocessError) as exc:
         out["error"] = f"{type(exc).__name__}: {exc}"[:200]
         return out
@@ -303,7 +430,7 @@ class Supervisor:
             # the hand-over would fail exactly when it is needed.
             if not available and engine == "local-asr":
                 raise SupervisorError(reason)
-            if not available and backup == "local-asr":
+            if not available and bool(normalized.settings.get("asr_backup")) and backup == "local-asr":
                 raise SupervisorError("备用本地识别未就绪：" + reason)
             argv = self._build_command(normalized)
             self.settings = normalized.settings
@@ -319,8 +446,10 @@ class Supervisor:
                     start_new_session=(os.name != "nt"))
             except OSError as exc:
                 raise SupervisorError(f"无法启动后端：{exc}") from exc
+            job_handle = _attach_windows_job(process.pid) if os.name == "nt" else None
             session = Session(process=process, argv=argv,
-                              port=str(normalized.settings.get("port") or DEFAULT_PORT))
+                              port=str(normalized.settings.get("port") or DEFAULT_PORT),
+                              _job_handle=job_handle)
             self.session = session
             self.last_error = ""
             self._start_reader(process)
@@ -549,6 +678,10 @@ def make_handler(supervisor: Supervisor, token: str):
             self._send(404, {"error": "unknown endpoint"})
 
         def do_PUT(self) -> None:  # noqa: N802
+            path = self.path.split("?", 1)[0]
+            if path != "/api/settings":
+                self._send(404, {"error": "unknown endpoint"})
+                return
             self._mutate(lambda: supervisor.update_settings(self._body()))
 
         def do_POST(self) -> None:  # noqa: N802
@@ -594,12 +727,18 @@ def make_handler(supervisor: Supervisor, token: str):
     return Handler
 
 
+class _SupervisorHTTPServer(ThreadingHTTPServer):
+    # On Windows, SO_REUSEADDR allows two processes to bind the same loopback
+    # port silently instead of raising WinError 10048.
+    allow_reuse_address = os.name != "nt"
+
+
 def serve(port: int = DEFAULT_PORT, supervisor: Optional[Supervisor] = None,
           token: Optional[str] = None) -> ThreadingHTTPServer:
     """Create (not start) the supervisor server."""
     supervisor = supervisor or Supervisor()
     token = token or ensure_token()
-    server = ThreadingHTTPServer((LOOPBACK, port), make_handler(supervisor, token))
+    server = _SupervisorHTTPServer((LOOPBACK, port), make_handler(supervisor, token))
     server.supervisor = supervisor  # type: ignore[attr-defined]
     server.token = token  # type: ignore[attr-defined]
     return server
@@ -612,7 +751,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Live Interpreter session supervisor")
     parser.add_argument("--port", type=int, default=int(os.environ.get("LIVE_INTERPRETER_SUPERVISOR_PORT", DEFAULT_PORT)))
     args = parser.parse_args(argv or [])
-    server = serve(args.port)
+    try:
+        server = serve(args.port)
+    except OSError as exc:
+        print(json.dumps({"event": "error", "code": "port_in_use",
+                          "message": f"无法监听端口 {args.port}：{exc}"}), flush=True)
+        return 1
     token = getattr(server, "token")
     print(json.dumps({"event": "supervisor-ready", "port": args.port,
                       "token_file": str(token_path())}), flush=True)

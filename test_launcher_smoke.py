@@ -120,8 +120,9 @@ class LocalEngineDownloadWindowTests(unittest.TestCase):
     def test_every_widget_attribute_used_by_the_installer_exists(self):
         source = (pathlib.Path(__file__).resolve().parent
                   / "live_interpreter_launcher.py").read_text(encoding="utf-8")
-        install = source[source.index("def prepare_local_engine(self)"):
-                         source.index("def prepare_local_engine(self)") + 2600]
+        start = source.index("def prepare_local_engine(self)")
+        end = source.index("\n    def ", start + 1)
+        install = source[start:end]
         for attribute in ("bar", "status", "close_button"):
             self.assertIn(f"window.{attribute}", install)
         self.assertIn("def _open_download_window", source)

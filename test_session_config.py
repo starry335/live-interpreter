@@ -159,8 +159,9 @@ class ArgvTests(unittest.TestCase):
                          "--precision-hotwords"} <= set(qwen))
         para = config.build_backend_argv(
             config.normalize({"asr_engine": "paraformer-mt"}), audio_arg="dev")
-        self.assertFalse({"--core-name-decision", "--chunk-commit",
-                          "--precision-hotwords"} & set(para))
+        self.assertIn("--core-name-decision", para)
+        self.assertFalse({"--chunk-commit", "--precision-hotwords"} & set(para))
+        self.assertTrue({"--no-chunk-commit", "--no-precision-hotwords"} <= set(para))
 
     def test_translation_engine_none_when_translation_is_off(self):
         argv = config.build_backend_argv(
@@ -194,7 +195,8 @@ class ParityTests(unittest.TestCase):
         proc = subprocess.run(
             [sys.executable, str(ROOT / "live_interpreter_backend.py"),
              "--session-api", *args],
-            capture_output=True, text=True, timeout=120, cwd=str(ROOT))
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=120, cwd=str(ROOT))
         return json.loads(proc.stdout.strip().splitlines()[-1])
 
     def test_backend_bridge_returns_the_same_argv_as_the_module(self):
@@ -299,7 +301,8 @@ class CapabilityTests(unittest.TestCase):
         proc = subprocess.run(
             [sys.executable, str(ROOT / "live_interpreter_backend.py"),
              "--session-api", "schema"],
-            capture_output=True, text=True, timeout=120, cwd=str(ROOT))
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=120, cwd=str(ROOT))
         payload = json.loads(proc.stdout.strip().splitlines()[-1])
         self.assertIn("capabilities", payload)
         self.assertIn("local_engine", payload["capabilities"])
@@ -363,8 +366,23 @@ class CapabilityMatrixTests(unittest.TestCase):
             [sys.executable, str(ROOT / "live_interpreter.py"),
              "--asr-engine", "paraformer-mt", "--audio-device", "__missing__",
              "--chunk-commit", "--test-audio"],
-            capture_output=True, text=True, timeout=90, cwd=str(ROOT))
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=90, cwd=str(ROOT))
         self.assertIn("分块即时上屏", (result.stdout or "") + (result.stderr or ""))
+
+    def test_decision_can_be_disabled_via_argv(self):
+        normalized = config.normalize({"asr_engine": "qwen3.1-audio", "core_name_decision": False})
+        argv = config.build_backend_argv(normalized, audio_arg=config.LOOPBACK_DEVICE)
+        self.assertIn("--no-core-name-decision", argv)
+        self.assertNotIn("--core-name-decision", argv)
+
+    def test_non_qwen_engines_emit_no_spurious_chunk_or_precision_flags(self):
+        for engine in ("paraformer-mt", "local-asr"):
+            normalized = config.normalize({"asr_engine": engine})
+            argv = config.build_backend_argv(normalized, audio_arg=config.LOOPBACK_DEVICE)
+            self.assertIn("--no-chunk-commit", argv, engine)
+            self.assertIn("--no-precision-hotwords", argv, engine)
+            self.assertIn("--mt-model", argv, engine)
 
 
 class BackupChoiceTests(unittest.TestCase):
