@@ -2712,6 +2712,8 @@ def test_audio_device(audio_device: str, work_dir: Path, seconds: float = 3.0) -
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.communicate()
+                if sys.platform == "darwin":
+                    raise RuntimeError("应用音频采集超时，请检查「系统设置 → 隐私与安全性 → 屏幕与系统录音」权限并重试。")
                 raise RuntimeError("应用音频采集超时")
         finally:
             if child.poll() is None:
@@ -3756,7 +3758,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("Missing --audio-device. Run --list-devices first.", file=sys.stderr)
         return 2
     if args.test_audio:
-        rms, peak, path = test_audio_device(args.audio_device, args.work_dir)
+        try:
+            rms, peak, path = test_audio_device(args.audio_device, args.work_dir)
+        except RuntimeError as exc:
+            print(str(exc), flush=True)
+            return 3
         print(f"Audio test: rms={rms:.1f}, peak={peak}, file={path}", flush=True)
         if peak < args.min_audio_peak or rms < args.min_audio_rms:
             print(no_audio_hint(args.audio_device), flush=True)

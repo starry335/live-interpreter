@@ -1,6 +1,6 @@
 # Live Interpreter — 电脑画面和声音同声传译工具
 
-**v0.8.0**：推出 **Tauri v2 + `session_supervisor` Sidecar** 跨端统一现代桌面客户端（Windows / macOS 共用同一套 5 页侧栏 UI 与 Rust 原生壳），并引入 **版本升级配置自动回退默认（`SETTINGS_VERSION = 7`）**、主识别引擎精简（保留 **Qwen3.1** 与 **本地识别（Haas-ja v1.5）**，Paraformer 专注自动热备）、更新至 **Qwen3.1 ASR** 的收费对比表，以及全端 **+25% 宽屏字幕**（默认 `1350×260`）。默认配置为 **Qwen3.1** + **Paraformer 自动热备** + **`qwen3.8-max`**。[下载 v0.8.0 正式版](https://github.com/starry335/live-interpreter/releases/tag/v0.8.0) · [查看更新日志](RELEASE_NOTES.md)。
+**v0.8.1（macOS）/ v0.8.0（Windows）**：推出 **Tauri v2 + `session_supervisor` Sidecar** 跨端统一现代桌面客户端（Windows / macOS 共用同一套 5 页侧栏 UI 与 Rust 原生壳），并引入 **版本升级配置自动回退默认（`SETTINGS_VERSION = 7`）**、主识别引擎精简（保留 **Qwen3.1** 与 **本地识别（Haas-ja v1.5）**，Paraformer 专注自动热备）、更新至 **Qwen3.1 ASR** 的收费对比表，以及全端 **+25% 宽屏字幕**（默认 `1350×260`）。`v0.8.1` 补充了经过实机验证的 macOS 安装包并修复了系统音频采集静音、进程组回收与打包链路问题。默认配置为 **Qwen3.1** + **Paraformer 自动热备** + **`qwen3.8-max`**。[下载 macOS v0.8.1](https://github.com/starry335/live-interpreter/releases/tag/v0.8.1) · [下载 Windows v0.8.0](https://github.com/starry335/live-interpreter/releases/tag/v0.8.0) · [查看更新日志](RELEASE_NOTES.md)。
 
 本工具可采集电脑系统声音、单个应用音频或浏览器标签页音频，实时识别并翻译日语直播内容，把字幕输出到透明置顶浮窗、OBS 透明源或浏览器扩展中。支持 Windows（WASAPI Loopback / 单应用直采）与 macOS（CoreAudio Process Tap），双端共享统一现代桌面界面。
 
@@ -36,8 +36,8 @@
 
 ## Windows 便携版 / 安装版 & macOS 应用
 
-- **Windows（统一现代 UI 便携版）**：从 [GitHub 最新发行版](https://github.com/starry335/live-interpreter/releases/latest) 下载 `LiveInterpreter-v0.8.0-desktop-portable.zip` 解压后直接运行 `LiveInterpreter.exe`（基于 Windows 内置 WebView2 + Tauri v2）。自带后端运行时（`LiveInterpreterBackend.exe`）、透明字幕窗、单应用音频采集（`ProcessAudio.exe`）与浏览器扩展，无需安装 Python 或 FFmpeg。源码构建：`.\build_desktop_win.ps1`。
-- **macOS（14.2+）**：支持通过仓库根目录执行 `./build_desktop_mac.sh` 构建跨端统一 Tauri v2 应用包 `LiveInterpreter-v0.8.0-desktop-macOS-arm64.dmg`（内置 CoreAudio `ProcessAudio` 单应用采集与统一 `session_supervisor` 后端）；原 SwiftUI 构建脚本 `./build_mac.sh` 亦同步保留。
+- **Windows（统一现代 UI 便携版）**：从 [v0.8.0 发行版](https://github.com/starry335/live-interpreter/releases/tag/v0.8.0) 下载 `LiveInterpreter-v0.8.0-desktop-portable.zip` 解压后直接运行 `LiveInterpreter.exe`（基于 Windows 内置 WebView2 + Tauri v2）。自带后端运行时（`LiveInterpreterBackend.exe`）、透明字幕窗、单应用音频采集（`ProcessAudio.exe`）与浏览器扩展，无需安装 Python 或 FFmpeg。源码构建：`.\build_desktop_win.ps1`。
+- **macOS（14.2+ Apple Silicon）**：从 [v0.8.1 发行版](https://github.com/starry335/live-interpreter/releases/tag/v0.8.1) 下载 `LiveInterpreter-v0.8.1-desktop-macOS-arm64.dmg`，拖入「应用程序」即可运行（首次打开如遇系统拦截，请在「系统设置 → 隐私与安全性」点「仍要打开」或在终端执行 `xattr -dr com.apple.quarantine "/Applications/Live Interpreter.app"`）。源码构建：`./build_desktop_mac.sh`（正式发布包可加 `LIVE_INTERPRETER_RELEASE=1`）；原 SwiftUI 构建脚本 `./build_mac.sh` 亦同步保留。
 
 升级前请先停止同传并关闭旧版软件，免安装版完整解压到目录后启动即可；用户配置保留在系统应用数据目录（Windows `%LOCALAPPDATA%\LiveInterpreter\` / macOS `~/Library/Application Support/LiveInterpreter/`），升级不丢失配置与本地识别运行时；若本地配置落后于新版默认结构（`SETTINGS_VERSION = 7`），软件会自动将已下线引擎与旧版默认参数安全回退到新版默认。Edge/Chrome 扩展更新后请在扩展管理页重新加载并刷新视频标签页。
 

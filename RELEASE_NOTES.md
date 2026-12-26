@@ -1,3 +1,36 @@
+# Live Interpreter v0.8.1 — macOS 正式版发布与多项 macOS 实机问题修复
+
+本版为 **macOS 专项发布版**（仅包含 macOS Apple Silicon 安装包；Windows 用户请继续使用 `v0.8.0`），基于 macOS 真机直播实测修复了多处影响系统音频采集、后台进程回收、密钥状态识别、打包体积与构建链路的严重问题。
+
+## 修复与改进
+
+- **修复 macOS 默认系统音频采集静音（`macos/ProcessAudio.swift`）**：
+  - `runTapCapture` 曾将 `tapDescription.isExclusive` 强制改写为 `false`，导致 `CATapDescription(stereoGlobalTapButExcludeProcesses:)` 全局系统音频采集模式（`默认电脑声音 (macOS 系统音频)`）始终输出静音；移除该覆盖后系统全局采集与单应用采集均恢复正常。
+- **修复 macOS 停止同传后子进程残留（`session_supervisor.py`）**：
+  - 修复 POSIX 环境下 `Session._reap_group()` 在根进程退出后调用 `os.getpgid(pid)` 触发 `ProcessLookupError` 的问题，改为在会话启动时记录进程组 ID 并安全回收整个进程组；补充 `SIGTERM` 清理钩子，确保停止同传或退出应用时 `ProcessAudio` / `SubtitleOverlay` 与后端进程树无残留。
+- **修复旧版 `dev-file` 密钥状态误报与测试音量报错提示（`session_supervisor.py` / `live_interpreter.py`）**：
+  - macOS 下不再将旧 SwiftUI 开发版遗留的 `dev-file` 或跨平台 `dpapi:` 标记误判为已配置 API Key，避免界面显示已配置但启动报错；`--test-audio` 超时或权限失败时直接输出可读中文提示，不再暴露原始 `fatal_error` JSON。
+- **修复 macOS Tauri 打包与后端精简（`LiveInterpreterBackendMac.spec` / `pyinstaller_local_runtime.py` / `build_desktop_mac.sh`）**：
+  - 补齐 `LiveInterpreterBackendMac.spec` 中 v0.8 新增模块并排除 `numpy`/`soundfile`/`sentencepiece`/`safetensors`，修复 `pyinstaller_local_runtime` 探针污染 `sys.path` 导致本地运行时包被误打进主包的问题，macOS 安装包体积压缩至约 14 MB。
+  - 修复 `build_desktop_mac.sh` 可执行权限，导出 `SDKROOT` 避免新 Beta SDK 导致 Rust/Clang 链接失败，补充 `NSAppTransportSecurity`（`NSAllowsLocalNetworking`）与 `LIVE_INTERPRETER_RELEASE=1` 正式包签名路径。
+- **修复「备用识别」下拉选择「无」回弹（`desktop/src/components/AudioEngineView.tsx`）**：
+  - 下拉框选择「无」时直接关闭 `asr_backup`，不再自动弹回默认备用引擎。
+
+## macOS 真机实测验证
+
+已在 macOS (Apple Silicon) 配合 Chrome 梦限大直播实际音频完成端到端实测，确认以下组合及功能正常：
+- `Qwen3.1` + `Paraformer` 热备 + `qwen3.8-max`（含热词、专名判定、透明浮窗）
+- `Qwen3.1` + `本地识别` 热备 + `qwen-mt-flash`
+- `Qwen3.1` + 无热备 + `deepseek-v4.1-flash-1214`
+- `本地识别（Haas-ja v1.5）` + `qwen3.8-flash` 与纯离线无翻译模式
+- macOS 单应用音频采集（Google Chrome）与系统全局音频采集（`默认电脑声音 (macOS 系统音频)`）
+
+## 交付文件
+
+- macOS (Apple Silicon arm64)：`LiveInterpreter-v0.8.1-desktop-macOS-arm64.dmg`、`SHA256SUMS-v0.8.1.txt`
+
+---
+
 # Live Interpreter v0.8.0 — 跨端统一现代 UI（Tauri v2）与 +25% 宽屏字幕
 
 本版落地 **Tauri v2 + `session_supervisor` Sidecar** 跨端统一桌面客户端（一次实现、Windows / macOS 同步共享），将 Windows 界面全面拉齐至 macOS 现代五页侧栏质感；同时响应用户反馈，将各端字幕显示区域默认宽度与单屏字数容量统一扩宽 **+25%**，显著减少长句换行。

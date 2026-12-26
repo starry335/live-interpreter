@@ -1,6 +1,6 @@
 [package]
 name = "live-interpreter-desktop"
-version = "0.8.0"
+version = "0.8.1"
 description = "Live Interpreter — Cross-platform real-time subtitle translator"
 authors = ["Live Interpreter Contributors"]
 edition = "2021"
