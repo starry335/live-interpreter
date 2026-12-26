@@ -5,7 +5,7 @@ Why this exists
 Today the UI *is* the process manager: the Tk launcher and the SwiftUI app each
 spawn ``live_interpreter.py`` with a hand-built command line, tail its stdout for
 logs, and poll its ``/events`` port.  That is why both had to know the flag grid,
-and why a third UI (the planned web frontend) would need a fourth copy.
+and why a unified cross-platform UI (Tauri v2) needs a single backend API.
 
 The supervisor moves that responsibility behind a local HTTP API:
 
@@ -17,43 +17,140 @@ it cannot disagree with another UI about how one is spawned.
 Safety
 ------
 * Binds the loopback interface only.
+* Strict CORS allowlist limited to local Tauri/dev WebView origins.
 * Mutating requests need the session token, which is written to a 0600 file next
-  to the settings.  Read-only GETs are allowed so a local page can poll status.
-* The child inherits a scrubbed environment: no API key unless the request asks
-  for a session that needs one, and never in a log line.
+  to the settings.  Read-only GETs are allowed so the local WebView can poll.
+* The API key is write-only through ``POST /api/api-key`` (encrypted via Windows
+  DPAPI or macOS Keychain) and is never returned in plaintext or logged.
+* The child inherits a scrubbed environment: no API key unless starting a real
+  session that needs one, and never in a log line.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
+import re
 import secrets
 import signal
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import hotwords
 import launcher_settings
+import overlay_style
 import session_config
+import subtitle_appearance
 
+APP_VERSION = "0.8.0"
 LOOPBACK = "127.0.0.1"
 DEFAULT_PORT = 8791
 TOKEN_FILENAME = "supervisor.token"
 MAX_LOG_LINES = 2000
 STOP_TIMEOUT = 8.0
 
+MODEL_PRICING_URL = "https://help.aliyun.com/zh/model-studio/model-pricing"
+
+# Single source of truth for MT pricing comparison (CNY / 1M tokens, Beijing,
+# checked 2026-12-26; 887 s reference sample: 9,390 input / 2,008 output).
+MT_PRICES: Tuple[Dict[str, object], ...] = (
+    {"id": "qwen-mt-lite", "model": "qwen-mt-lite", "label": "qwen-mt-lite",
+     "input_price": 0.60, "output_price": 1.60, "input_tokens": 9390, "output_tokens": 2008},
+    {"id": "qwen-mt-flash", "model": "qwen-mt-flash", "label": "qwen-mt-flash",
+     "input_price": 0.70, "output_price": 1.95, "input_tokens": 9390, "output_tokens": 2008},
+    {"id": "qwen-mt-plus", "model": "qwen-mt-plus", "label": "qwen-mt-plus",
+     "input_price": 1.80, "output_price": 5.40, "input_tokens": 9390, "output_tokens": 2008},
+    {"id": "qwen3.8-flash", "model": "qwen3.8-flash", "label": "qwen3.8-flash",
+     "input_price": 0.80, "output_price": 2.70, "input_tokens": 9390, "output_tokens": 2008},
+    {"id": "qwen3.8-max", "model": "qwen3.8-max", "label": "qwen3.8-max",
+     "input_price": 12.00, "output_price": 36.00, "input_tokens": 9390, "output_tokens": 2008},
+    {"id": "deepseek-busy", "model": "deepseek-v4.1-flash-1214",
+     "label": "deepseek-v4.1-flash-1214（忙时）",
+     "input_price": 2.00, "output_price": 8.00, "input_tokens": 9390, "output_tokens": 2008},
+    {"id": "deepseek-idle", "model": "deepseek-v4.1-flash-1214",
+     "label": "deepseek-v4.1-flash-1214（闲时）",
+     "input_price": 1.00, "output_price": 4.00, "input_tokens": 9390, "output_tokens": 2008},
+)
+
+MT_MODELS: Tuple[str, ...] = (
+    "qwen3.8-max",
+    "qwen3.8-flash",
+    "qwen-mt-plus",
+    "qwen-mt-flash",
+    "qwen-mt-lite",
+    "deepseek-v4.1-flash-1214",
+)
+
+MEMBER_COLOR_PRESETS: Tuple[Dict[str, object], ...] = (
+    {"id": "default", "label": "默认（白色）", "short_label": "默认", "hex": "#FFFFFF", "gradient": False, "role": "通用"},
+    {"id": "arale", "label": "阿拉蕾", "short_label": "阿拉蕾", "hex": "#FFEE55", "gradient": False, "role": "仲町あられ"},
+    {"id": "miyako", "label": "藤都子", "short_label": "藤都子", "hex": "#9977CC", "gradient": False, "role": "藤都子"},
+    {"id": "nonoka", "label": "野乃花", "short_label": "野乃花", "hex": "#FFBBCC", "gradient": False, "role": "宮永ののか"},
+    {"id": "yuno", "label": "由乃", "short_label": "由乃", "hex": "#EE5577", "gradient": False, "role": "千石ユノ"},
+    {"id": "ritsu", "label": "律", "short_label": "律", "hex": "#4477CC", "gradient": False, "role": "峰月律"},
+    {"id": "gradient", "label": overlay_style.GRADIENT_LABEL, "short_label": "梦限大",
+     "hex": overlay_style.GRADIENT_START, "gradient": True, "role": "团色"},
+)
+
+HOTWORD_SECTION_ORDER: Tuple[str, ...] = (
+    "hotwords", "aliases", "asr", "asr-warm", "forbidden"
+)
+
+ALLOWED_CORS_ORIGINS = frozenset({
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "tauri://localhost",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:1420",
+    "http://127.0.0.1:1420",
+})
+
 
 class SupervisorError(RuntimeError):
     """A request the supervisor refuses; the message is user-facing."""
 
 
-# -- settings -----------------------------------------------------------------
+# -- paths & settings ---------------------------------------------------------
 def settings_path() -> Path:
     return launcher_settings.app_data_dir() / "settings.json"
+
+
+def appearance_path() -> Path:
+    return launcher_settings.app_data_dir() / subtitle_appearance.FILENAME
+
+
+def custom_hotwords_path() -> Path:
+    return launcher_settings.app_data_dir() / "hotwords_custom.txt"
+
+
+def default_work_dir() -> Path:
+    return launcher_settings.app_data_dir() / "runtime"
+
+
+def locate_extension_dir() -> Optional[Path]:
+    candidates: List[Path] = []
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        candidates.extend([
+            exe_dir.parent / "edge_extension",
+            exe_dir / "edge_extension",
+            exe_dir.parent / "Resources" / "edge_extension",
+        ])
+    here = Path(__file__).resolve().parent
+    candidates.extend([here / "edge_extension", here.parent / "edge_extension"])
+    for cand in candidates:
+        if cand.is_dir():
+            return cand
+    return None
 
 
 def load_settings(platform: Optional[str] = None) -> Dict[str, object]:
@@ -77,6 +174,148 @@ def save_settings(values: Dict[str, object]) -> Dict[str, object]:
     document.setdefault("settings_version", 6)
     launcher_settings.save(settings_path(), document)
     return session_config.coerce_settings(document)
+
+
+def api_key_status(path: Optional[Path] = None) -> Dict[str, object]:
+    """Report whether an API key is configured without ever returning plaintext."""
+    try:
+        document = launcher_settings.load(path or settings_path())
+    except Exception:
+        document = {}
+    blob = str(document.get("api_key_dpapi") or "").strip()
+    if blob.startswith("dpapi:"):
+        return {"configured": True, "storage": "dpapi"}
+    if blob.startswith("keychain:"):
+        return {"configured": True, "storage": "keychain"}
+    if blob:
+        return {"configured": True, "storage": "stored"}
+    if os.environ.get("DASHSCOPE_API_KEY", "").strip():
+        return {"configured": True, "storage": "env"}
+    return {"configured": False, "storage": "none"}
+
+
+def store_api_key(api_key: str, path: Optional[Path] = None) -> Dict[str, object]:
+    """Encrypt and store the API key using OS-native DPAPI/Keychain."""
+    target = path or settings_path()
+    try:
+        document = launcher_settings.load(target)
+    except Exception:
+        document = {}
+    cleaned = str(api_key or "").strip()
+    protected = launcher_settings.protect_api_key(cleaned)
+    document["api_key_dpapi"] = protected
+    document.setdefault("settings_version", 6)
+    launcher_settings.save(target, document)
+    return api_key_status(target)
+
+
+def load_plaintext_api_key(path: Optional[Path] = None) -> str:
+    """Decrypt the stored API key on demand when starting a live session."""
+    try:
+        document = launcher_settings.load(path or settings_path())
+    except Exception:
+        document = {}
+    blob = str(document.get("api_key_dpapi") or "").strip()
+    if blob:
+        try:
+            key = launcher_settings.unprotect_api_key(blob).strip()
+            if key:
+                return key
+        except Exception as exc:
+            raise SupervisorError(
+                f"无法解密本机保存的 API Key（{exc}），请在「音频与引擎」重新填写一次。"
+            ) from exc
+    return os.environ.get("DASHSCOPE_API_KEY", "").strip()
+
+
+# -- appearance ---------------------------------------------------------------
+def _appearance_from_settings(settings: Dict[str, object],
+                              base: Optional[Dict[str, object]] = None) -> Dict[str, object]:
+    data = dict(base or subtitle_appearance.DEFAULTS)
+    color_label = str(settings.get("overlay_color") or "")
+    if color_label == overlay_style.GRADIENT_LABEL:
+        data["overlay_color"] = "#FFFFFF"
+        data["overlay_style"] = "gradient"
+    elif color_label:
+        data["overlay_color"] = overlay_style.normalize(color_label)
+        data["overlay_style"] = "solid"
+    font_label = str(settings.get("overlay_font") or "")
+    if font_label:
+        data["overlay_font"] = overlay_style.resolve_font_for_platform(font_label)
+    if settings.get("overlay_font_size"):
+        data["overlay_font_size"] = settings["overlay_font_size"]
+    if settings.get("overlay_hold_seconds"):
+        data["overlay_hold_seconds"] = settings["overlay_hold_seconds"]
+    if "overlay_show_source" in settings:
+        data["overlay_show_source"] = bool(settings["overlay_show_source"])
+    return subtitle_appearance.normalize(data)
+
+
+def load_appearance(settings: Dict[str, object], path: Optional[Path] = None) -> Dict[str, object]:
+    if path is not None and path.exists():
+        loaded = subtitle_appearance.load(path)
+        return _appearance_from_settings(settings, loaded)
+    return _appearance_from_settings(settings, {**subtitle_appearance.DEFAULTS, "caption_opacity": 0})
+
+
+def save_appearance(data: Dict[str, object], path: Optional[Path] = None) -> Dict[str, object]:
+    normalized = subtitle_appearance.normalize(data)
+    if path is not None:
+        subtitle_appearance.save(path, normalized)
+    return normalized
+
+
+# -- hotwords 5-section parser/writer ----------------------------------------
+def parse_hotword_sections(text: str) -> Dict[str, str]:
+    buckets: Dict[str, List[str]] = {sec: [] for sec in HOTWORD_SECTION_ORDER}
+    current = "hotwords"
+    for raw_line in text.splitlines():
+        trimmed = raw_line.strip()
+        if trimmed.startswith("[") and trimmed.endswith("]"):
+            sec = trimmed[1:-1].strip().lower()
+            if sec in buckets:
+                current = sec
+            continue
+        if not trimmed or trimmed.startswith("#"):
+            continue
+        if trimmed.startswith("!"):
+            buckets["forbidden"].append(trimmed[1:].strip())
+        elif trimmed.startswith("~"):
+            buckets["aliases"].append(trimmed[1:].strip())
+        else:
+            buckets[current].append(trimmed)
+    return {sec: "\n".join(lines) for sec, lines in buckets.items()}
+
+
+def format_hotword_sections(sections: Dict[str, object]) -> str:
+    output = ["# Live Interpreter custom hotwords"]
+    for sec in HOTWORD_SECTION_ORDER:
+        raw = str(sections.get(sec) or "")
+        lines = [
+            line.strip()
+            for line in raw.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        if lines:
+            output.append(f"[{sec}]")
+            output.extend(lines)
+    return "\n".join(output) + "\n"
+
+
+def resolve_editor_hotwords_source(settings: Dict[str, object],
+                                   custom_path: Optional[Path] = None) -> Optional[Path]:
+    external = str(settings.get("hotwords") or "").strip()
+    if external:
+        path = Path(external).expanduser()
+        if path.is_file():
+            return path
+    custom = custom_path or custom_hotwords_path()
+    if custom.is_file():
+        return custom
+    builtin = hotwords.builtin_path()
+    if builtin and builtin.is_file():
+        return builtin
+    return None
 
 
 # -- token --------------------------------------------------------------------
@@ -103,6 +342,15 @@ def ensure_token(path: Optional[Path] = None) -> str:
 
 
 # -- session process ----------------------------------------------------------
+def _child_creation_flags() -> int:
+    if os.name != "nt":
+        return 0
+    flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    if getattr(sys, "frozen", False):
+        flags |= getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return flags
+
+
 def _attach_windows_job(pid: int) -> Optional[int]:
     """Bind a child process to a Job Object that kills its whole tree on close."""
     if os.name != "nt" or not pid:
@@ -220,9 +468,33 @@ class Session:
     def running(self) -> bool:
         return self.process.poll() is None
 
+    def _request_graceful_shutdown(self) -> None:
+        if not self.port:
+            return
+        try:
+            port_num = int(self.port)
+        except ValueError:
+            return
+        if not 1 <= port_num <= 65535:
+            return
+        req = urllib.request.Request(
+            f"http://{LOOPBACK}:{port_num}/shutdown",
+            method="POST",
+            data=b"",
+            headers={"X-Live-Interpreter": "edge-extension"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=1.0):
+                pass
+            self.process.wait(timeout=1.5)
+        except Exception:
+            pass
+
     def stop(self, timeout: float = STOP_TIMEOUT) -> None:
         job_handle = getattr(self, "_job_handle", None)
         self._job_handle = None
+        if self.process.poll() is None:
+            self._request_graceful_shutdown()
         if self.process.poll() is None:
             try:
                 if self.process.stdin:
@@ -232,9 +504,6 @@ class Session:
             if os.name == "nt":
                 # On Windows, kill the process tree while the root PID is still
                 # alive; once the parent exits, ``taskkill /T`` loses the tree.
-                # Run both taskkill /T (covers children spawned before job
-                # assignment) and Job Object termination (covers descendants
-                # whose parent already exited).
                 self._reap_group()
                 if job_handle:
                     _close_windows_job(job_handle, terminate=True)
@@ -264,23 +533,18 @@ class Session:
         self._reap_group()
 
     def _reap_group(self) -> None:
-        """Take the capture helpers down with the session.
-
-        ``start_new_session`` gives the backend its own group; killing the group
-        guarantees the ProcessAudio taps go away even when the backend leaves
-        them behind.
-        """
+        """Take the capture helpers down with the session."""
         pid = getattr(self.process, "pid", 0)
         if os.name == "nt":
-            # Windows has no process groups: /T kills the whole tree instead.
             if pid:
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               check=False)
+                subprocess.run(
+                    ["taskkill", "/T", "/F", "/PID", str(pid)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    check=False,
+                )
             return
-        if os.name != "posix":
-            return
-        if not pid:
+        if os.name != "posix" or not pid:
             return
         try:
             os.killpg(os.getpgid(pid), signal.SIGTERM)
@@ -293,23 +557,65 @@ class Session:
             pass
 
 
-def audio_sources(platform: str) -> Dict[str, object]:
-    """Audio inputs a frontend may offer, in one platform-neutral shape.
+def _list_ffmpeg_audio_devices(platform: str) -> List[str]:
+    """Enumerate platform audio devices (DirectShow / AVFoundation) via FFmpeg."""
+    try:
+        import live_interpreter
+        ffmpeg = live_interpreter.FFMPEG
+    except Exception:
+        return []
+    if not ffmpeg.exists():
+        return []
+    if platform == "darwin":
+        try:
+            return [name for _, name in live_interpreter._list_avfoundation_audio_devices()]
+        except Exception:
+            return []
+    if platform == "win32":
+        try:
+            proc = subprocess.run(
+                [str(ffmpeg), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                timeout=4,
+            )
+            text = proc.stdout.decode("utf-8", errors="replace")
+        except Exception:
+            return []
+        devices: List[str] = []
+        in_audio = False
+        for line in text.splitlines():
+            if "(audio)" in line:
+                match = re.search(r'"([^"]+)"\s+\(audio\)', line)
+                if match and match.group(1) not in devices:
+                    devices.append(match.group(1))
+                continue
+            if "DirectShow audio devices" in line:
+                in_audio = True
+                continue
+            if "DirectShow video devices" in line:
+                in_audio = False
+                continue
+            if in_audio and "Alternative name" not in line:
+                match = re.search(r'"([^"]+)"', line)
+                if match and match.group(1) not in devices:
+                    devices.append(match.group(1))
+        return devices
+    return []
 
-    A frontend never builds a device string itself: the labels and the raw
-    values come from here, so the web UI, the macOS app and the Tk launcher
-    cannot drift apart on what `audio_device` means.
-    """
+
+def audio_sources(platform: Optional[str]) -> Dict[str, object]:
+    """Audio inputs a frontend may offer, in one platform-neutral shape."""
+    resolved_platform = platform or sys.platform
     out: Dict[str, object] = {
-        "loopback": {"label": session_config.loopback_label(platform),
+        "loopback": {"label": session_config.loopback_label(resolved_platform),
                      "value": session_config.LOOPBACK_DEVICE},
-        "browser": {"label": session_config.edge_tab_label(platform),
+        "browser": {"label": session_config.edge_tab_label(resolved_platform),
                     "value": session_config.EDGE_TAB_DEVICE},
+        "devices": _list_ffmpeg_audio_devices(resolved_platform),
         "apps": [],
     }
-    # ``platform`` is None when the supervisor uses its default, which is the
-    # current machine; comparing it to "darwin" directly hid every app.
-    if (platform or sys.platform) not in ("darwin", "win32"):
+    if resolved_platform not in ("darwin", "win32"):
         return out
     try:
         import live_interpreter  # local import: the path is platform specific
@@ -321,20 +627,27 @@ def audio_sources(platform: str) -> Dict[str, object]:
         out["error"] = f"找不到 {helper.name}，无法枚举应用音频。"
         return out
     try:
-        completed = subprocess.run([str(helper), "--list"], capture_output=True,
-                                   text=True, encoding="utf-8", errors="replace", timeout=5)
+        completed = subprocess.run(
+            [str(helper), "--list"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+            timeout=5,
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         out["error"] = f"{type(exc).__name__}: {exc}"[:200]
         return out
     if completed.returncode != 0:
         out["error"] = (completed.stderr or "").strip()[:200] or "应用列表命令失败"
         return out
+    self_pid = str(os.getpid())
     apps = []
     for line in (completed.stdout or "").splitlines():
         parts = line.split("\t")
         if len(parts) < 4:
             continue
         pid, created, name, title = parts[0].strip(), parts[1].strip(), parts[2], "\t".join(parts[3:])
+        if pid == self_pid:
+            continue
         try:
             int(pid)
         except ValueError:
@@ -343,45 +656,173 @@ def audio_sources(platform: str) -> Dict[str, object]:
             "label": f"应用音频 · {name} (PID {pid})",
             "value": f"应用音频 [{pid}:{created}] {name}",
             "pid": pid,
+            "created": created,
             "name": name,
             "title": title[:120],
             "playing": ("🔊" in title) or ("正在播放" in title),
         })
+    apps.sort(key=lambda item: (not bool(item["playing"]), str(item["name"]).lower()))
     out["apps"] = apps
     return out
 
 
-class Supervisor:
-    """Owns settings, the running session and the log ring buffer."""
+def resolve_audio_argument(device: str, platform: Optional[str] = None) -> Tuple[str, Optional[str]]:
+    """Resolve UI device string into the backend ``--audio-device`` argument.
 
-    def __init__(self, command_builder: Optional[Callable[[Dict[str, object]], List[str]]] = None,
+    Handles platform loopback/browser labels, raw single-app specs
+    (``应用音频 [pid:created] name``), and display labels
+    (``应用音频 · name (PID pid)``) by matching against live processes.
+    """
+    text = str(device or "").strip()
+    if text.startswith("应用音频 ["):
+        return text, None
+    if text.startswith("应用音频") and "PID " in text:
+        match = re.search(r"PID\s+(\d+)", text)
+        pid = match.group(1) if match else ""
+        sources = audio_sources(platform)
+        for app in sources.get("apps", []):  # type: ignore[union-attr]
+            if app.get("label") == text or (pid and str(app.get("pid")) == pid):
+                return str(app["value"]), None
+        return (
+            session_config.LOOPBACK_DEVICE,
+            f"上次单独采集的应用（PID {pid or '?'}）已不在运行，已自动回退到系统音频。",
+        )
+    return session_config.audio_device_argument(text, platform), None
+
+
+def _classify_log_level(line: str) -> str:
+    upper = line.upper()
+    if "ERROR" in upper or "TRACEBACK" in upper or " 401" in line or "失败" in line:
+        return "error"
+    if "WARN" in upper or "重试" in line or "重连" in line or "回退" in line:
+        return "warning"
+    return "info"
+
+
+class Supervisor:
+    """Owns settings, appearance, hotwords, preview, live session and logs."""
+
+    def __init__(self, command_builder: Optional[Callable[[session_config.Normalized], List[str]]] = None,
                  platform: Optional[str] = None,
                  settings_loader: Optional[Callable[[], Dict[str, object]]] = None,
                  settings_saver: Optional[Callable[[Dict[str, object]], Dict[str, object]]] = None,
-                 capability: Optional[Callable[[], Tuple[bool, str]]] = None) -> None:
+                 capability: Optional[Callable[[], Tuple[bool, str]]] = None,
+                 api_key_loader: Optional[Callable[[], str]] = None,
+                 api_key_saver: Optional[Callable[[str], Dict[str, object]]] = None,
+                 api_key_status_fn: Optional[Callable[[], Dict[str, object]]] = None,
+                 require_api_key: Optional[bool] = None,
+                 appearance_file: Optional[Path] = None,
+                 custom_hotwords_file: Optional[Path] = None) -> None:
         self.platform = platform
         self._build_command = command_builder or build_child_command
-        # Injectable so a test (or a source run under a different interpreter)
-        # can describe the machine without touching the real app-data layout.
+        self._custom_command_builder = command_builder is not None
         self._capability = capability or session_config.local_engine_available
         self._load = settings_loader or (lambda: load_settings(self.platform))
         self._save = settings_saver or save_settings
+        self._load_api_key = api_key_loader or load_plaintext_api_key
+        self._save_api_key = api_key_saver or store_api_key
+        self._api_key_status = api_key_status_fn or api_key_status
+        # Only enforce API key when launching the real backend (not mock test children).
+        self._require_api_key = (not self._custom_command_builder) if require_api_key is None else bool(require_api_key)
+        self._appearance_file: Optional[Path] = (
+            appearance_file if appearance_file is not None
+            else (appearance_path() if settings_saver is None else None)
+        )
+        self._custom_hotwords_file = custom_hotwords_file or custom_hotwords_path()
         self.settings: Dict[str, object] = self._load()
+        self.appearance: Dict[str, object] = load_appearance(self.settings, self._appearance_file)
         self.session: Optional[Session] = None
+        self.preview_session: Optional[Session] = None
         self._logs: List[str] = []
+        self._log_entries: List[Dict[str, object]] = []
         self._log_seq = 0
         self._lock = threading.RLock()
         self._readers: List[threading.Thread] = []
         self.last_error = ""
 
-    # -- state ---------------------------------------------------------------
+    # -- internal logging ----------------------------------------------------
+    def append_log(self, message: str, level: Optional[str] = None) -> None:
+        text = str(message or "").rstrip()
+        if not text:
+            return
+        ts = datetime.datetime.now().strftime("%H:%M:%S")
+        lvl = level or _classify_log_level(text)
+        with self._lock:
+            self._log_seq += 1
+            self._logs.append(text)
+            self._log_entries.append({
+                "seq": self._log_seq,
+                "timestamp": ts,
+                "message": text,
+                "level": lvl,
+            })
+            if len(self._logs) > MAX_LOG_LINES:
+                excess = len(self._logs) - MAX_LOG_LINES
+                del self._logs[:excess]
+                del self._log_entries[:excess]
+
+    def clear_logs(self) -> Dict[str, object]:
+        with self._lock:
+            self._logs.clear()
+            self._log_entries.clear()
+            return {"ok": True, "next": self._log_seq}
+
+    # -- metadata & state ----------------------------------------------------
+    def active_work_dir(self) -> Path:
+        raw = str(self.settings.get("work_dir") or "").strip()
+        target = Path(raw).expanduser() if raw else default_work_dir()
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        return target
+
+    def meta(self) -> Dict[str, object]:
+        resolved_platform = self.platform or sys.platform
+        available, reason = self.capability()
+        font_options = [
+            {"label": label, "family": family}
+            for label, family in (
+                overlay_style.MACOS_FONT_OPTIONS
+                if resolved_platform == "darwin"
+                else overlay_style.OVERLAY_FONT_OPTIONS
+            )
+        ]
+        ext_dir = locate_extension_dir()
+        import local_asr_download
+        model_path = launcher_settings.app_data_dir() / "models" / local_asr_download.MODEL_FILENAME
+        return {
+            "app_version": APP_VERSION,
+            "platform": resolved_platform,
+            "app_data_dir": str(launcher_settings.app_data_dir()),
+            "work_dir": str(self.active_work_dir()),
+            "extension_dir": str(ext_dir) if ext_dir else "",
+            "local_model_path": str(model_path),
+            "local_engine_ready": available,
+            "local_engine_reason": reason,
+            "font_options": font_options,
+            "color_presets": list(MEMBER_COLOR_PRESETS),
+            "mt_models": list(MT_MODELS),
+            "mt_prices": list(MT_PRICES),
+            "pricing_url": MODEL_PRICING_URL,
+            "overlay_modes": [
+                {"label": label, "value": value}
+                for label, value in session_config.OVERLAY_MODE_LABELS
+            ],
+        }
+
     def status(self) -> Dict[str, object]:
         with self._lock:
             session = self.session
             running = bool(session and session.running)
+            preview = self.preview_session
+            preview_running = bool(preview and preview.running)
+            if preview is not None and not preview_running:
+                self.preview_session = None
             return {
                 "service": "live-interpreter-supervisor",
                 "api_version": 1,
+                "app_version": APP_VERSION,
                 "state": "running" if running else "idle",
                 "pid": session.process.pid if running and session else None,
                 "port": session.port if running and session else "",
@@ -389,6 +830,8 @@ class Supervisor:
                 "last_error": self.last_error,
                 "engine": self.settings.get("asr_engine", ""),
                 "backup_engine": self.settings.get("asr_backup_engine", ""),
+                "preview_running": preview_running,
+                "api_key_configured": bool(self._api_key_status().get("configured")),
             }
 
     def capability(self) -> Tuple[bool, str]:
@@ -400,7 +843,24 @@ class Supervisor:
     def notes_for(self, settings: Dict[str, object]) -> List[str]:
         return session_config.normalize(settings, self.platform).notes
 
-    # -- settings ------------------------------------------------------------
+    # -- API key -------------------------------------------------------------
+    def get_api_key_status(self) -> Dict[str, object]:
+        return self._api_key_status()
+
+    def set_api_key(self, api_key: str) -> Dict[str, object]:
+        cleaned = str(api_key or "").strip()
+        try:
+            status = self._save_api_key(cleaned)
+        except OSError as exc:
+            raise SupervisorError(str(exc)) from exc
+        if cleaned:
+            storage_name = "Windows DPAPI" if os.name == "nt" else "macOS 钥匙串"
+            self.append_log(f"已加密保存阿里云百炼 API Key（{storage_name}）。", level="info")
+        else:
+            self.append_log("已清除已保存的阿里云百炼 API Key。", level="info")
+        return status
+
+    # -- settings & appearance -----------------------------------------------
     def update_settings(self, patch: Dict[str, object]) -> Dict[str, object]:
         merged = dict(self.settings)
         merged.update(patch)
@@ -409,13 +869,235 @@ class Supervisor:
             raise SupervisorError("；".join(normalized.errors))
         with self._lock:
             self.settings = self._save(normalized.settings)
+            if any(k in patch for k in (
+                "overlay_color", "overlay_font", "overlay_font_size",
+                "overlay_hold_seconds", "overlay_show_source",
+            )):
+                self.appearance = save_appearance(
+                    _appearance_from_settings(self.settings, self.appearance),
+                    self._appearance_file,
+                )
         return {"settings": self.settings, "notes": normalized.notes,
-                "flags": session_config.flag_eligibility(self.settings)}
+                "flags": session_config.flag_eligibility(self.settings),
+                "appearance": self.appearance}
+
+    def get_appearance(self) -> Dict[str, object]:
+        with self._lock:
+            self.appearance = load_appearance(self.settings, self._appearance_file)
+            return dict(self.appearance)
+
+    def update_appearance(self, patch: Dict[str, object]) -> Dict[str, object]:
+        with self._lock:
+            merged = dict(self.appearance)
+            merged.update(patch)
+            self.appearance = save_appearance(merged, self._appearance_file)
+            settings_patch: Dict[str, object] = {}
+            if "overlay_font_size" in patch:
+                settings_patch["overlay_font_size"] = str(self.appearance["overlay_font_size"])
+            if "overlay_hold_seconds" in patch:
+                settings_patch["overlay_hold_seconds"] = str(self.appearance["overlay_hold_seconds"])
+            if "overlay_show_source" in patch:
+                settings_patch["overlay_show_source"] = bool(self.appearance["overlay_show_source"])
+            if settings_patch:
+                merged_settings = dict(self.settings)
+                merged_settings.update(settings_patch)
+                normalized = session_config.normalize(merged_settings, self.platform)
+                if normalized.ok:
+                    self.settings = self._save(normalized.settings)
+            return {"appearance": dict(self.appearance), "settings": dict(self.settings)}
+
+    def reset_appearance(self) -> Dict[str, object]:
+        resolved_platform = self.platform or sys.platform
+        default_font = (
+            overlay_style.MACOS_FONT_OPTIONS[0][0]
+            if resolved_platform == "darwin"
+            else overlay_style.OVERLAY_FONT_OPTIONS[0][0]
+        )
+        default_app = dict(subtitle_appearance.DEFAULTS)
+        default_app.update({
+            "caption_opacity": 0,
+            "overlay_font_size": 32,
+            "overlay_hold_seconds": 8,
+            "overlay_show_source": False,
+            "overlay_color": "#FFFFFF",
+            "overlay_style": "solid",
+            "overlay_font": overlay_style.resolve_font_for_platform(default_font),
+        })
+        with self._lock:
+            self.appearance = save_appearance(default_app, self._appearance_file)
+            merged_settings = dict(self.settings)
+            merged_settings.update({
+                "overlay_color": overlay_style.DEFAULT_LABEL,
+                "overlay_font": default_font,
+                "overlay_font_size": "32",
+                "overlay_hold_seconds": "8",
+                "overlay_geometry": str(session_config.SETTINGS["overlay_geometry"].default),
+                "overlay_show_source": False,
+            })
+            normalized = session_config.normalize(merged_settings, self.platform)
+            if normalized.ok:
+                self.settings = self._save(normalized.settings)
+        self.append_log("已恢复默认字幕外观。", level="info")
+        return {"appearance": dict(self.appearance), "settings": dict(self.settings)}
+
+    # -- hotwords editor -----------------------------------------------------
+    def get_hotwords(self) -> Dict[str, object]:
+        source = resolve_editor_hotwords_source(self.settings, self._custom_hotwords_file)
+        if source is None:
+            return {
+                "source": "",
+                "custom_path": str(self._custom_hotwords_file),
+                "is_custom": False,
+                "sections": {sec: "" for sec in HOTWORD_SECTION_ORDER},
+            }
+        try:
+            text = source.read_text(encoding="utf-8-sig")
+        except OSError as exc:
+            raise SupervisorError(f"无法读取词表文件：{exc}") from exc
+        return {
+            "source": str(source),
+            "custom_path": str(self._custom_hotwords_file),
+            "is_custom": source.resolve() == self._custom_hotwords_file.resolve(),
+            "sections": parse_hotword_sections(text),
+        }
+
+    def save_hotwords(self, sections: Dict[str, object]) -> Dict[str, object]:
+        with self._lock:
+            if self.session is not None and self.session.running:
+                raise SupervisorError("同传正在运行，请先停止后再保存个人词表。")
+        content = format_hotword_sections(sections)
+        try:
+            self._custom_hotwords_file.parent.mkdir(parents=True, exist_ok=True)
+            self._custom_hotwords_file.write_text(content, encoding="utf-8")
+        except OSError as exc:
+            raise SupervisorError(f"保存热词表失败：{exc}") from exc
+        self.update_settings({"hotwords": str(self._custom_hotwords_file)})
+        self.append_log(f"个人热词表已保存到：{self._custom_hotwords_file}", level="info")
+        return self.get_hotwords()
+
+    def clear_external_hotwords(self) -> Dict[str, object]:
+        self.update_settings({"hotwords": ""})
+        self.append_log("已清除外部词表路径，恢复使用内置热词分组。", level="info")
+        return self.get_hotwords()
+
+    # -- preview overlay & audio test ---------------------------------------
+    def preview_status(self) -> Dict[str, object]:
+        with self._lock:
+            running = bool(self.preview_session and self.preview_session.running)
+            if not running:
+                self.preview_session = None
+            return {"running": running}
+
+    def stop_preview(self) -> Dict[str, object]:
+        with self._lock:
+            preview = self.preview_session
+            self.preview_session = None
+        if preview is not None:
+            preview.stop(timeout=3.0)
+            self.append_log("已关闭字幕预览窗。", level="info")
+        return {"running": False}
+
+    def start_preview(self) -> Dict[str, object]:
+        with self._lock:
+            if self.session is not None and self.session.running:
+                raise SupervisorError("同传已在运行，请直接捕获实际字幕窗口；如需预览，请先停止同传。")
+        self.stop_preview()
+        with self._lock:
+            self.appearance = save_appearance(
+                _appearance_from_settings(self.settings, self.appearance),
+                self._appearance_file,
+            )
+            normalized = session_config.normalize(self.settings, self.platform)
+            if not normalized.ok:
+                raise SupervisorError("；".join(normalized.errors))
+            argv = [arg for arg in self._build_command(normalized) if arg != "--no-overlay"]
+            if "--preview-overlay" not in argv:
+                argv.append("--preview-overlay")
+            env = child_environment(
+                work_dir=self.active_work_dir(),
+                appearance_file=self._appearance_file,
+                include_secrets=False,
+            )
+            try:
+                process = subprocess.Popen(
+                    argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.STDOUT, env=env,
+                    creationflags=_child_creation_flags(),
+                    start_new_session=(os.name != "nt"),
+                )
+            except OSError as exc:
+                raise SupervisorError(f"无法打开字幕预览窗：{exc}") from exc
+            job_handle = _attach_windows_job(process.pid) if os.name == "nt" else None
+            self.preview_session = Session(process=process, argv=argv, _job_handle=job_handle)
+        self.append_log("已打开独立透明字幕预览窗（不采集音频、不调用模型，拖动可调整位置）。", level="info")
+        return {"running": True}
+
+    def toggle_preview(self, action: str = "toggle") -> Dict[str, object]:
+        mode = str(action or "toggle").strip().lower()
+        if mode == "stop":
+            return self.stop_preview()
+        if mode == "start":
+            return self.start_preview()
+        if self.preview_status()["running"]:
+            return self.stop_preview()
+        return self.start_preview()
+
+    def test_audio(self, device_override: Optional[str] = None) -> Dict[str, object]:
+        device = str(device_override if device_override is not None else self.settings.get("audio_device") or "").strip()
+        if not device:
+            raise SupervisorError("请先选择音频设备。")
+        resolved_platform = self.platform or sys.platform
+        if device in (session_config.edge_tab_label("darwin"), session_config.edge_tab_label("win32")):
+            summary = "浏览器标签页模式需通过 Chrome/Edge 扩展注入音频，无法直接本机探测。"
+            return {"ok": False, "active": None, "summary": summary, "output": summary}
+        merged = dict(self.settings)
+        merged["audio_device"] = device
+        normalized = session_config.normalize(merged, self.platform)
+        if not normalized.ok:
+            raise SupervisorError("；".join(normalized.errors))
+        if self._custom_command_builder:
+            argv = list(self._build_command(normalized))
+        else:
+            audio_arg, note = resolve_audio_argument(device, resolved_platform)
+            if note:
+                self.append_log(note, level="warning")
+            argv = build_child_command(normalized, audio_arg=audio_arg, include_hotwords=False)
+        if "--test-audio" not in argv:
+            argv.append("--test-audio")
+        env = child_environment(
+            work_dir=self.active_work_dir(),
+            appearance_file=self._appearance_file,
+            include_secrets=False,
+        )
+        self.append_log(f"正在采样 3 秒探测音量：{device}", level="info")
+        try:
+            proc = subprocess.run(
+                argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", env=env,
+                creationflags=_child_creation_flags(),
+                timeout=20,
+            )
+        except subprocess.TimeoutExpired as exc:
+            summary = "音频探测超时（20s），请检查音频设备状态。"
+            self.append_log(f"音量测试：{summary}", level="warning")
+            return {"ok": False, "active": False, "summary": summary, "output": str(exc)}
+        except OSError as exc:
+            raise SupervisorError(f"无法执行音量测试：{exc}") from exc
+        raw_output = (proc.stdout or "").strip()
+        lines = [
+            line.strip() for line in raw_output.splitlines()
+            if line.strip() and "DeprecationWarning" not in line and "import audioop" not in line
+        ]
+        ok = proc.returncode == 0
+        summary = lines[-1] if lines else ("音频输入活跃，可以用于同传。" if ok else "未检测到可用声音或权限受限。")
+        self.append_log(f"音量测试：{summary}", level="info" if ok else "warning")
+        return {"ok": ok, "active": ok, "summary": summary, "output": raw_output}
 
     # -- lifecycle -----------------------------------------------------------
     def start(self, patch: Optional[Dict[str, object]] = None) -> Dict[str, object]:
         if patch:
             self.update_settings(patch)
+        self.stop_preview()
         with self._lock:
             if self.session is not None and self.session.running:
                 raise SupervisorError("会话已在运行")
@@ -425,37 +1107,68 @@ class Supervisor:
             available, reason = self.capability()
             engine = str(normalized.settings["asr_engine"])
             backup = str(normalized.settings.get("asr_backup_engine") or "")
-            # Both slots can name the local recogniser now: as a main engine it
-            # must be installed, and as a backup the same runtime has to exist or
-            # the hand-over would fail exactly when it is needed.
             if not available and engine == "local-asr":
                 raise SupervisorError(reason)
             if not available and bool(normalized.settings.get("asr_backup")) and backup == "local-asr":
                 raise SupervisorError("备用本地识别未就绪：" + reason)
-            argv = self._build_command(normalized)
+
+            api_key = ""
+            if self._require_api_key:
+                try:
+                    api_key = self._load_api_key()
+                except SupervisorError:
+                    if engine != "local-asr":
+                        raise
+                    api_key = ""
+                if not api_key and engine != "local-asr":
+                    raise SupervisorError("请先在「音频与引擎」中填写阿里云百炼 API Key。")
+
+            self.appearance = save_appearance(
+                _appearance_from_settings(normalized.settings, self.appearance),
+                self._appearance_file,
+            )
+            if self._custom_command_builder:
+                argv = self._build_command(normalized)
+            else:
+                audio_arg, fallback_note = resolve_audio_argument(
+                    str(normalized.settings.get("audio_device") or ""),
+                    self.platform or sys.platform,
+                )
+                if fallback_note:
+                    self.append_log(fallback_note, level="warning")
+                argv = build_child_command(normalized, audio_arg=audio_arg, include_hotwords=True)
+
             self.settings = normalized.settings
-            env = child_environment()
+            workspace_id = str(normalized.settings.get("aliyun_workspace_id") or "").strip()
+            env = child_environment(
+                work_dir=self.active_work_dir(),
+                appearance_file=self._appearance_file,
+                include_secrets=bool(api_key or workspace_id),
+                api_key=api_key,
+                workspace_id=workspace_id,
+            )
             try:
                 process = subprocess.Popen(
                     argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, bufsize=0, env=env,
-                    # Own process group: the backend spawns capture helpers
-                    # (ProcessAudio) and an orphaned helper keeps a process tap
-                    # open, which starves the next session of audio. Ignored on
-                    # Windows, where _reap_group uses taskkill /T instead.
-                    start_new_session=(os.name != "nt"))
+                    creationflags=_child_creation_flags(),
+                    start_new_session=(os.name != "nt"),
+                )
             except OSError as exc:
                 raise SupervisorError(f"无法启动后端：{exc}") from exc
             job_handle = _attach_windows_job(process.pid) if os.name == "nt" else None
-            session = Session(process=process, argv=argv,
-                              port=str(normalized.settings.get("port") or DEFAULT_PORT),
-                              _job_handle=job_handle)
+            session = Session(
+                process=process, argv=argv,
+                port=str(normalized.settings.get("port") or DEFAULT_PORT),
+                _job_handle=job_handle,
+            )
             self.session = session
             self.last_error = ""
             self._start_reader(process)
         return self.status()
 
     def stop(self) -> Dict[str, object]:
+        self.stop_preview()
         with self._lock:
             session = self.session
             self.session = None
@@ -471,11 +1184,7 @@ class Supervisor:
                 line = raw.decode("utf-8", errors="replace").rstrip()
                 if not line:
                     continue
-                with self._lock:
-                    self._logs.append(line)
-                    self._log_seq += 1
-                    if len(self._logs) > MAX_LOG_LINES:
-                        del self._logs[: len(self._logs) - MAX_LOG_LINES]
+                self.append_log(line)
             with self._lock:
                 if self.session is not None and self.session.process is process:
                     code = process.poll()
@@ -493,8 +1202,6 @@ class Supervisor:
             port = session.port if session else ""
         if not running or not port:
             return {"status": "idle", "events": []}
-        import urllib.error
-        import urllib.request
         try:
             with urllib.request.urlopen(
                     f"http://{LOOPBACK}:{port}/events", timeout=2.0) as response:
@@ -507,17 +1214,19 @@ class Supervisor:
 
     def prepare_local_engine(self):
         """Run the one-shot installer and yield its JSONL progress lines."""
-        import subprocess as _sp
-        # The frozen binary dispatches the flag itself; a source run goes
-        # through the backend module so both paths share one entry point.
         command = [sys.executable, "--prepare-local-engine"]
         if not getattr(sys, "frozen", False):
-            command = [sys.executable,
-                       str(Path(__file__).resolve().with_name("live_interpreter_backend.py")),
-                       "--prepare-local-engine"]
-        process = _sp.Popen(command, stdout=_sp.PIPE, stderr=_sp.STDOUT,
-                            env=child_environment(), bufsize=1, text=True,
-                            encoding="utf-8", errors="replace")
+            command = [
+                sys.executable,
+                str(Path(__file__).resolve().with_name("live_interpreter_backend.py")),
+                "--prepare-local-engine",
+            ]
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            env=child_environment(include_secrets=False), bufsize=1, text=True,
+            encoding="utf-8", errors="replace",
+            creationflags=_child_creation_flags(),
+        )
         assert process.stdout is not None
         for line in process.stdout:
             line = line.strip()
@@ -530,31 +1239,68 @@ class Supervisor:
             start = max(0, len(self._logs) - (self._log_seq - since)) if since else 0
             return list(self._logs[start:]), self._log_seq
 
+    def log_entries_since(self, since: int = 0) -> Tuple[List[str], List[Dict[str, object]], int]:
+        with self._lock:
+            start = max(0, len(self._logs) - (self._log_seq - since)) if since else 0
+            return list(self._logs[start:]), list(self._log_entries[start:]), self._log_seq
+
 
 CONTENT_TYPES: Dict[str, str] = {}
 
-def child_environment() -> Dict[str, str]:
-    """Environment for the child session: no inherited secrets, UTF-8 output."""
+
+def child_environment(*, work_dir: Optional[Path] = None,
+                      appearance_file: Optional[Path] = None,
+                      include_secrets: bool = False,
+                      api_key: str = "",
+                      workspace_id: str = "") -> Dict[str, str]:
+    """Environment for child processes: scrubbed, UTF-8, explicit secrets only."""
     env = os.environ.copy()
-    for key in ("PYTHONHOME", "PYTHONPATH", "TCL_LIBRARY", "TK_LIBRARY"):
-        env.pop(key, None)
+    for key in list(env):
+        if key.startswith("_PYI") or key in (
+            "PYTHONHOME", "PYTHONPATH", "TCL_LIBRARY", "TK_LIBRARY",
+            "CONDA_PREFIX", "CONDA_DEFAULT_ENV",
+        ):
+            env.pop(key, None)
+    no_proxy = ",".join(
+        part for part in (env.get("NO_PROXY") or env.get("no_proxy") or "", "127.0.0.1", "localhost")
+        if part
+    )
+    env["NO_PROXY"] = no_proxy
+    env["no_proxy"] = no_proxy
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
+    env["PYTHONNOUSERSITE"] = "1"
+    if work_dir is not None:
+        env["LIVE_INTERPRETER_WORK_DIR"] = str(work_dir)
+    if appearance_file is not None:
+        env["LIVEINTERPRETER_SUBTITLE_APPEARANCE"] = str(appearance_file)
+    if include_secrets:
+        if api_key:
+            env["DASHSCOPE_API_KEY"] = api_key
+        else:
+            env.pop("DASHSCOPE_API_KEY", None)
+        if workspace_id:
+            env["DASHSCOPE_WORKSPACE_ID"] = workspace_id
+        else:
+            env.pop("DASHSCOPE_WORKSPACE_ID", None)
+    else:
+        env.pop("DASHSCOPE_API_KEY", None)
+        env.pop("DASHSCOPE_WORKSPACE_ID", None)
     return env
 
 
-def build_child_command(normalized: session_config.Normalized) -> List[str]:
-    """The backend command for a normalised session.
-
-    Reuses ``session_config`` so the supervisor cannot drift from the flag grid
-    the two UIs already share.  The hotword file is resolved here rather than in
-    the UI: the supervisor owns the session, so it owns the artefacts too.
-    """
+def build_child_command(normalized: session_config.Normalized, *,
+                        audio_arg: Optional[str] = None,
+                        include_hotwords: bool = True) -> List[str]:
+    """The backend command for a normalised session."""
     settings = normalized.settings
+    resolved_audio = audio_arg if audio_arg is not None else session_config.audio_device_argument(
+        str(settings["audio_device"]))
     argv = session_config.build_backend_argv(
         normalized,
-        audio_arg=session_config.audio_device_argument(str(settings["audio_device"])),
-        hotwords_argv=resolve_hotwords_arguments(settings))
+        audio_arg=resolved_audio,
+        hotwords_argv=resolve_hotwords_arguments(settings) if include_hotwords else (),
+    )
     if getattr(sys, "frozen", False):
         return [sys.executable, *argv]
     return [sys.executable, str(Path(__file__).resolve().with_name("live_interpreter.py")), *argv]
@@ -584,6 +1330,7 @@ def resolve_hotwords_arguments(settings: Dict[str, object]) -> List[str]:
         return []
     return ["--hotwords", str(target)]
 
+
 # -- HTTP API -----------------------------------------------------------------
 def make_handler(supervisor: Supervisor, token: str):
     class Handler(BaseHTTPRequestHandler):
@@ -593,9 +1340,19 @@ def make_handler(supervisor: Supervisor, token: str):
             return
 
         # -- helpers --
+        def _send_cors_headers(self) -> None:
+            origin = str(self.headers.get("Origin") or "").strip()
+            if origin in ALLOWED_CORS_ORIGINS:
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+                self.send_header("Access-Control-Allow-Headers",
+                                 "Content-Type, X-Live-Interpreter-Token")
+                self.send_header("Vary", "Origin")
+
         def _send(self, status: int, payload: Optional[Dict[str, object]] = None) -> None:
             body = json.dumps(payload or {}, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
+            self._send_cors_headers()
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
@@ -611,7 +1368,7 @@ def make_handler(supervisor: Supervisor, token: str):
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 return {}
-            if length <= 0 or length > 1_000_000:
+            if length <= 0 or length > 2_000_000:
                 return {}
             try:
                 parsed = json.loads(self.rfile.read(length) or b"{}")
@@ -620,6 +1377,12 @@ def make_handler(supervisor: Supervisor, token: str):
             return parsed if isinstance(parsed, dict) else {}
 
         # -- routes --
+        def do_OPTIONS(self) -> None:  # noqa: N802
+            self.send_response(204)
+            self._send_cors_headers()
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def do_GET(self) -> None:  # noqa: N802
             try:
                 self._route_get()
@@ -632,9 +1395,12 @@ def make_handler(supervisor: Supervisor, token: str):
             if path == "/api/health":
                 self._send(200, {"ok": True})
                 return
+            if path == "/api/meta":
+                self._send(200, supervisor.meta())
+                return
             if path == "/api/schema":
                 available, reason = supervisor.capability()
-                payload = session_config.schema()
+                payload = session_config.schema(supervisor.platform)
                 payload["capabilities"] = {"local_engine": available,
                                            "local_engine_reason": reason}
                 self._send(200, payload)
@@ -648,6 +1414,18 @@ def make_handler(supervisor: Supervisor, token: str):
                     "flags": session_config.flag_eligibility(normalized.settings),
                     "warnings": session_config.unsupported_warnings(normalized.settings),
                 })
+                return
+            if path == "/api/api-key/status":
+                self._send(200, supervisor.get_api_key_status())
+                return
+            if path == "/api/appearance":
+                self._send(200, supervisor.get_appearance())
+                return
+            if path == "/api/preview-overlay":
+                self._send(200, supervisor.preview_status())
+                return
+            if path == "/api/hotwords":
+                self._send(200, supervisor.get_hotwords())
                 return
             if path == "/api/audio-sources":
                 self._send(200, audio_sources(supervisor.platform))
@@ -669,20 +1447,28 @@ def make_handler(supervisor: Supervisor, token: str):
                             since = int(part.split("=", 1)[1])
                         except ValueError:
                             since = 0
-                lines, cursor = supervisor.logs_since(since)
-                self._send(200, {"lines": lines, "next": cursor})
+                lines, entries, cursor = supervisor.log_entries_since(since)
+                self._send(200, {"lines": lines, "entries": entries, "next": cursor})
                 return
-            # API only. The product frontends are the macOS app and the Tk
-            # launcher; a second, browser-based UI was removed rather than kept
-            # as a third surface nobody ships.
             self._send(404, {"error": "unknown endpoint"})
 
         def do_PUT(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
-            if path != "/api/settings":
-                self._send(404, {"error": "unknown endpoint"})
+            if path == "/api/settings":
+                self._mutate(lambda: supervisor.update_settings(self._body()))
                 return
-            self._mutate(lambda: supervisor.update_settings(self._body()))
+            if path == "/api/appearance":
+                self._mutate(lambda: supervisor.update_appearance(self._body()))
+                return
+            if path == "/api/hotwords":
+                body = self._body()
+                sections = body.get("sections", body)
+                if not isinstance(sections, dict):
+                    self._send(400, {"error": "invalid hotwords payload"})
+                    return
+                self._mutate(lambda: supervisor.save_hotwords(sections))
+                return
+            self._send(404, {"error": "unknown endpoint"})
 
         def do_POST(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
@@ -691,6 +1477,37 @@ def make_handler(supervisor: Supervisor, token: str):
                 return
             if path == "/api/stop":
                 self._mutate(supervisor.stop)
+                return
+            if path == "/api/api-key":
+                body = self._body()
+                self._mutate(lambda: supervisor.set_api_key(str(body.get("api_key") or "")))
+                return
+            if path == "/api/appearance/reset":
+                self._mutate(supervisor.reset_appearance)
+                return
+            if path == "/api/preview-overlay":
+                body = self._body()
+                action = str(body.get("action") or "toggle")
+                self._mutate(lambda: supervisor.toggle_preview(action))
+                return
+            if path == "/api/test-audio":
+                body = self._body()
+                device = body.get("audio_device")
+                self._mutate(lambda: supervisor.test_audio(str(device) if device is not None else None))
+                return
+            if path == "/api/hotwords/clear":
+                self._mutate(supervisor.clear_external_hotwords)
+                return
+            if path == "/api/logs/clear":
+                self._mutate(supervisor.clear_logs)
+                return
+            if path == "/api/shutdown":
+                if not self._authorised():
+                    self._send(403, {"error": "missing or wrong session token"})
+                    return
+                supervisor.stop()
+                self._send(200, {"ok": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
             if path == "/api/prepare-local-engine":
                 if not self._authorised():
@@ -703,6 +1520,7 @@ def make_handler(supervisor: Supervisor, token: str):
         def _stream_prepare_local_engine(self) -> None:
             """Proxy the installer's progress stream line by line."""
             self.send_response(200)
+            self._send_cors_headers()
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -749,7 +1567,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="Live Interpreter session supervisor")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("LIVE_INTERPRETER_SUPERVISOR_PORT", DEFAULT_PORT)))
+    parser.add_argument("--port", type=int,
+                        default=int(os.environ.get("LIVE_INTERPRETER_SUPERVISOR_PORT", DEFAULT_PORT)))
     args = parser.parse_args(argv or [])
     try:
         server = serve(args.port)
@@ -757,8 +1576,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(json.dumps({"event": "error", "code": "port_in_use",
                           "message": f"无法监听端口 {args.port}：{exc}"}), flush=True)
         return 1
-    token = getattr(server, "token")
-    print(json.dumps({"event": "supervisor-ready", "port": args.port,
+    actual_port = server.server_address[1]
+    platform_label = "macOS" if sys.platform == "darwin" else "Windows"
+    server.supervisor.append_log(f"Live Interpreter {platform_label} v{APP_VERSION} 已就绪。", level="info")  # type: ignore[attr-defined]
+    print(json.dumps({"event": "supervisor-ready", "port": actual_port,
                       "token_file": str(token_path())}), flush=True)
     try:
         server.serve_forever()

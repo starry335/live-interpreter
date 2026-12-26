@@ -4,7 +4,7 @@ import Foundation
 
 @MainActor
 final class BackendController: ObservableObject {
-    static let appVersion = "0.7.0"
+    static let appVersion = "0.8.0"
     static let loopbackLabel = "默认电脑声音 (macOS 系统音频)"
     static let loopbackDevice = "__wasapi_loopback__"
     static let browserLabel = "Chrome/Edge 当前标签页 (浏览器扩展)"

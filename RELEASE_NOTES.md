@@ -1,3 +1,26 @@
+# Live Interpreter v0.8.0 — 跨端统一现代 UI（Tauri v2）与 +25% 宽屏字幕
+
+本版落地 **Tauri v2 + `session_supervisor` Sidecar** 跨端统一桌面客户端（一次实现、Windows / macOS 同步共享），将 Windows 界面全面拉齐至 macOS 现代五页侧栏质感；同时响应用户反馈，将各端字幕显示区域默认宽度与单屏字数容量统一扩宽 **+25%**，显著减少长句换行。
+
+## 核心新增与变更
+
+- **双端统一现代桌面 UI（`desktop/`，Tauri v2 + React + Tailwind CSS）**：
+  - 完整复刻并统一 5 页侧栏界面：**直播控制**、**音频与引擎**、**字幕外观**（带实时 Alpha 预览台与成员色卡）、**热词词库**（5 分区编辑器）、**运行日志**，以及单应用音频选择器、翻译收费对比表、本地引擎一键安装进度条与浅/深色自适应主题。
+  - Windows 与 macOS 共用同一份前端与 Rust 原生壳代码；后端全部收口至 `LiveInterpreterBackend --supervisor` 本地 HTTP+Token 控制面，不再维护重复的表单/参数拼装逻辑。
+- **Supervisor 控制面补齐（`session_supervisor.py`）**：
+  - 新增写密不读密 `POST /api/api-key`（Windows DPAPI / macOS 钥匙串）、`GET/PUT /api/appearance`、`POST /api/appearance/reset`、`GET/POST /api/preview-overlay`、`POST /api/test-audio`、`GET/PUT /api/hotwords`、`GET /api/meta`、`POST /api/shutdown` 与严格本地来源 CORS，支持 `--port 0` 动态分配空闲端口。
+- **字幕显示区域加宽 & 字数容量 +25%**：
+  - 默认透明浮窗宽度由 `1080px` 调整为 **`1350px`**（`1350x260+45+620`），已有用户保存的窗口位置首次启动时自动按中心等比拓宽 1.25×（按显示器宽度自动限幅，不越界）。
+  - 浏览器扩展字幕条宽度由 `min(980px, 90vw)` 拓宽至 **`min(1225px, 94vw)`**；网页字幕最大宽度由 `1040px` 拓宽至 **`1300px`**。
+  - 批处理/实时字幕字数上限同步提升 +25%（`--overlay-batch-min-chars 100`、`--overlay-batch-max-chars 215`、`--overlay-live-max-chars 1500`）。
+
+## 交付文件
+
+- Windows：`LiveInterpreter-v0.8.0-desktop-portable.zip`、`SHA256SUMS-v0.8.0.txt`（通过 `build_desktop_win.ps1` 构建）。
+- macOS：`LiveInterpreter-v0.8.0-desktop-macOS-arm64.dmg`（通过 `build_desktop_mac.sh` 构建）。
+
+---
+
 # Live Interpreter v0.7.0 — 本地识别引擎（Haas-ja v1.5）、宽屏字幕与原生 macOS
 
 本版引入可作主/备 ASR 的本地日语识别引擎 **Haas-ja v1.5**，重构统一会话契约与可组合管线，新增原生 macOS 前端，将 DeepSeek 翻译模型从 `deepseek-v4.1-flash-1017` 升级为 `deepseek-v4.1-flash-1214`，并将全端字幕显示宽度与字数容量拓宽 **+25%** 以减少长句换行。
