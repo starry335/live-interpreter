@@ -100,7 +100,9 @@ export default function App() {
 
   const [showAppPicker, setShowAppPicker] = useState(false);
   const [showPricing, setShowPricing] = useState(false);
-  const [showLocalInstallConfirm, setShowLocalInstallConfirm] = useState(false);
+  const [localModalMode, setLocalModalMode] = useState<"notice" | "install" | null>(
+    null
+  );
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const settingsTimerRef = useRef<number | null>(null);
@@ -296,21 +298,28 @@ export default function App() {
           if (res.notes && res.notes.length > 0) {
             showToast(res.notes[0], "info");
           }
-          // Prompt local engine install immediately when user picks local-asr
+          // Show concise notice when switching main engine to local-asr,
+          // or offer install if local runtime/weights are missing.
+          const switchedMainToLocal =
+            "asr_engine" in toSend && res.settings.asr_engine === "local-asr";
           const wantsLocal =
             res.settings.asr_engine === "local-asr" ||
             (res.settings.asr_backup &&
               res.settings.asr_backup_engine === "local-asr");
-          if (
+          if (switchedMainToLocal && schema) {
+            if (!schema.capabilities.local_engine && !localInstall.isDownloading) {
+              setLocalModalMode("install");
+            } else {
+              setLocalModalMode("notice");
+            }
+          } else if (
             wantsLocal &&
             schema &&
             !schema.capabilities.local_engine &&
             !localInstall.isDownloading &&
-            ("asr_engine" in toSend ||
-              "asr_backup_engine" in toSend ||
-              "asr_backup" in toSend)
+            ("asr_backup_engine" in toSend || "asr_backup" in toSend)
           ) {
-            setShowLocalInstallConfirm(true);
+            setLocalModalMode("install");
           }
         } catch (err) {
           showToast(String((err as Error).message || err), "error");
@@ -391,7 +400,7 @@ export default function App() {
           settings.asr_engine === "local-asr" ||
           (settings.asr_backup && settings.asr_backup_engine === "local-asr");
         if (wantsLocal && !schema.capabilities.local_engine) {
-          setShowLocalInstallConfirm(true);
+          setLocalModalMode("install");
           return;
         }
         setLiveEvents([]);
@@ -449,7 +458,7 @@ export default function App() {
   };
 
   const handleStartLocalInstall = async () => {
-    setShowLocalInstallConfirm(false);
+    setLocalModalMode(null);
     if (localInstall.isDownloading) return;
     setLocalInstall({
       isDownloading: true,
@@ -691,7 +700,7 @@ export default function App() {
               onRefreshAudio={() => void refreshAudioSources()}
               onTestAudio={() => void handleTestAudio()}
               onOpenPricing={() => setShowPricing(true)}
-              onTriggerLocalInstall={() => setShowLocalInstallConfirm(true)}
+              onTriggerLocalInstall={() => setLocalModalMode("install")}
             />
           )}
 
@@ -752,6 +761,7 @@ export default function App() {
       <PricingModal
         open={showPricing}
         rows={meta.mt_prices}
+        asrRows={meta.asr_prices ?? []}
         currentModel={settings.mt_model}
         pricingUrl={meta.pricing_url}
         isRunning={isRunning}
@@ -764,10 +774,10 @@ export default function App() {
       />
 
       <LocalInstallModal
-        open={showLocalInstallConfirm}
-        appDataDir={meta.app_data_dir}
-        onConfirm={() => void handleStartLocalInstall()}
-        onCancel={() => setShowLocalInstallConfirm(false)}
+        open={localModalMode !== null}
+        mode={localModalMode ?? "notice"}
+        onConfirmInstall={() => void handleStartLocalInstall()}
+        onClose={() => setLocalModalMode(null)}
       />
 
       {/* Toast Notification */}

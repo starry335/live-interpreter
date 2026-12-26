@@ -80,7 +80,7 @@ export function AudioEngineView({
 
   const hotwordNote =
     settings.asr_engine === "local-asr"
-      ? "本地识别不支持 ASR 热词注入（仅影响翻译术语表）"
+      ? "延迟会高一些，热词识别效果会差一些"
       : featureSupported("asr_hotwords")
         ? "热词进 ASR 词表 + 术语表"
         : "热词只进翻译术语表";

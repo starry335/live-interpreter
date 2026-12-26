@@ -102,7 +102,10 @@ class SettingsTests(unittest.TestCase):
 
     def test_illegal_engine_is_normalised_not_stored(self):
         result = self.sup.update_settings({"asr_engine": "nonsense"})
-        self.assertEqual(result["settings"]["asr_engine"], "paraformer-mt")
+        self.assertEqual(result["settings"]["asr_engine"], "qwen3.1-audio")
+        result2 = self.sup.update_settings({"asr_engine": "paraformer-mt"})
+        self.assertEqual(result2["settings"]["asr_engine"], "qwen3.1-audio")
+        self.assertEqual(result2["settings"]["asr_backup_engine"], "paraformer-mt")
 
     def test_edge_tab_audio_with_a_local_engine_is_rejected(self):
         with self.assertRaises(supervisor_module.SupervisorError):
@@ -595,6 +598,7 @@ class UnifiedDesktopApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data["app_version"], supervisor_module.APP_VERSION)
         self.assertGreaterEqual(len(data["mt_prices"]), 7)
+        self.assertEqual([row["engine"] for row in data["asr_prices"]], ["qwen3.1-audio", "local-asr"])
         self.assertEqual(len(data["color_presets"]), 7)
         self.assertTrue(data["font_options"])
 

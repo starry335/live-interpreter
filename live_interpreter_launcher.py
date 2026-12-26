@@ -125,9 +125,8 @@ MT_PRICES = (
 
 # (engine, label, cny_per_hour, note)
 ASR_PRICES = (
-    ("paraformer-realtime-v2", "Paraformer-Realtime-V2", 0.864, "0.00024 元/秒"),
-    ("qwen-audio-3.0-asr-flash-streaming", "qwen-audio-3.0（流式）", 1.188, "0.00033 元/秒"),
-    ("qwen-audio-3.1-asr-flash-streaming", "qwen-audio-3.1（流式）", 0.273, "6/4.5 元每百万 token，实测 9,680 入 + 2,023 出 /887 秒"),
+    ("qwen-audio-3.1-asr-flash-streaming", "Qwen3.1 ASR（流式）", 0.273, "6 / 4.5 元每百万 Token，实测 9,680 入 + 2,023 出 / 887 秒"),
+    ("local-asr", "本地识别（Haas-ja v1.5）", 0.0, "离线免费（延迟会高一些，热词识别效果会差一些）"),
 )
 
 
@@ -500,18 +499,16 @@ class Launcher:
         except (OSError, ValueError) as exc:
             self.add_log(f"无法读取上次配置，已使用默认值，原文件保留：{type(exc).__name__}")
             return
-        for name in STRING_SETTINGS:
-            if isinstance(saved.get(name), str):
-                value = saved[name]
-                if name == "asr_engine" and value == "qwen-audio-stream":
-                    value = "qwen3.1-audio"
-                if name == "mt_model" and value == "deepseek-v4.1-flash-1017":
-                    value = "deepseek-v4.1-flash-1214"
-                    self.add_log("翻译模型已从 deepseek-v4.1-flash-1017 自动升级为 deepseek-v4.1-flash-1214。")
-                getattr(self, name).set(value)
-        for name in BOOL_SETTINGS:
-            if type(saved.get(name)) is bool:
-                getattr(self, name).set(saved[name])
+        if saved:
+            migrated_settings, migration_notes, migrated = session_config.migrate_settings(saved)
+            for name in STRING_SETTINGS:
+                if isinstance(migrated_settings.get(name), str):
+                    getattr(self, name).set(migrated_settings[name])
+            for name in BOOL_SETTINGS:
+                if type(migrated_settings.get(name)) is bool:
+                    getattr(self, name).set(migrated_settings[name])
+            for note in migration_notes:
+                self.add_log(note)
         if self.asr_engine.get() in {"qwen3.5-live", "qwen3.8-live"}:
             self.asr_engine.set(session_config.recommended_engine(
                 self.aliyun_workspace_id.get(), MAIN_ENGINE_CHOICES))
@@ -533,7 +530,7 @@ class Launcher:
                          or session_config.resolve_backup_engine(
                              self.asr_engine.get(), ""))
         reconciled = engine_pairing.reconcile_backup(self.asr_engine.get(), stored_backup,
-                                                     MAIN_ENGINE_CHOICES)
+                                                     engine_pairing.ENGINE_LABELS)
         if reconciled != stored_backup:
             self.add_log(engine_pairing.describe_pair(self.asr_engine.get(), reconciled)
                          + "（已按互斥规则调整）")
@@ -542,13 +539,7 @@ class Launcher:
             self._backup_engine_saved = reconciled
         if not reconciled:
             self.asr_backup.set(False)
-        # Version migrations only apply to a settings file that exists. A fresh
-        # install has version 0 too, and treating it as "an old install" forced
-        # the engine to Paraformer, overriding the product default (Qwen3.1).
         if saved and saved.get("settings_version", 0) < 4:
-            # 0.4.3: 3.1 + 500 ms is the quality default when a workspace is
-            # configured (dedicated endpoint + keepalive).  Without one, stay
-            # on the stable Paraformer profile.
             raw_workspace = self.aliyun_workspace_id.get().strip()
             normalized = hotwords.normalize_workspace_id(raw_workspace)
             if raw_workspace and normalized != raw_workspace:
@@ -557,11 +548,7 @@ class Launcher:
             self.asr_engine.set(session_config.recommended_engine(
                 self.aliyun_workspace_id.get(), MAIN_ENGINE_CHOICES))
             self.gummy_max_end_silence.set("500")
-            self.add_log("0.4.3：按 Workspace ID 选择默认引擎（有 ID 用 3.1，否则 Paraformer）"
-                         " + 500ms。")
-        if saved.get("settings_version", 0) < 6 and not os.environ.get("LIVE_INTERPRETER_OVERLAY_MODE"):
-            # The alpha surface uses GDI+ grayscale antialiasing, which is
-            # smoother than Tk text on a colour-key window.
+        if saved and saved.get("settings_version", 0) < 6 and not os.environ.get("LIVE_INTERPRETER_OVERLAY_MODE"):
             self.overlay_mode.set("直播透明窗口（免抠像）")
             self.add_log("默认字幕模式已切换为 alpha（GDI+ 平滑文字）：需要支持 Alpha 的 Windows Graphics Capture；"
                          "可在“字幕模式”改回桌面透明悬浮窗。")
@@ -659,7 +646,7 @@ class Launcher:
             return True
         try:
             values = {name: getattr(self, name).get() for name in (*STRING_SETTINGS, *BOOL_SETTINGS)}
-            values["settings_version"] = 6
+            values["settings_version"] = session_config.SETTINGS_VERSION
             key = self.aliyun_api_key.get()
             # Reuse the existing blob if the key did not change, including a blob
             # that could not be decrypted after moving the settings to another user.
@@ -1552,10 +1539,8 @@ class Launcher:
         self.backup_button.configure(state="normal")
 
     def after_idle_download(self) -> None:
-        """Offer the model download once the dropdown has settled."""
+        """Show the concise local-ASR notice and offer install when missing."""
         if getattr(self, "_download_prompted", False):
-            return
-        if self.local_asr_installed():
             return
         self._download_prompted = True
         self.root.after(120, self._prompt_local_download)
@@ -1602,16 +1587,18 @@ class Launcher:
             return False
 
     def offer_local_asr_download(self) -> bool:
-        """One confirmation, one download: runtime + weights together."""
+        """Concise notice when picking local ASR; installs on demand if missing."""
         if self.local_asr_installed():
+            messagebox.showinfo(
+                "本地识别提示",
+                "延迟会高一些，热词识别效果会差一些",
+                parent=self.root,
+            )
             return True
         confirmed = messagebox.askyesno(
             "安装本地识别引擎",
-            "本地识别需要一次性下载运行环境与模型权重，总计约 330 MB。\n\n"
-            "需要能访问境外网络（Hugging Face 与 PyPI）。\n"
-            "下载完成后自动校验，中断可断点续传。\n\n"
-            f"安装位置：{launcher_settings.app_data_dir()}\n\n"
-            "现在开始安装吗？",
+            "延迟会高一些，热词识别效果会差一些\n\n"
+            "首次使用需下载约 330 MB，现在开始安装吗？",
             icon="warning",
             default="no",
             parent=self.root,
@@ -1755,20 +1742,19 @@ class Launcher:
         dialog.minsize(1040, 520)
         dialog.transient(self.root)
         ttk.Label(
-            dialog, text="北京地域标准价 · 更新于 2026-10-25 · 适用于 Paraformer + 文本翻译模式",
+            dialog, text="北京地域标准价 · 适用于 Qwen3.1 ASR + 文本翻译模式",
         ).pack(anchor="w", padx=14, pady=(14, 6))
         ttk.Label(
             dialog, text="输入/输出单价：元/百万 Token；小时费用：元/小时。选择一行，点击“使用选中模型”。",
         ).pack(anchor="w", padx=14, pady=(0, 8))
         table = ttk.Treeview(
-            dialog, columns=("model", "input", "output", "translation", "total", "total31"),
+            dialog, columns=("model", "input", "output", "translation", "total31"),
             show="headings", selectmode="browse", height=len(MT_PRICES),
         )
         for column, title, width in (
             ("model", "翻译模型", 300), ("input", "输入单价", 100),
-            ("output", "输出单价", 100), ("translation", "翻译费估算/小时", 140),
-            ("total", "识别 Paraformer + 翻译/小时", 180),
-            ("total31", "识别 3.1 + 翻译/小时", 170),
+            ("output", "输出单价", 100), ("translation", "翻译费估算/小时", 150),
+            ("total31", "Qwen3.1 ASR + 翻译/小时", 200),
         ):
             table.heading(column, text=title)
             table.column(column, width=width, minwidth=width, anchor="w" if column == "model" else "center")
@@ -1776,7 +1762,7 @@ class Launcher:
             translation_hour = (input_tokens * input_price + output_tokens * output_price) / 1_000_000 * 3600 / 887
             table.insert("", END, iid=str(index), values=(
                 label, f"{input_price:.2f}", f"{output_price:.2f}",
-                f"{translation_hour:.3f}", f"{translation_hour + 0.864:.3f}",
+                f"{translation_hour:.3f}",
                 f"{translation_hour + 0.273:.3f}",
             ))
         current = next((str(i) for i, row in enumerate(MT_PRICES) if row[0] == self.mt_model.get()), "2")
@@ -1785,10 +1771,10 @@ class Launcher:
         table.pack(fill=BOTH, expand=True, padx=14)
         asr_frame = ttk.Frame(dialog)
         asr_frame.pack(fill="x", padx=14, pady=(10, 0))
-        ttk.Label(asr_frame, text="识别引擎（含 qwen-audio-3.1）").pack(anchor="w")
+        ttk.Label(asr_frame, text="识别引擎费用（Qwen3.1 ASR / 本地离线）").pack(anchor="w")
         asr_table = ttk.Treeview(asr_frame, columns=("engine", "price", "note"), show="headings",
                                  selectmode="browse", height=len(ASR_PRICES))
-        for column, title, width in (("engine", "识别引擎", 300), ("price", "估算/小时", 120), ("note", "计费", 380)):
+        for column, title, width in (("engine", "识别引擎", 300), ("price", "估算/小时", 120), ("note", "计费", 420)):
             asr_table.heading(column, text=title)
             asr_table.column(column, width=width, anchor="w" if column != "price" else "center")
         for index, (engine, label, price, note) in enumerate(ASR_PRICES):
@@ -1800,7 +1786,7 @@ class Launcher:
             "DeepSeek 忙时 08:00–22:00，闲时 22:00–次日 08:00（北京时间）；两行是同一模型，价格自动按时段生效。",
         ):
             ttk.Label(dialog, text=note, wraplength=870).pack(anchor="w", padx=14, pady=(6, 0))
-        status = ttk.Label(dialog, text="应用后将切换到 Paraformer-Realtime-V2 + 选中模型（北京地域）。")
+        status = ttk.Label(dialog, text="应用后将切换到 Qwen3.1 ASR + 选中模型（北京地域）。")
         status.pack(anchor="w", padx=14, pady=(8, 0))
 
         def apply_selection() -> None:
@@ -1812,9 +1798,10 @@ class Launcher:
                 return
             model = MT_PRICES[int(selected[0])][0]
             self.mt_model.set(model)
-            self.asr_engine.set("paraformer-mt")
+            self.asr_engine.set("qwen3.1-audio")
+            self.aliyun_region.set("beijing")
             self.update_model_controls()
-            self.add_log(f"已选择 Paraformer-Realtime-V2 + {model}；点击“启动同传”后生效。")
+            self.add_log(f"已选择 Qwen3.1 ASR + {model}；点击“启动同传”后生效。")
             dialog.destroy()
 
         buttons = ttk.Frame(dialog)

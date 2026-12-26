@@ -80,6 +80,17 @@ MT_PRICES: Tuple[Dict[str, object], ...] = (
      "input_price": 1.00, "output_price": 4.00, "input_tokens": 9390, "output_tokens": 2008},
 )
 
+ASR_PRICES: Tuple[Dict[str, object], ...] = (
+    {"id": "qwen3.1-audio", "engine": "qwen3.1-audio",
+     "label": "Qwen3.1 ASR（流式）",
+     "cny_per_hour": 0.273,
+     "note": "6 / 4.5 元每百万 Token，实测 9,680 入 + 2,023 出 / 887 秒"},
+    {"id": "local-asr", "engine": "local-asr",
+     "label": "本地识别（Haas-ja v1.5）",
+     "cny_per_hour": 0.0,
+     "note": "离线免费（延迟会高一些，热词识别效果会差一些）"},
+)
+
 MT_MODELS: Tuple[str, ...] = (
     "qwen3.8-max",
     "qwen3.8-flash",
@@ -154,8 +165,16 @@ def locate_extension_dir() -> Optional[Path]:
 
 
 def load_settings(platform: Optional[str] = None) -> Dict[str, object]:
-    document = launcher_settings.load(settings_path())
-    return session_config.coerce_settings(document, platform)
+    path = settings_path()
+    document = launcher_settings.load(path)
+    migrated_settings, _notes, migrated = session_config.migrate_settings(document, platform)
+    normalized = session_config.normalize(migrated_settings, platform)
+    if migrated and path.exists():
+        try:
+            save_settings(normalized.settings)
+        except OSError:
+            pass
+    return normalized.settings
 
 
 def save_settings(values: Dict[str, object]) -> Dict[str, object]:
@@ -171,7 +190,7 @@ def save_settings(values: Dict[str, object]) -> Dict[str, object]:
     for key in session_config.BOOL_KEYS:
         if key in values:
             document[key] = bool(values[key])
-    document.setdefault("settings_version", 6)
+    document["settings_version"] = session_config.SETTINGS_VERSION
     launcher_settings.save(settings_path(), document)
     return session_config.coerce_settings(document)
 
@@ -204,7 +223,7 @@ def store_api_key(api_key: str, path: Optional[Path] = None) -> Dict[str, object
     cleaned = str(api_key or "").strip()
     protected = launcher_settings.protect_api_key(cleaned)
     document["api_key_dpapi"] = protected
-    document.setdefault("settings_version", 6)
+    document["settings_version"] = session_config.SETTINGS_VERSION
     launcher_settings.save(target, document)
     return api_key_status(target)
 
@@ -804,6 +823,7 @@ class Supervisor:
             "color_presets": list(MEMBER_COLOR_PRESETS),
             "mt_models": list(MT_MODELS),
             "mt_prices": list(MT_PRICES),
+            "asr_prices": list(ASR_PRICES),
             "pricing_url": MODEL_PRICING_URL,
             "overlay_modes": [
                 {"label": label, "value": value}

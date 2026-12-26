@@ -82,7 +82,7 @@ class CloudEncodingTests(unittest.TestCase):
     def test_paraformer_worker_output_survives_gbk_system_locale(self) -> None:
         self.assert_ascii_transport(paraformer_mt_worker)
 
-    def test_paraformer_launcher_uses_beijing_without_visual_or_local_models(self) -> None:
+    def test_retired_paraformer_main_falls_back_to_qwen31_without_visual_or_local_models(self) -> None:
         root = Tk()
         root.withdraw()
         try:
@@ -95,7 +95,7 @@ class CloudEncodingTests(unittest.TestCase):
                 launcher.update_model_controls()
                 with mock.patch.object(live_interpreter_launcher, "backend_executable_path", return_value=Path(sys.executable)):
                     command = launcher.command()
-                self.assertEqual(command[command.index("--asr-engine") + 1], "paraformer-mt")
+                self.assertEqual(command[command.index("--asr-engine") + 1], "qwen3.1-audio")
                 self.assertEqual(command[command.index("--aliyun-region") + 1], "beijing")
                 self.assertIn("--no-visual-input", command)
                 self.assertEqual(command[command.index("--mt-model") + 1], launcher.mt_model.get())
@@ -136,7 +136,7 @@ class CloudEncodingTests(unittest.TestCase):
                 self.assertEqual(len(table.get_children()), len(live_interpreter_launcher.MT_PRICES))
                 self.assertEqual({row[0] for row in live_interpreter_launcher.MT_PRICES}, set(paraformer_mt_worker.MT_MODELS))
                 self.assertEqual(table.selection(), ("2",))
-                self.assertEqual(tuple(table.item("2", "values")[1:]), ("1.80", "5.40", "0.113", "0.977", "0.386"))
+                self.assertEqual(tuple(table.item("2", "values")[1:]), ("1.80", "5.40", "0.113", "0.386"))
                 table.selection_set("6")
                 with mock.patch.object(launcher, "is_running", return_value=True):
                     apply_button.invoke()
@@ -151,7 +151,7 @@ class CloudEncodingTests(unittest.TestCase):
                 launcher.aliyun_region.set("singapore")
                 apply_button.invoke()
                 self.assertEqual(launcher.mt_model.get(), "deepseek-v4.1-flash-1214")
-                self.assertEqual(launcher.asr_engine.get(), "paraformer-mt")
+                self.assertEqual(launcher.asr_engine.get(), "qwen3.1-audio")
                 self.assertEqual(launcher.aliyun_region.get(), "beijing")
                 self.assertFalse(launcher.visual_enabled.get())
                 with mock.patch.object(live_interpreter_launcher, "backend_executable_path", return_value=Path(sys.executable)):

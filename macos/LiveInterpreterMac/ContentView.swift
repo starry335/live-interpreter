@@ -333,7 +333,7 @@ private struct AudioEngineView: View {
     /// Why the hotword switches do not apply, when they do not.
     private var hotwordNote: String {
         if controller.settings.asr_engine == ASREnginePairing.localEngine {
-            return "本地识别不支持 ASR 热词注入（仅影响翻译术语表）"
+            return "延迟会高一些，热词识别效果会差一些"
         }
         return controller.featureSupported("asr_hotwords")
             ? "热词进 ASR 词表 + 术语表" : "热词只进翻译术语表"
@@ -1090,13 +1090,15 @@ private struct PricingComparisonSheet: View {
 
             Table(MTPriceRow.all, selection: $selectedRowID) {
                 TableColumn("翻译模型") { Text($0.label) }
-                TableColumn("输入(元/M)") { Text(String(format: "%.2f", $0.inputPrice)).monospacedDigit() }.width(80)
-                TableColumn("输出(元/M)") { Text(String(format: "%.2f", $0.outputPrice)).monospacedDigit() }.width(80)
-                TableColumn("翻译/小时") { Text(String(format: "¥%.3f", $0.translationPerHour)).monospacedDigit() }.width(85)
-                TableColumn("Paraformer+翻译/h") { Text(String(format: "¥%.3f", $0.totalParaformerPerHour)).monospacedDigit() }.width(120)
-                TableColumn("Qwen3.1+翻译/h") { Text(String(format: "¥%.3f", $0.totalQwen31PerHour)).monospacedDigit() }.width(115)
+                TableColumn("输入(元/M)") { Text(String(format: "%.2f", $0.inputPrice)).monospacedDigit() }.width(85)
+                TableColumn("输出(元/M)") { Text(String(format: "%.2f", $0.outputPrice)).monospacedDigit() }.width(85)
+                TableColumn("翻译/小时") { Text(String(format: "¥%.3f", $0.translationPerHour)).monospacedDigit() }.width(95)
+                TableColumn("Qwen3.1 ASR+翻译/h") { Text(String(format: "¥%.3f", $0.totalQwen31PerHour)).monospacedDigit() }.width(145)
             }
             .frame(minHeight: 240)
+            Text("识别引擎费用：Qwen3.1 ASR（流式）约 ¥0.273/小时（6/4.5 元/M Token）；本地识别（离线）¥0.000/小时。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
 
             HStack {
                 Button("打开阿里云官方价格页") {

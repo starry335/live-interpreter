@@ -9,6 +9,11 @@
   - Windows 与 macOS 共用同一份前端与 Rust 原生壳代码；后端全部收口至 `LiveInterpreterBackend --supervisor` 本地 HTTP+Token 控制面，不再维护重复的表单/参数拼装逻辑。
 - **Supervisor 控制面补齐（`session_supervisor.py`）**：
   - 新增写密不读密 `POST /api/api-key`（Windows DPAPI / macOS 钥匙串）、`GET/PUT /api/appearance`、`POST /api/appearance/reset`、`GET/POST /api/preview-overlay`、`POST /api/test-audio`、`GET/PUT /api/hotwords`、`GET /api/meta`、`POST /api/shutdown` 与严格本地来源 CORS，支持 `--port 0` 动态分配空闲端口。
+- **版本升级回退默认 & 主识别引擎收敛（`SETTINGS_VERSION = 7`）**：
+  - 引入版本化配置自动回退默认机制：程序升级而本地 `settings.json` 仍为旧版本时，已下线选项与旧版默认配置自动回退至当前默认（同时保留合法的个人设置）。
+  - 主识别引擎下拉收敛为 **Qwen3.1** 与 **本地识别（离线）**，去掉 Paraformer / Gummy 主引擎选项（Paraformer 保留在备用引擎作为自动热备）；老用户主引擎为 Paraformer / Gummy 时升级后自动回退为 Qwen3.1 + Paraformer 热备。
+  - 选择本地识别作为主引擎时弹窗提示精简为「延迟会高一些，热词识别效果会差一些」。
+  - 收费对比表移除 Paraformer 列/行，统一展示 **Qwen3.1 ASR（流式）** 与本地识别费用及组合估算。
 - **字幕显示区域加宽 & 字数容量 +25%**：
   - 默认透明浮窗宽度由 `1080px` 调整为 **`1350px`**（`1350x260+45+620`），已有用户保存的窗口位置首次启动时自动按中心等比拓宽 1.25×（按显示器宽度自动限幅，不越界）。
   - 浏览器扩展字幕条宽度由 `min(980px, 90vw)` 拓宽至 **`min(1225px, 94vw)`**；网页字幕最大宽度由 `1040px` 拓宽至 **`1300px`**。

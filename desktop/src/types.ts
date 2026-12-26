@@ -33,6 +33,14 @@ export interface MTPriceRow {
   output_tokens: number;
 }
 
+export interface ASRPriceRow {
+  id: string;
+  engine: string;
+  label: string;
+  cny_per_hour: number;
+  note: string;
+}
+
 export interface OverlayModeOption {
   label: string;
   value: string;
@@ -51,6 +59,7 @@ export interface AppMeta {
   color_presets: ColorPreset[];
   mt_models: string[];
   mt_prices: MTPriceRow[];
+  asr_prices?: ASRPriceRow[];
   pricing_url: string;
   overlay_modes: OverlayModeOption[];
 }

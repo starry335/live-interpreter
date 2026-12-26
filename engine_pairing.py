@@ -49,17 +49,15 @@ ENGINE_LABELS: Dict[str, str] = {
 }
 
 
-#: Order the shells present the engines in. One list for Tk, SwiftUI and the
-#: web page -- they used to disagree (Gummy first on macOS, Qwen first in Tk).
+#: Order the shells present the main recognition engines in.
+#: Paraformer and Gummy are retired from the main picker (Paraformer stays
+#: available as the automatic backup engine in BACKUP_CAPABLE_ENGINES).
 MAIN_ENGINE_ORDER: Tuple[str, ...] = (
-    "qwen3.1-audio", "paraformer-mt", "gummy", "local-asr",
-    "sensevoice", "streaming",
+    "qwen3.1-audio", "local-asr",
 )
 
-#: The FunASR pair needs the Windows environment the frozen build cannot carry,
-#: so a bundled app offers the other four only.
-BUNDLED_ENGINES: Tuple[str, ...] = ("qwen3.1-audio", "paraformer-mt", "gummy",
-                                    "local-asr")
+#: Bundled builds offer the same streamlined main engine pair.
+BUNDLED_ENGINES: Tuple[str, ...] = ("qwen3.1-audio", "local-asr")
 
 
 def main_choices(bundled: Optional[bool] = None) -> Tuple[str, ...]:

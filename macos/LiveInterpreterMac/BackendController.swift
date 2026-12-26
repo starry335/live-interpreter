@@ -182,8 +182,7 @@ final class BackendController: ObservableObject {
     // MARK: - Published contract (session_config is the only source)
 
     /// Main-engine choices, in the order the shared contract defines.
-    @Published var engineChoices: [String] = ["qwen3.1-audio", "paraformer-mt",
-                                              "gummy", "local-asr"]
+    @Published var engineChoices: [String] = ["qwen3.1-audio", "local-asr"]
     @Published var engineLabels: [String: String] = [:]
     /// Legal backups per main engine; the rule lives in engine_pairing.
     @Published var backupChoices: [String: [String]] = [:]
@@ -274,21 +273,27 @@ final class BackendController: ObservableObject {
     /// user is told one total size and watches one progress bar instead of being
     /// walked through two downloads.
     func offerLocalModelIfNeeded() {
-        guard !localASRDownload.isDownloading, !isLocalEngineReady else { return }
-        let wantsLocal = settings.asr_engine == ASREnginePairing.localEngine
+        guard !localASRDownload.isDownloading else { return }
+        let isLocalMain = settings.asr_engine == ASREnginePairing.localEngine
+        let wantsLocal = isLocalMain
             || (settings.asr_backup && settings.backupEngine == ASREnginePairing.localEngine)
         guard wantsLocal else { return }
 
+        if isLocalEngineReady {
+            if isLocalMain {
+                let alert = NSAlert()
+                alert.messageText = "本地识别提示"
+                alert.informativeText = "延迟会高一些，热词识别效果会差一些"
+                alert.alertStyle = .informational
+                alert.addButton(withTitle: "知道了")
+                alert.runModal()
+            }
+            return
+        }
+
         let alert = NSAlert()
         alert.messageText = "安装本地识别引擎"
-        alert.informativeText = """
-        本地识别需要一次性下载运行环境与模型权重，总计约 330 MB。
-
-        需要能访问境外网络（Hugging Face 与 PyPI）。下载完成后自动校验，
-        中断可断点续传。
-
-        安装位置：\(appDataDir.path)
-        """
+        alert.informativeText = "延迟会高一些，热词识别效果会差一些\n\n首次使用需下载约 330 MB。"
         alert.alertStyle = .warning
         alert.addButton(withTitle: "取消")
         alert.addButton(withTitle: "开始安装")

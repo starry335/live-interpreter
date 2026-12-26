@@ -191,13 +191,14 @@ class LauncherEngineTests(unittest.TestCase):
         source = Path(launcher.__file__).read_text(encoding="utf-8")
         self.assertIn("qwen3.1-audio", source)
 
-    def test_old_3_1_settings_migrate_to_paraformer_defaults(self):
+    def test_old_3_1_settings_migrate_to_default_qwen31(self):
         launcher_settings.save(self.directory / "settings.json", {
             "settings_version": 2, "asr_engine": "qwen3.1-audio",
             "gummy_max_end_silence": "300", "icl_enabled": True,
         })
         app = self.make_app()
-        self.assertEqual(app.asr_engine.get(), "paraformer-mt")
+        self.assertEqual(app.asr_engine.get(), "qwen3.1-audio")
+        self.assertEqual(app.asr_backup_engine.get(), "paraformer-mt")
         self.assertEqual(str(app.gummy_max_end_silence.get()), "500")
 
     def test_043_migrates_to_3_1_when_workspace_is_set(self):
@@ -209,19 +210,22 @@ class LauncherEngineTests(unittest.TestCase):
         self.assertEqual(app.asr_engine.get(), "qwen3.1-audio")
         self.assertEqual(str(app.gummy_max_end_silence.get()), "500")
 
-    def test_043_without_workspace_stays_on_paraformer(self):
-        launcher_settings.save(self.directory / "settings.json", {
-            "settings_version": 3, "asr_engine": "qwen3.1-audio",
-            "gummy_max_end_silence": "300", "aliyun_workspace_id": "",
-        })
-        app = self.make_app()
-        self.assertEqual(app.asr_engine.get(), "paraformer-mt")
-        self.assertEqual(str(app.gummy_max_end_silence.get()), "500")
+    def test_outdated_paraformer_and_gummy_fall_back_to_qwen31_default(self):
+        for retired in ("paraformer-mt", "gummy"):
+            launcher_settings.save(self.directory / "settings.json", {
+                "settings_version": 6, "asr_engine": retired,
+                "overlay_geometry": "1080x260+180+620",
+            })
+            app = self.make_app()
+            self.assertEqual(app.asr_engine.get(), "qwen3.1-audio", retired)
+            self.assertEqual(app.asr_backup_engine.get(), "paraformer-mt", retired)
+            self.assertTrue(app.asr_backup.get(), retired)
+            self.assertEqual(app.overlay_geometry.get(), "1350x260+45+620", retired)
 
-    def test_legacy_engine_setting_is_migrated_to_paraformer(self):
+    def test_legacy_engine_setting_is_migrated_to_qwen31(self):
         launcher_settings.save(self.directory / "settings.json", {"asr_engine": "qwen-audio-stream"})
         app = self.make_app()
-        self.assertEqual(app.asr_engine.get(), "paraformer-mt")
+        self.assertEqual(app.asr_engine.get(), "qwen3.1-audio")
         self.assertEqual(str(app.gummy_max_end_silence.get()), "500")
 
 
