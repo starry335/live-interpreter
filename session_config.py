@@ -28,7 +28,17 @@ import engine_pairing
 import hotwords
 import overlay_style
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+#: Persisted settings.json schema version. When local settings carry an older
+#: version (or none), upgrade migration falls back outdated defaults cleanly.
+SETTINGS_VERSION = 7
+
+#: Previous shipping default overlay geometries that should auto-upgrade to the
+#: +25% wider v0.8.0 default when local settings are older than SETTINGS_VERSION.
+LEGACY_DEFAULT_GEOMETRIES = frozenset({
+    "980x280+240+620",
+    "1080x260+180+620",
+})
 
 #: Platform-dependent UI labels.  Kept here so the backend argument mapping and
 #: both UIs agree on one spelling.
@@ -136,6 +146,7 @@ def schema(platform: Optional[str] = None) -> Dict[str, object]:
     defaults = default_settings(platform)
     return {
         "version": SCHEMA_VERSION,
+        "settings_version": SETTINGS_VERSION,
         "settings": [spec.as_dict() for spec in _SETTINGS],
         "defaults": defaults,
         "engines": {
@@ -219,31 +230,100 @@ def _as_int(value: object, fallback: int) -> int:
         return fallback
 
 
+def _parse_settings_version(raw: Dict[str, object]) -> int:
+    try:
+        return int(raw.get("settings_version", 0))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0
+
+
+def migrate_settings(raw: Dict[str, object],
+                     platform: Optional[str] = None) -> Tuple[Dict[str, object], List[str], bool]:
+    """Upgrade outdated local settings to ``SETTINGS_VERSION`` via fallback defaults.
+
+    When the application upgrades but the user's local ``settings.json`` is still
+    on an older ``settings_version``, retired choices and superseded defaults
+    fall back to the current product defaults while preserving user choices that
+    are still valid.
+    """
+    notes: List[str] = []
+    if not isinstance(raw, dict) or not raw:
+        return default_settings(platform), notes, False
+
+    saved_version = _parse_settings_version(raw)
+    migrated = saved_version < SETTINGS_VERSION
+    settings = coerce_settings(raw, platform)
+
+    if migrated:
+        # 1. Retired main engines (e.g. paraformer-mt / gummy / qwen-audio-stream)
+        #    fall back to the current product default (Qwen3.1 + Paraformer backup).
+        main_allowed = set(engine_pairing.MAIN_ENGINE_ORDER)
+        old_engine = str(settings.get("asr_engine") or "")
+        if old_engine not in main_allowed:
+            settings["asr_engine"] = DEFAULT_ENGINE
+            settings["asr_backup_engine"] = engine_pairing.DEFAULT_BACKUP
+            settings["asr_backup"] = True
+            if old_engine:
+                notes.append(
+                    f"检测到本地配置版本较旧（v{saved_version} → v{SETTINGS_VERSION}），"
+                    f"主识别引擎 {old_engine} 已自动回退为默认引擎 Qwen3.1（Paraformer 保留在备用引擎中）。"
+                )
+
+        # 2. Legacy default narrow geometries auto-upgrade to the +25% wider default.
+        old_geom = str(settings.get("overlay_geometry") or "").strip()
+        if old_geom in LEGACY_DEFAULT_GEOMETRIES:
+            settings["overlay_geometry"] = str(SETTINGS["overlay_geometry"].default)
+            notes.append(
+                f"字幕显示宽度已从旧默认 {old_geom} 自动升级为宽屏默认 {settings['overlay_geometry']}。"
+            )
+
+        # 3. Retired DeepSeek 1017 -> 1214.
+        if settings.get("mt_model") == "deepseek-v4.1-flash-1017":
+            settings["mt_model"] = "deepseek-v4.1-flash-1214"
+            notes.append("翻译模型已从 deepseek-v4.1-flash-1017 自动升级为 deepseek-v4.1-flash-1214。")
+
+        # 4. Clamp/reconcile outdated choices (e.g. legacy region or source_language).
+        for name, spec in SETTINGS.items():
+            if spec.choices and name != "asr_engine" and settings.get(name) not in spec.choices:
+                settings[name] = spec.default
+                notes.append(f"配置项 {name} 已回退为默认值。")
+
+    return settings, notes, migrated
+
+
 def normalize(raw: Dict[str, object], platform: Optional[str] = None) -> Normalized:
     """Clamp values, coerce engines, reconcile the backup pairing.
 
     Everything a UI would otherwise be tempted to re-derive per platform:
-    the silence/hold ranges, the streaming->sensevoice fallback, the
+    the silence/hold ranges, retired-engine fallback to defaults, the
     edge-tab-needs-cloud rule, and the main/backup mutual exclusion.
     """
-    settings = coerce_settings(raw, platform)
     notes: List[str] = []
     errors: List[str] = []
+    if isinstance(raw, dict) and "settings_version" in raw:
+        settings, migration_notes, _ = migrate_settings(raw, platform)
+        notes.extend(migration_notes)
+    else:
+        settings = coerce_settings(raw, platform)
 
-    engine = str(settings["asr_engine"] or "paraformer-mt")
-    if engine not in engine_pairing.ENGINE_LABELS:
-        notes.append(f"主 ASR 引擎 {engine} 不可用，已切回 Paraformer。")
-        engine = "paraformer-mt"
-
-    source_language = str(settings["source_language"] or "auto")
-    if engine == "streaming" and source_language not in ("zh", "cn", "Chinese", "chinese"):
-        engine = "sensevoice"
-        notes.append("streaming 只支持中文原声；当前源语言不是中文，已自动切换为 sensevoice。")
+    main_allowed = tuple(engine_pairing.MAIN_ENGINE_ORDER)
+    engine = str(settings["asr_engine"] or DEFAULT_ENGINE)
+    if engine not in main_allowed:
+        fallback = fallback_engine(main_allowed)
+        if engine == "paraformer-mt":
+            notes.append(
+                f"Paraformer 已改为备用引擎，主识别引擎已自动回退为默认引擎 {engine_pairing.label_of(fallback)}。"
+            )
+        else:
+            notes.append(
+                f"主 ASR 引擎 {engine} 不可用，已自动回退为默认引擎 {engine_pairing.label_of(fallback)}。"
+            )
+        engine = fallback
 
     device = str(settings["audio_device"] or "")
     if device == edge_tab_label(platform) and engine not in engine_pairing.CLOUD_TRANSLATING_ENGINES \
             and engine != "gummy":
-        errors.append("Edge 标签页音频需要云端实时引擎，请选择 Paraformer、Qwen3.1 或 Gummy。")
+        errors.append("Edge 标签页音频需要云端实时引擎，请选择 Qwen3.1。")
 
     silence = min(MAX_END_SILENCE, max(MIN_END_SILENCE,
                                        _as_int(settings["gummy_max_end_silence"], 500)))
@@ -321,14 +401,12 @@ def recommended_engine(workspace_id: str,
                        available: Sequence[str] = ()) -> str:
     """Which recogniser the product suggests for this setup.
 
-    A workspace endpoint is the stable, recommended path for Qwen3.1; without one
-    the streaming recogniser shares the busy public endpoint, so a fresh install
-    without a workspace starts on Paraformer instead.
+    Qwen3.1 is the primary cloud engine in v0.8.0+ (Paraformer is reserved for
+    automatic backup), so upgrades and fresh installs default to Qwen3.1.
     """
     choices = list(available) or list(engine_pairing.main_choices())
-    preferred = DEFAULT_ENGINE if str(workspace_id or "").strip() else "paraformer-mt"
-    if preferred in choices:
-        return preferred
+    if DEFAULT_ENGINE in choices:
+        return DEFAULT_ENGINE
     return fallback_engine(choices)
 
 

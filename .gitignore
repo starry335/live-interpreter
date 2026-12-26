@@ -3,11 +3,18 @@ __pycache__/
 *.py[cod]
 .packenv/
 .packenv311/
+.packenv313/
 .venv/
 .venv312/
 .whisperenv/
 build/
 dist/
+
+# Tauri v2 unified desktop frontend
+desktop/node_modules/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
 
 # Local models, downloads, media, and runtime data
 models/

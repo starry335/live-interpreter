@@ -102,7 +102,10 @@ class SettingsTests(unittest.TestCase):
 
     def test_illegal_engine_is_normalised_not_stored(self):
         result = self.sup.update_settings({"asr_engine": "nonsense"})
-        self.assertEqual(result["settings"]["asr_engine"], "paraformer-mt")
+        self.assertEqual(result["settings"]["asr_engine"], "qwen3.1-audio")
+        result2 = self.sup.update_settings({"asr_engine": "paraformer-mt"})
+        self.assertEqual(result2["settings"]["asr_engine"], "qwen3.1-audio")
+        self.assertEqual(result2["settings"]["asr_backup_engine"], "paraformer-mt")
 
     def test_edge_tab_audio_with_a_local_engine_is_rejected(self):
         with self.assertRaises(supervisor_module.SupervisorError):
@@ -530,3 +533,169 @@ class OrphanBackendTests(unittest.TestCase):
                                     original=100, parents=lambda: 100,
                                     interval=0.01)
         self.assertEqual(fired, [], "a stopped session must not look like an orphan")
+
+
+class UnifiedDesktopApiTests(unittest.TestCase):
+    """Contract for the cross-platform Tauri v2 UI endpoints on session_supervisor."""
+
+    TOKEN = "desktop-token"
+
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmpdir.cleanup)
+        tmp = Path(self.tmpdir.name)
+        self.stored_key = {"value": ""}
+        self.appearance_file = tmp / "subtitle-appearance.json"
+        self.custom_hotwords_file = tmp / "hotwords_custom.txt"
+
+        def save_key(val: str):
+            self.stored_key["value"] = val
+            return {"configured": bool(val), "storage": "dpapi" if val else "none"}
+
+        def key_status():
+            val = self.stored_key["value"]
+            return {"configured": bool(val), "storage": "dpapi" if val else "none"}
+
+        self.sup = supervisor_module.Supervisor(
+            command_builder=lambda normalized: [sys.executable, "-c", CHILD_SOURCE],
+            settings_loader=lambda: config.default_settings(),
+            settings_saver=lambda values: dict(values),
+            capability=lambda: (True, ""),
+            api_key_loader=lambda: self.stored_key["value"],
+            api_key_saver=save_key,
+            api_key_status_fn=key_status,
+            require_api_key=True,
+            appearance_file=self.appearance_file,
+            custom_hotwords_file=self.custom_hotwords_file,
+        )
+        self.addCleanup(self.sup.stop)
+        self.server = supervisor_module.serve(0, supervisor=self.sup, token=self.TOKEN)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def call(self, method, path, body=None, token=None, origin=None):
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["X-Live-Interpreter-Token"] = token
+        if origin:
+            headers["Origin"] = origin
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}{path}", method=method, data=data, headers=headers
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                raw = resp.read()
+                return resp.status, (json.loads(raw) if raw else {}), dict(resp.headers)
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()
+            return exc.code, (json.loads(raw) if raw else {}), dict(exc.headers)
+
+    def test_meta_publishes_version_prices_colors_and_fonts(self):
+        status, data, _ = self.call("GET", "/api/meta")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["app_version"], supervisor_module.APP_VERSION)
+        self.assertGreaterEqual(len(data["mt_prices"]), 7)
+        self.assertEqual([row["engine"] for row in data["asr_prices"]], ["qwen3.1-audio", "local-asr"])
+        self.assertEqual(len(data["color_presets"]), 7)
+        self.assertTrue(data["font_options"])
+
+    def test_api_key_is_write_only_and_enforced_for_cloud_start(self):
+        # Cloud start refused without API key
+        status, data, _ = self.call("POST", "/api/start", {}, token=self.TOKEN)
+        self.assertEqual(status, 409)
+        self.assertIn("API Key", data["error"])
+        # Write requires token
+        self.assertEqual(self.call("POST", "/api/api-key", {"api_key": "sk-secret-999"})[0], 403)
+        # Save key via token; response and logs never echo plaintext
+        status, data, _ = self.call("POST", "/api/api-key", {"api_key": "sk-secret-999"}, token=self.TOKEN)
+        self.assertEqual(status, 200)
+        self.assertTrue(data["configured"])
+        self.assertNotIn("sk-secret-999", json.dumps(data))
+        _, log_data, _ = self.call("GET", "/api/logs")
+        self.assertNotIn("sk-secret-999", json.dumps(log_data))
+        # Now cloud start succeeds
+        status, data, _ = self.call("POST", "/api/start", {}, token=self.TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["state"], "running")
+
+    def test_appearance_persists_and_resets(self):
+        status, data, _ = self.call(
+            "PUT", "/api/appearance",
+            {"caption_opacity": 42, "caption_align": "left", "overlay_font_size": 40},
+            token=self.TOKEN,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(data["appearance"]["caption_opacity"], 42)
+        self.assertEqual(data["settings"]["overlay_font_size"], "40")
+        self.assertTrue(self.appearance_file.exists())
+
+        status, data, _ = self.call("POST", "/api/appearance/reset", {}, token=self.TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["appearance"]["caption_opacity"], 0)
+        self.assertEqual(data["appearance"]["overlay_font_size"], 32)
+
+    def test_hotwords_five_section_round_trip(self):
+        status, initial, _ = self.call("GET", "/api/hotwords")
+        self.assertEqual(status, 200)
+        self.assertIn("hotwords", initial["sections"])
+
+        payload = {
+            "sections": {
+                "hotwords": "あられ => 阿拉蕾",
+                "aliases": "ゆのたん => 由乃酱",
+                "asr": "夢限大みゅーたいぷ",
+                "asr-warm": "ミュータイプ",
+                "forbidden": "梦限大美优 => 梦限大MewType",
+            }
+        }
+        status, saved, _ = self.call("PUT", "/api/hotwords", payload, token=self.TOKEN)
+        self.assertEqual(status, 200)
+        self.assertTrue(saved["is_custom"])
+        self.assertEqual(saved["sections"]["hotwords"], "あられ => 阿拉蕾")
+        self.assertEqual(saved["sections"]["forbidden"], "梦限大美优 => 梦限大MewType")
+
+        status, cleared, _ = self.call("POST", "/api/hotwords/clear", {}, token=self.TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.sup.settings["hotwords"], "")
+
+    def test_preview_overlay_lifecycle_and_conflict_with_session(self):
+        status, data, _ = self.call("POST", "/api/preview-overlay", {"action": "start"}, token=self.TOKEN)
+        self.assertEqual(status, 200)
+        self.assertTrue(data["running"])
+        self.assertTrue(self.call("GET", "/api/status")[1]["preview_running"])
+
+        status, data, _ = self.call("POST", "/api/preview-overlay", {"action": "stop"}, token=self.TOKEN)
+        self.assertEqual(status, 200)
+        self.assertFalse(data["running"])
+
+    def test_audio_test_rejects_browser_tab_cleanly(self):
+        status, data, _ = self.call(
+            "POST", "/api/test-audio",
+            {"audio_device": config.edge_tab_label(sys.platform)},
+            token=self.TOKEN,
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(data["ok"])
+        self.assertIsNone(data["active"])
+
+    def test_cors_allows_tauri_and_denies_external_origin(self):
+        status, _, headers = self.call("OPTIONS", "/api/health", origin="http://tauri.localhost")
+        self.assertEqual(status, 204)
+        self.assertEqual(headers.get("Access-Control-Allow-Origin"), "http://tauri.localhost")
+
+        status, _, headers = self.call("GET", "/api/health", origin="https://evil.example")
+        self.assertEqual(status, 200)
+        self.assertIsNone(headers.get("Access-Control-Allow-Origin"))
+
+    def test_logs_entries_and_clear(self):
+        self.sup.append_log("WARN: test warning")
+        status, data, _ = self.call("GET", "/api/logs")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["entries"])
+        self.assertEqual(data["entries"][-1]["level"], "warning")
+        status, _, _ = self.call("POST", "/api/logs/clear", {}, token=self.TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.call("GET", "/api/logs")[1]["lines"], [])

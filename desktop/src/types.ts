@@ -1,0 +1,232 @@
+export type NavTab = "live" | "audio" | "appearance" | "hotwords" | "logs";
+
+export type ThemePreference = "system" | "light" | "dark";
+
+export interface SupervisorConnection {
+  url: string;
+  token: string;
+  platform: string;
+  app_version: string;
+}
+
+export interface FontOption {
+  label: string;
+  family: string;
+}
+
+export interface ColorPreset {
+  id: string;
+  label: string;
+  short_label: string;
+  hex: string;
+  gradient: boolean;
+  role: string;
+}
+
+export interface MTPriceRow {
+  id: string;
+  model: string;
+  label: string;
+  input_price: number;
+  output_price: number;
+  input_tokens: number;
+  output_tokens: number;
+}
+
+export interface ASRPriceRow {
+  id: string;
+  engine: string;
+  label: string;
+  cny_per_hour: number;
+  note: string;
+}
+
+export interface OverlayModeOption {
+  label: string;
+  value: string;
+}
+
+export interface AppMeta {
+  app_version: string;
+  platform: string;
+  app_data_dir: string;
+  work_dir: string;
+  extension_dir: string;
+  local_model_path: string;
+  local_engine_ready: boolean;
+  local_engine_reason: string;
+  font_options: FontOption[];
+  color_presets: ColorPreset[];
+  mt_models: string[];
+  mt_prices: MTPriceRow[];
+  asr_prices?: ASRPriceRow[];
+  pricing_url: string;
+  overlay_modes: OverlayModeOption[];
+}
+
+export interface SessionSchema {
+  version: number;
+  defaults: AppSettings;
+  engines: {
+    main: string[];
+    main_all: string[];
+    backup_options: Record<string, string[]>;
+    default_backup: Record<string, string | null>;
+    backup_capable: string[];
+    hotword_capable: string[];
+    labels: Record<string, string>;
+  };
+  features: Record<string, { engines: string[]; label: string }>;
+  labels: {
+    loopback: string;
+    edge_tab: string;
+    overlay_modes: OverlayModeOption[];
+  };
+  capabilities: {
+    local_engine: boolean;
+    local_engine_reason: string;
+  };
+}
+
+export interface AppSettings {
+  audio_device: string;
+  source_language: string;
+  target_language: string;
+  asr_engine: string;
+  asr_backup_engine: string;
+  mt_model: string;
+  aliyun_workspace_id: string;
+  aliyun_region: string;
+  gummy_max_end_silence: string;
+  chunk_seconds: string;
+  overlay_geometry: string;
+  overlay_font_size: string;
+  overlay_hold_seconds: string;
+  port: string;
+  overlay_mode: string;
+  overlay_font: string;
+  overlay_color: string;
+  work_dir: string;
+  hotwords: string;
+  overlay_enabled: boolean;
+  overlay_show_source: boolean;
+  record_screen: boolean;
+  translate_enabled: boolean;
+  visual_enabled: boolean;
+  asr_backup: boolean;
+  core_name_decision: boolean;
+  chunk_commit: boolean;
+  precision_hotwords: boolean;
+  hotword_mewtype: boolean;
+  hotword_bangdream: boolean;
+  hotword_family: boolean;
+}
+
+export interface SubtitleAppearance {
+  caption_background: string;
+  caption_align: "left" | "center" | "right";
+  caption_opacity: number;
+  caption_spacing: number;
+  caption_width: number;
+  caption_corners: "round" | "square";
+  caption_presentation: "card" | "lines";
+  caption_ink: string;
+  outline_color: string;
+  outline_percent: number;
+  overlay_font_size: number;
+  overlay_hold_seconds: number;
+  overlay_show_source: boolean;
+  overlay_color: string;
+  overlay_style: "" | "solid" | "gradient";
+  overlay_font: string;
+}
+
+export interface ApiKeyStatus {
+  configured: boolean;
+  storage: "dpapi" | "keychain" | "env" | "stored" | "none";
+}
+
+export interface RunningAudioApp {
+  label: string;
+  value: string;
+  pid: string;
+  created: string;
+  name: string;
+  title: string;
+  playing: boolean;
+}
+
+export interface AudioSources {
+  loopback: { label: string; value: string };
+  browser: { label: string; value: string };
+  devices: string[];
+  apps: RunningAudioApp[];
+  error?: string;
+}
+
+export interface SupervisorStatus {
+  service: string;
+  api_version: number;
+  app_version?: string;
+  state: "idle" | "running";
+  pid: number | null;
+  port: string;
+  uptime_s: number;
+  last_error: string;
+  engine: string;
+  backup_engine: string;
+  preview_running: boolean;
+  api_key_configured: boolean;
+}
+
+export interface LiveSubtitleEvent {
+  id?: string;
+  key?: string;
+  source?: string;
+  translated?: string;
+  text?: string;
+  final?: boolean;
+}
+
+export interface EventsPayload {
+  status: string;
+  events: LiveSubtitleEvent[];
+  error?: string;
+}
+
+export interface LogEntry {
+  seq: number;
+  timestamp: string;
+  message: string;
+  level: "info" | "warning" | "error";
+}
+
+export interface HotwordSections {
+  hotwords: string;
+  aliases: string;
+  asr: string;
+  "asr-warm": string;
+  forbidden: string;
+}
+
+export interface HotwordsPayload {
+  source: string;
+  custom_path: string;
+  is_custom: boolean;
+  sections: HotwordSections;
+}
+
+export interface LocalInstallState {
+  isDownloading: boolean;
+  progress: number;
+  message: string;
+  isReady: boolean;
+  error: boolean;
+}
+
+export interface AudioTestResult {
+  ok: boolean;
+  active: boolean | null;
+  summary: string;
+  output?: string;
+}

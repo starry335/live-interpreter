@@ -1,15 +1,16 @@
 # Live Interpreter — 电脑画面和声音同声传译工具
 
-**v0.7.0**：新增本地离线日语识别引擎（**Haas-ja v1.5**，可作主/备 ASR，按需隔离安装与 SHA-256 校验）、统一会话契约与可组合管线（`session_config` / `stages` / `pipeline`）、原生 macOS 应用、DeepSeek 翻译模型升级为 `deepseek-v4.1-flash-1214`，并将全端字幕显示宽度与字数容量拓宽 **+25%**（默认 `1350×260`）。默认配置为 **Qwen3.1** + **Paraformer 自动热备** + **`qwen3.8-max`**。[下载 v0.7.0 正式版](https://github.com/starry335/live-interpreter/releases/tag/v0.7.0) · [查看更新日志](RELEASE_NOTES.md)。
+**v0.8.0**：推出 **Tauri v2 + `session_supervisor` Sidecar** 跨端统一现代桌面客户端（Windows / macOS 共用同一套 5 页侧栏 UI 与 Rust 原生壳），并引入 **版本升级配置自动回退默认（`SETTINGS_VERSION = 7`）**、主识别引擎精简（保留 **Qwen3.1** 与 **本地识别（Haas-ja v1.5）**，Paraformer 专注自动热备）、更新至 **Qwen3.1 ASR** 的收费对比表，以及全端 **+25% 宽屏字幕**（默认 `1350×260`）。默认配置为 **Qwen3.1** + **Paraformer 自动热备** + **`qwen3.8-max`**。[下载 v0.8.0 正式版](https://github.com/starry335/live-interpreter/releases/tag/v0.8.0) · [查看更新日志](RELEASE_NOTES.md)。
 
-本工具可采集电脑系统声音、单个应用音频或浏览器标签页音频，实时识别并翻译日语直播内容，把字幕输出到透明置顶浮窗、OBS 透明源或浏览器扩展中。支持 Windows（WASAPI Loopback / 单应用直采）与 macOS（CoreAudio Process Tap / 原生 SwiftUI 应用）。
+本工具可采集电脑系统声音、单个应用音频或浏览器标签页音频，实时识别并翻译日语直播内容，把字幕输出到透明置顶浮窗、OBS 透明源或浏览器扩展中。支持 Windows（WASAPI Loopback / 单应用直采）与 macOS（CoreAudio Process Tap），双端共享统一现代桌面界面。
 
 ### 核心特性
 
-- **多引擎识别与自动热备**：默认 **Qwen3.1 streaming ASR**（分块连续字幕、专名判定层、精确热词），自动挂载 **Paraformer** 或 **本地离线引擎（Haas-ja v1.5）** 作断线/卡顿热备；亦可选用 **Haas-ja v1.5** 作为零成本主识别引擎（首次选用时一键按需下载 ~330 MB 独立运行时与权重，不污染系统 Python）。
-- **宽屏流畅字幕（v0.7.0 加宽 +25%）**：采用「一个 VAD 句 = 一个显示块」，默认浮窗宽度 **`1350×260`**（老用户已存窗口首次启动自动等比拓宽 `1.25×`），浏览器扩展同步拓宽至 `1225px`、网页字幕至 `1300px`，字数容量提升 25% 显著减少长句换行。支持背景卡片/逐行背景、成员配色/梦限大渐变、透明度、对齐、描边实时热调。
-- **六种云端翻译模型与收费对比**：支持 `qwen3.8-max`（默认）、`qwen3.8-flash`、`qwen-mt-plus`、`qwen-mt-flash`、`qwen-mt-lite`、`deepseek-v4.1-flash-1214`（v0.7.0 由 `1017` 自动迁移），内置北京地域收费对比窗口。
-- **双端凭证安全存储**：API Key 仅加密保存在本机（Windows DPAPI / macOS 钥匙串），不写明文、不进入日志。
+- **双端统一现代桌面 UI（`desktop/`，Tauri v2）**：Windows 与 macOS 共享同一套五页侧栏界面（**直播控制** / **音频与引擎** / **字幕外观** / **热词词库** / **运行日志**），内置单应用音频选择器、实时 Alpha 字幕预览台、成员色卡、本地引擎一键安装进度条与浅/深色自适应主题，全部通过 `LiveInterpreterBackend --supervisor` 本地 HTTP+Token 控制面交互。
+- **精简引擎组合与版本升级自动回退（`SETTINGS_VERSION = 7`）**：主识别引擎聚焦 **Qwen3.1 streaming ASR**（分块连续字幕、专名判定层、精确热词）与零成本 **本地识别（Haas-ja v1.5）**，自动挂载 **Paraformer** 或 **本地离线引擎** 作断线/卡顿热备。程序升级且本地 `settings.json` 版本滞后时，已下线选项（如 Paraformer/Gummy 主引擎）及旧版默认参数自动平滑回退至新版默认，同时保留有效个人配置。
+- **宽屏流畅字幕（加宽 +25%）**：采用「一个 VAD 句 = 一个显示块」，默认浮窗宽度 **`1350×260`**（老用户已存窗口首次启动自动等比拓宽 `1.25×`），浏览器扩展同步拓宽至 `1225px`、网页字幕至 `1300px`，字数容量提升 25% 显著减少长句换行。支持背景卡片/逐行背景、成员配色/梦限大渐变、透明度、对齐、描边实时热调。
+- **六种云端翻译模型与 Qwen3.1 ASR 收费对比**：支持 `qwen3.8-max`（默认）、`qwen3.8-flash`、`qwen-mt-plus`、`qwen-mt-flash`、`qwen-mt-lite`、`deepseek-v4.1-flash-1214`，内置北京地域收费对比窗口，统一展示 **Qwen3.1 ASR（流式）** 与本地识别费用及每小时组合估算。
+- **双端凭证安全存储**：API Key 仅加密保存在本机（Windows DPAPI / macOS 钥匙串），写密不读密、不落盘明文、不进入日志。
 
 实时会话的最终原文、译文、翻译耗时、请求 Token 和用量汇总保存到工作目录 `paraformer_mt.jsonl` / `qwen_asr.jsonl`（2 MB 轮换，保留两个备份）；重连原因记录在 `cloud_recovery.log`。汇总中的 `audio_sent_seconds` 是本机上传量，`asr_billed_seconds` 是服务端最后报告的时长，最终扣费以阿里云账单为准。鉴权或模型配置错误会停止本模式；临时翻译失败会显示原文并记入日志。
 
@@ -35,10 +36,10 @@
 
 ## Windows 便携版 / 安装版 & macOS 应用
 
-- **Windows**：从 [GitHub 最新发行版](https://github.com/starry335/live-interpreter/releases/latest) 下载 `LiveInterpreter-v0.7.0-portable.zip` 解压后直接运行 `LiveInterpreter.exe`。自带 Python 运行时、透明字幕界面、单应用音频采集（`ProcessAudio.exe`）、浏览器扩展与云端连接组件，无需安装 Python 或 FFmpeg。
-- **macOS（14.2+）**：支持通过仓库根目录执行 `./build_mac.sh` 构建原生 SwiftUI `.app` 与 `.dmg`（内置 CoreAudio `ProcessAudio` 单应用采集、原生透明浮窗 `SubtitleOverlay` 与稳定开发签名 `macos/dev-signing.sh`）。
+- **Windows（统一现代 UI 便携版）**：从 [GitHub 最新发行版](https://github.com/starry335/live-interpreter/releases/latest) 下载 `LiveInterpreter-v0.8.0-desktop-portable.zip` 解压后直接运行 `LiveInterpreter.exe`（基于 Windows 内置 WebView2 + Tauri v2）。自带后端运行时（`LiveInterpreterBackend.exe`）、透明字幕窗、单应用音频采集（`ProcessAudio.exe`）与浏览器扩展，无需安装 Python 或 FFmpeg。源码构建：`.\build_desktop_win.ps1`。
+- **macOS（14.2+）**：支持通过仓库根目录执行 `./build_desktop_mac.sh` 构建跨端统一 Tauri v2 应用包 `LiveInterpreter-v0.8.0-desktop-macOS-arm64.dmg`（内置 CoreAudio `ProcessAudio` 单应用采集与统一 `session_supervisor` 后端）；原 SwiftUI 构建脚本 `./build_mac.sh` 亦同步保留。
 
-升级前请先停止同传并关闭旧版软件，免安装版完整解压到目录后启动即可；用户配置保留在系统应用数据目录（Windows `%LOCALAPPDATA%\LiveInterpreter\` / macOS `~/Library/Application Support/LiveInterpreter/`），升级不丢失配置与本地识别运行时。Edge/Chrome 扩展更新后请在扩展管理页重新加载并刷新视频标签页。
+升级前请先停止同传并关闭旧版软件，免安装版完整解压到目录后启动即可；用户配置保留在系统应用数据目录（Windows `%LOCALAPPDATA%\LiveInterpreter\` / macOS `~/Library/Application Support/LiveInterpreter/`），升级不丢失配置与本地识别运行时；若本地配置落后于新版默认结构（`SETTINGS_VERSION = 7`），软件会自动将已下线引擎与旧版默认参数安全回退到新版默认。Edge/Chrome 扩展更新后请在扩展管理页重新加载并刷新视频标签页。
 
 更新公告可在仓库 Releases 查看；也可在 GitHub 点击 Watch → Custom → Releases 订阅发布通知。旧版没有内置推送通道，发布不会自动更新已安装的软件。
 
@@ -46,14 +47,14 @@
 
 桌面窗口拖动和缩放后会自动保存位置与尺寸到工作目录的 `overlay_window.json`，下次启动恢复原位置；Edge 字幕使用扩展本身保存的位置，云端重连不会重新创建页面字幕。重连原因记录在工作目录的 `cloud_recovery.log`，日志达到 512 KB 时轮换，最多保留两个备份。
 
-安装版支持：
+便携版 / 安装版支持：
 
-- 阿里云 `Qwen3.1-audio` 流式识别 + 文本翻译（分块连续字幕、低虚警/精确热词）。
-- 阿里云 `Gummy Realtime` 实时语音翻译。
-- 阿里云 `Paraformer-Realtime-V2` + 六种可选文本翻译模型，附收费对比与模型选择入口。
-- Windows 默认电脑声音（WASAPI Loopback）。
-- Edge 当前标签页独立音频、网页内字幕和可选画面辅助。
-- 桌面透明字幕悬浮窗。
+- 阿里云 `Qwen3.1-audio` 流式识别 + 六种可选文本翻译模型（默认主识别引擎，分块连续字幕、专名判定层、精确热词）。
+- 本地离线日语识别引擎 **Haas-ja v1.5**（可作零成本主识别引擎或离线热备，首次选用时按需下载 ~330 MB 独立运行时与权重）。
+- 阿里云 `Paraformer-Realtime-V2` 自动热备（云端主引擎断线/卡顿时自动切换兜底）。
+- Windows 默认电脑声音（WASAPI Loopback）与单应用独立音频采集（`ProcessAudio.exe`）。
+- Edge / Chrome 当前标签页独立音频、网页内字幕和可选画面辅助。
+- 桌面透明字幕悬浮窗与 OBS / 直播姬逐像素 Alpha 透明窗口（免抠像）。
 
 启动后直接填写阿里云百炼 API Key；Qwen3.1 streaming 可填写同地域的 Workspace ID 以获得更稳定的专属连接（不填也可走公共域名）。凭证只传给本次后台进程，不写入安装目录或仓库。
 
@@ -226,8 +227,9 @@ API Key 使用当前 Windows 用户的 DPAPI 加密保存，文件中不写入�
 ```text
 --source-language auto      源语言，支持 auto/zh/en/ja/ko/yue
 --target-language Chinese   翻译目标语言
---asr-engine paraformer-mt 阿里云 Paraformer-Realtime-V2 + 文本 MT（默认）
---asr-engine qwen3.1-audio 阿里云 Qwen3.1 streaming ASR + MT（分块字幕）
+--asr-engine qwen3.1-audio 阿里云 Qwen3.1 streaming ASR + MT（默认，分块字幕）
+--asr-engine local-asr     本地离线日语识别引擎 Haas-ja v1.5（零成本，可选配文本翻译）
+--asr-engine paraformer-mt 阿里云 Paraformer-Realtime-V2 + 文本 MT（CLI 兼容 / 热备引擎）
 --aliyun-workspace-id xxx   阿里云百炼 Workspace ID
 --aliyun-region beijing     服务地域，可选 beijing/singapore
 --visual-input              启用 Edge 当前标签页低频画面辅助

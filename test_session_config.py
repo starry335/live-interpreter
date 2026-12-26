@@ -35,9 +35,12 @@ class SchemaTests(unittest.TestCase):
         self.assertIn(engine_pairing.LOCAL_ENGINE, schema["engines"]["main"])
         self.assertEqual(schema["labels"]["overlay_modes"][0]["value"], "alpha")
 
-    def test_engine_labels_are_all_offered_as_main_choices(self):
-        self.assertEqual(set(config.schema()["engines"]["main"]),
-                         set(engine_pairing.ENGINE_LABELS))
+    def test_main_choices_only_expose_qwen31_and_local_while_paraformer_stays_backup(self):
+        engines = config.schema()["engines"]
+        self.assertEqual(engines["main"], ["qwen3.1-audio", "local-asr"])
+        self.assertNotIn("paraformer-mt", engines["main"])
+        self.assertNotIn("gummy", engines["main"])
+        self.assertIn("paraformer-mt", engines["backup_options"]["qwen3.1-audio"])
 
 
 class CoercionTests(unittest.TestCase):
@@ -66,24 +69,44 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual(normalized.settings["gummy_max_end_silence"], "6000")
         self.assertEqual(normalized.settings["overlay_hold_seconds"], "2")
 
-    def test_unknown_engine_falls_back_with_a_note(self):
-        normalized = config.normalize({"asr_engine": "nope"})
-        self.assertEqual(normalized.settings["asr_engine"], "paraformer-mt")
-        self.assertTrue(any("不可用" in note for note in normalized.notes))
+    def test_unknown_and_retired_main_engines_fall_back_to_default_with_a_note(self):
+        for retired in ("nope", "paraformer-mt", "gummy", "sensevoice", "streaming"):
+            normalized = config.normalize({"asr_engine": retired})
+            self.assertEqual(normalized.settings["asr_engine"], "qwen3.1-audio", retired)
+            self.assertEqual(normalized.settings["asr_backup_engine"], "paraformer-mt", retired)
+            self.assertTrue(any("回退" in note for note in normalized.notes), (retired, normalized.notes))
 
-    def test_streaming_coerces_to_sensevoice_off_chinese(self):
-        normalized = config.normalize({"asr_engine": "streaming",
-                                       "source_language": "ja"})
-        self.assertEqual(normalized.settings["asr_engine"], "sensevoice")
+    def test_version_upgrade_falls_back_outdated_local_settings(self):
+        raw = {
+            "settings_version": 6,
+            "asr_engine": "paraformer-mt",
+            "overlay_geometry": "1080x260+180+620",
+            "mt_model": "deepseek-v4.1-flash-1017",
+        }
+        migrated_settings, notes, migrated = config.migrate_settings(raw)
+        self.assertTrue(migrated)
+        self.assertEqual(migrated_settings["asr_engine"], "qwen3.1-audio")
+        self.assertEqual(migrated_settings["asr_backup_engine"], "paraformer-mt")
+        self.assertTrue(migrated_settings["asr_backup"])
+        self.assertEqual(migrated_settings["overlay_geometry"], "1350x260+45+620")
+        self.assertEqual(migrated_settings["mt_model"], "deepseek-v4.1-flash-1214")
+        self.assertGreaterEqual(len(notes), 3)
 
-    def test_streaming_stays_for_chinese(self):
-        normalized = config.normalize({"asr_engine": "streaming",
-                                       "source_language": "zh"})
-        self.assertEqual(normalized.settings["asr_engine"], "streaming")
+        # Already on current settings_version: valid local-asr choice is preserved
+        current_raw = {
+            "settings_version": config.SETTINGS_VERSION,
+            "asr_engine": "local-asr",
+            "overlay_geometry": "1400x260+100+500",
+        }
+        kept, notes2, migrated2 = config.migrate_settings(current_raw)
+        self.assertFalse(migrated2)
+        self.assertEqual(kept["asr_engine"], "local-asr")
+        self.assertEqual(kept["overlay_geometry"], "1400x260+100+500")
+        self.assertEqual(notes2, [])
 
     def test_edge_tab_audio_requires_a_cloud_engine(self):
         normalized = config.normalize({
-            "asr_engine": "sensevoice",
+            "asr_engine": "local-asr",
             "audio_device": config.edge_tab_label(sys.platform),
         })
         self.assertFalse(normalized.ok)
@@ -103,22 +126,19 @@ class BackupPairingTests(unittest.TestCase):
         self.assertEqual(normalized.settings["asr_backup_engine"], "paraformer-mt")
         self.assertTrue(normalized.settings["asr_backup"])
 
-    def test_paraformer_main_keeps_the_worker_side_public_backup(self):
-        # Same engine name, different endpoint: the UI never offers it as an
-        # alternative, but the flag must still be armed.
-        normalized = config.normalize({"asr_engine": "paraformer-mt"})
-        self.assertEqual(normalized.settings["asr_backup_engine"], "paraformer-mt")
-        argv = config.build_backend_argv(normalized, audio_arg="dev")
-        self.assertIn("--asr-backup", argv)
+    def test_paraformer_and_gummy_main_fall_back_to_qwen_with_paraformer_backup(self):
+        for retired in ("paraformer-mt", "gummy"):
+            normalized = config.normalize({"asr_engine": retired})
+            self.assertEqual(normalized.settings["asr_engine"], "qwen3.1-audio", retired)
+            self.assertEqual(normalized.settings["asr_backup_engine"], "paraformer-mt", retired)
+            self.assertTrue(normalized.settings["asr_backup"], retired)
+            argv = config.build_backend_argv(normalized, audio_arg="dev")
+            self.assertIn("--asr-backup", argv)
 
     def test_local_main_has_no_backup_and_says_so(self):
         normalized = config.normalize({"asr_engine": "local-asr"})
         self.assertEqual(normalized.settings["asr_backup_engine"], "")
         self.assertFalse(normalized.settings["asr_backup"])
-        self.assertFalse(config.flag_eligibility(normalized.settings)["backup_available"])
-
-    def test_gummy_does_not_claim_a_backup(self):
-        normalized = config.normalize({"asr_engine": "gummy"})
         self.assertFalse(config.flag_eligibility(normalized.settings)["backup_available"])
 
     def test_switching_away_from_local_restores_paraformer(self):
@@ -157,11 +177,11 @@ class ArgvTests(unittest.TestCase):
             config.normalize({"asr_engine": "qwen3.1-audio"}), audio_arg="dev")
         self.assertTrue({"--core-name-decision", "--chunk-commit",
                          "--precision-hotwords"} <= set(qwen))
-        para = config.build_backend_argv(
-            config.normalize({"asr_engine": "paraformer-mt"}), audio_arg="dev")
-        self.assertIn("--core-name-decision", para)
-        self.assertFalse({"--chunk-commit", "--precision-hotwords"} & set(para))
-        self.assertTrue({"--no-chunk-commit", "--no-precision-hotwords"} <= set(para))
+        local = config.build_backend_argv(
+            config.normalize({"asr_engine": "local-asr"}), audio_arg="dev")
+        self.assertIn("--core-name-decision", local)
+        self.assertFalse({"--chunk-commit", "--precision-hotwords"} & set(local))
+        self.assertTrue({"--no-chunk-commit", "--no-precision-hotwords"} <= set(local))
 
     def test_translation_engine_none_when_translation_is_off(self):
         argv = config.build_backend_argv(
@@ -210,7 +230,7 @@ class ParityTests(unittest.TestCase):
 
     def test_backend_bridge_reports_validation_errors(self):
         payload = self._bridge("argv", json.dumps({
-            "asr_engine": "sensevoice",
+            "asr_engine": "local-asr",
             "audio_device": config.edge_tab_label(sys.platform)}))
         self.assertFalse(payload["ok"])
         self.assertTrue(payload["errors"])
@@ -377,12 +397,11 @@ class CapabilityMatrixTests(unittest.TestCase):
         self.assertNotIn("--core-name-decision", argv)
 
     def test_non_qwen_engines_emit_no_spurious_chunk_or_precision_flags(self):
-        for engine in ("paraformer-mt", "local-asr"):
-            normalized = config.normalize({"asr_engine": engine})
-            argv = config.build_backend_argv(normalized, audio_arg=config.LOOPBACK_DEVICE)
-            self.assertIn("--no-chunk-commit", argv, engine)
-            self.assertIn("--no-precision-hotwords", argv, engine)
-            self.assertIn("--mt-model", argv, engine)
+        normalized = config.normalize({"asr_engine": "local-asr"})
+        argv = config.build_backend_argv(normalized, audio_arg=config.LOOPBACK_DEVICE)
+        self.assertIn("--no-chunk-commit", argv)
+        self.assertIn("--no-precision-hotwords", argv)
+        self.assertIn("--mt-model", argv)
 
     def test_legacy_deepseek_1017_migrates_to_1214(self):
         normalized = config.normalize({"mt_model": "deepseek-v4.1-flash-1017"})
@@ -644,9 +663,9 @@ class EngineSelectionRuleTests(unittest.TestCase):
         # ...and to something legal when the default itself is unavailable.
         self.assertEqual(config.fallback_engine(["paraformer-mt"]), "paraformer-mt")
 
-    def test_a_workspace_is_the_reason_to_suggest_qwen(self):
+    def test_recommended_engine_defaults_to_qwen31(self):
         self.assertEqual(config.recommended_engine("ws-123"), "qwen3.1-audio")
-        self.assertEqual(config.recommended_engine(""), "paraformer-mt")
+        self.assertEqual(config.recommended_engine(""), "qwen3.1-audio")
 
     def test_the_recommendation_degrades_gracefully(self):
         self.assertEqual(config.recommended_engine("ws-123", ["paraformer-mt"]),

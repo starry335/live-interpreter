@@ -54,7 +54,6 @@ struct MTPriceRow: Identifiable {
     var translationPerHour: Double {
         (inputTokens * inputPrice + outputTokens * outputPrice) / 1_000_000.0 * 3600.0 / 887.0
     }
-    var totalParaformerPerHour: Double { translationPerHour + 0.864 }
     var totalQwen31PerHour: Double { translationPerHour + 0.273 }
 
     static let all: [MTPriceRow] = [
@@ -121,7 +120,7 @@ struct LogEntry: Identifiable {
 }
 
 struct AppSettings: Codable {
-    var settings_version: Int = 6
+    var settings_version: Int = 7
     var audio_device: String = "默认电脑声音 (macOS 系统音频)"
     var source_language: String = "ja"
     var target_language: String = "Chinese"

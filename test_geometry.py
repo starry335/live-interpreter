@@ -30,6 +30,7 @@ class WidenGeometryTests(unittest.TestCase):
         width, height, x, y = widen_overlay_geometry(
             1080, 260, 180, 620, scale=1.25, screen_width=1920)
         self.assertEqual((width, height, x, y), (1350, 260, 45, 620))
+        # Narrow laptop display must not overflow monitor bounds.
         clamped_w, _, clamped_x, _ = widen_overlay_geometry(
             1200, 260, 80, 620, scale=1.25, screen_width=1366)
         self.assertEqual(clamped_w, 1326)

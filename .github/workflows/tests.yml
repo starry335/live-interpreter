@@ -20,3 +20,8 @@ jobs:
       - run: node --check edge_extension/service_worker.js
       - run: node --check edge_extension/offscreen.js
       - run: node --check edge_extension/content.js
+      - name: Build unified desktop frontend
+        working-directory: desktop
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
