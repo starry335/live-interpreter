@@ -1,6 +1,6 @@
 # 评测接口与复现
 
-完整说明见 [`bench/README.md`](../../bench/README.md)。  
+完整说明见 [`bench/README.md`](../bench/README.md)。  
 数据与热词来自 [`bangdream-hotword-bench`](https://github.com/HudsonHuang/bangdream-hotword-bench)，数据许可 CC BY-NC 4.0，仅限非商业研究与评测。
 
 ## 入口
