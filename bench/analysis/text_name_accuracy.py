@@ -61,6 +61,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import core_name_decision  # noqa: E402
+import decision_gate  # noqa: E402
 import hotword_candidates  # noqa: E402
 import hotword_taxonomy  # noqa: E402
 import hotwords  # noqa: E402
@@ -146,6 +147,7 @@ class Sample:
     # separately so they never count as missed recall.
     semantic: List[str] = field(default_factory=list)
     forbidden_any: bool = False
+    exhaustive: bool = False
 
 
 def _load_jsonl(path: Path) -> List[dict]:
@@ -195,7 +197,8 @@ def load_samples(dataset: str) -> List[Sample]:
                 group=", ".join(groups) or "-",
                 label="pos" if targets else "neg",
                 text=text, expected=targets,
-                forbidden=[], forbidden_any=not targets))
+                forbidden=[], forbidden_any=not targets,
+                exhaustive=True))
     if dataset in {"v04", "all"}:
         for row in _load_jsonl(DATA_ROOT / "v04" / "units.jsonl"):
             mentions = row.get("mentions") or []
@@ -283,44 +286,38 @@ class Pipeline:
     def decide(self, text: str, history: Sequence[str],
                history_pairs: Sequence[Sequence[str]] = (),
                prior_verdicts: Sequence[Sequence[str]] = (),
-               confirmed_entities: Sequence[str] = ()) -> Tuple[set, set, List[dict]]:
-        """Return (blocked canonicals, confirmed canonicals, action rows)."""
+               confirmed_entities: Sequence[str] = (),
+               stream_key: Optional[str] = None) -> Tuple[set, set, set, List[dict]]:
+        """Return (blocked canonicals, confirmed canonicals, forced surfaces, action rows)."""
         if self.decider is None:
-            return set(), set(), []
-        candidates = [
-            item for item in self.index.find(text)
-            if (item.canonical in core_name_decision.CORE_NAMES
-                or hotword_taxonomy.tier_of(item.canonical) <= self.max_tier)
-        ]
+            return set(), set(), set(), []
+        candidates = decision_gate.select_candidates(self.index, text, self.max_tier)
         if not candidates:
-            return set(), set(), []
-        memory = self.memory.setdefault("_".join(sorted(confirmed_entities)) or "default", set())
+            return set(), set(), set(), []
+        memory_active = (self.memory_mode == "on" and bool(stream_key))
+        memory = self.memory.setdefault(str(stream_key), set()) if memory_active else set()
         decided: List = []
-        skipped = 0
-        if self.memory_mode == "on":
+        remembered: set = set()
+        if memory_active:
             for item in candidates:
                 entity = hotword_taxonomy.entity_of(item.canonical)
-                if entity not in memory:
-                    decided.append(item)
-                elif not hotwords.is_filler_homophone(item.surface):
+                if (entity in memory
+                        and not hotwords.is_filler_homophone(item.surface)
+                        and not decision_gate.is_ambiguous_candidate(item, self.config)):
                     # Already confirmed earlier in this stream and structurally
-                    # name-like: no judge call needed for this span.
-                    skipped += 1
+                    # unambiguous: mirror runtime skip policy.
+                    remembered.add(item.canonical)
+                else:
+                    decided.append(item)
         else:
             decided = list(candidates)
         if not decided:
             # Every candidate is already in memory: 0 API calls this sentence,
-            # and the remembered entities go in as confirmations.
-            return set(), {str(item) for item in memory}, [
-                {"memory_hit": skipped, "calls": 0}]
+            # and only the remembered candidate canonicals are confirmed.
+            return set(), set(remembered), set(), [
+                {"memory_hit": len(remembered), "calls": 0}]
         candidates = decided
-        spans = [core_name_decision.CoreSpan(
-            surface=item.surface, canonical=item.canonical,
-            start=item.start, end=item.end, route=item.route,
-            tier=hotword_taxonomy.tier_of(item.canonical),
-            kind=hotword_taxonomy.kind_of(item.canonical),
-            filler_hazard=hotwords.is_filler_homophone(item.surface))
-            for item in candidates]
+        spans = decision_gate.build_spans(candidates, self.config)
         evidence = None
         if self.reading_table:
             evidence = pronunciation_evidence_list(spans, self.reading_table)
@@ -332,8 +329,10 @@ class Pipeline:
                                            prior_verdicts=prior_verdicts,
                                            confirmed_entities=confirmed_entities)
         except Exception as exc:  # noqa: BLE001 - harness keeps going
-            return set(), set(), [{"error": f"{type(exc).__name__}: {exc}"}]
-        blocked, confirmed = set(), set()
+            return set(), set(remembered), set(), [{"error": f"{type(exc).__name__}: {exc}"}]
+        if getattr(decision, "error", ""):
+            return set(), set(remembered), set(), [{"error": str(decision.error)}]
+        blocked, confirmed = set(), set(remembered)
         forced: set = set()
         for action, span in zip(decision.actions, spans):
             verdict = str(action.get("action") or "")
@@ -345,15 +344,13 @@ class Pipeline:
                         and float(action.get("identity_confidence") or 0.0)
                         >= core_name_decision.UNLOCK_MIN_CONFIDENCE):
                     forced.add(span.surface)
-                # A judge "keep" is the only way a weak surface (bare ゆの,
-                # 迷子さん-ish, filler look-alikes) reaches the glossary: the
-                # rule layer deliberately refuses to inject those on its own.
-                confirmed.add(span.canonical)
-                if self.memory_mode == "on":
+                # Mirror runtime confirmation semantics: candidate & filler
+                # hazards need explicit judge confirmation.
+                if span.candidate or span.filler_hazard:
+                    confirmed.add(span.canonical)
+                if memory_active:
                     memory.add(hotword_taxonomy.entity_of(span.canonical))
-        if forced:
-            self.forced_surfaces.update(forced)
-        return blocked, confirmed, decision.actions
+        return blocked, confirmed, forced, decision.actions
 
     def glossary_targets(self, text: str, history: Sequence[str],
                          use_decision: bool = False,
@@ -361,14 +358,15 @@ class Pipeline:
                          prior_verdicts: Sequence[Sequence[str]] = (),
                          confirmed_entities: Sequence[str] = (),
                          established: Iterable[str] = (),
+                         stream_key: Optional[str] = None,
                          ) -> Tuple[List[str], List[dict]]:
-        blocked, confirmed, actions = (
+        blocked, confirmed, forced, actions = (
             self.decide(text, history, history_pairs, prior_verdicts,
-                        confirmed_entities)
-            if use_decision else (set(), set(), []))
+                        confirmed_entities, stream_key=stream_key)
+            if use_decision else (set(), set(), set(), []))
         terms = self.config.select_mt_terms(
             text, history=list(history), confirmed=confirmed,
-            confirmed_surfaces=self.forced_surfaces,
+            confirmed_surfaces=forced,
             established=established)
         targets = [term.target for term in terms if term.target not in blocked]
         return list(dict.fromkeys(targets)), actions
@@ -432,14 +430,15 @@ def score(samples: Sequence[Sample], pipeline: Pipeline, use_decision: bool,
     full_history = pipeline.history_mode == "full"
 
     def run(sample: Sample) -> Tuple[Sample, List[str], int, Counter]:
-        history = histories[sample.dataset] if sample.dataset in continuous else []
+        is_stream = sample.dataset in continuous
+        history = histories[sample.dataset] if is_stream else []
         pairs: List[List[str]] = []
         prior: List[List[str]] = []
         entities: List[str] = []
-        if pipeline.history_mode in {"pairs", "full"} and sample.dataset in continuous:
+        if pipeline.history_mode in {"pairs", "full"} and is_stream:
             stream = pipeline.streams.get(sample.dataset) or []
             pairs, _ = history_for(sample, stream)
-        if full_history and sample.dataset in continuous:
+        if full_history and is_stream:
             prior = prior_verdicts[sample.dataset][-4:]
             entities = sorted(confirmed_entities[sample.dataset])[-8:]
         targets, actions = pipeline.glossary_targets(
@@ -448,19 +447,20 @@ def score(samples: Sequence[Sample], pipeline: Pipeline, use_decision: bool,
             prior_verdicts=prior if full_history else (),
             confirmed_entities=entities if full_history else (),
             established=sorted(confirmed_entities[sample.dataset])
-            if (pipeline.memory_mode == "on" and sample.dataset in continuous)
-            else ())
-        if sample.dataset in continuous:
+            if (pipeline.memory_mode == "on" and is_stream)
+            else (),
+            stream_key=sample.dataset if is_stream else None)
+        if is_stream:
             history.append(sample.text)
             del history[:-8]
         # Memory is per stream: test-base clips come from 215 different videos,
         # so there is no "earlier in this stream" to rely on.
-        if pipeline.memory_mode == "on" and sample.dataset in continuous:
+        if pipeline.memory_mode == "on" and is_stream:
             for action in actions:
                 if action.get("action") == "keep" and not action.get("error"):
                     confirmed_entities[sample.dataset].add(
                         hotword_taxonomy.entity_of(str(action.get("canonical") or "")))
-        if full_history:
+        if full_history and is_stream:
             rows = list(prior_verdicts[sample.dataset])
             for action in actions:
                 if action.get("error"):
@@ -482,59 +482,97 @@ def score(samples: Sequence[Sample], pipeline: Pipeline, use_decision: bool,
                      "actions": actions})
         return sample, targets, errors, verdicts
 
-    results = []
-    if use_decision and workers > 1 and not full_history:
+    # Continuous streams carry sequential history/memory state and MUST run
+    # sequentially to avoid data races and future-to-past temporal leakage.
+    has_continuous = any(sample.dataset in continuous for sample in samples)
+    if use_decision and workers > 1 and not has_continuous:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             results = list(pool.map(run, samples))
     else:
         results = [run(sample) for sample in samples]
 
     pos = hit = 0
+    index_recalled_pos = 0
+    index_recalled_hit = 0
     neg = false = 0
+    entity_gold = 0
+    entity_tp = 0
+    entity_fp = 0
     decision_errors = 0
     decision_calls = 0
     verdicts: Counter = Counter()
     for sample, targets, errors, sample_verdicts in results:
         bucket = per_group[sample.group]
         joined = set(targets)
+        predicted_entities = {hotword_taxonomy.entity_of(item) for item in joined}
         decision_errors += errors
         if sample_verdicts:
             decision_calls += 1
             verdicts.update(sample_verdicts)
         if sample.label == "pos":
-            literal = _literal_targets(sample.text, sample.expected, pipeline)
-            semantic = [item for item in sample.expected if item not in literal]
-            if semantic:
-                semantic_counter.update(semantic)
-            if not literal:
-                continue  # only a semantic (pronoun) mention: not glossary work
+            expected_entities = {hotword_taxonomy.entity_of(item) for item in sample.expected}
+            semantic_entities = {hotword_taxonomy.entity_of(item) for item in sample.semantic}
+            # Never shrink the recall denominator with the system's own index:
+            # evaluate every annotated positive sample, and track index-recalled
+            # pass rate separately as a diagnostic.
+            literal_found = _literal_targets(sample.text, sample.expected, pipeline)
+            unrecalled = [item for item in sample.expected if item not in literal_found]
+            if unrecalled:
+                semantic_counter.update(unrecalled)
             pos += 1
             bucket["pos"] += 1
-            if any(same_entity(item, literal) for item in joined):
+            matched_entities = predicted_entities & expected_entities
+            entity_gold += len(expected_entities)
+            entity_tp += len(matched_entities)
+            if sample.exhaustive:
+                extra_fp_entities = predicted_entities - expected_entities - semantic_entities
+                if extra_fp_entities:
+                    entity_fp += len(extra_fp_entities)
+                    false_counter.update(extra_fp_entities)
+            if matched_entities:
                 hit += 1
                 bucket["hit"] += 1
             else:
                 missed_counter.update(sample.expected)
+            if literal_found:
+                index_recalled_pos += 1
+                if matched_entities:
+                    index_recalled_hit += 1
         elif sample.label == "neg":
             neg += 1
             bucket["neg"] += 1
             if sample.forbidden_any:
                 bad = set(joined)
             else:
+                # Penalize both explicitly forbidden targets and unexpected
+                # entity injections on negative samples.
+                forbidden_entities = {hotword_taxonomy.entity_of(item)
+                                      for item in sample.forbidden}
                 bad = {item for item in joined
-                       if any(same_entity(item, sample.forbidden) for _ in [0])}
+                       if (hotword_taxonomy.entity_of(item) in forbidden_entities
+                           or not forbidden_entities)}
             if bad:
                 false += 1
                 bucket["false"] += 1
+                entity_fp += len({hotword_taxonomy.entity_of(item) for item in bad})
                 false_counter.update(bad)
-    recall = hit / pos if pos else 0.0
-    precision = 1 - (false / neg) if neg else 0.0
+    recall = entity_tp / entity_gold if entity_gold else 0.0
+    precision = (entity_tp / (entity_tp + entity_fp)
+                 if (entity_tp + entity_fp) else (1.0 if entity_fp == 0 else 0.0))
+    specificity = 1 - (false / neg) if neg else 0.0
     f1 = (2 * recall * precision / (recall + precision)
           if (recall + precision) else 0.0)
+    cond_recall = (index_recalled_hit / index_recalled_pos
+                   if index_recalled_pos else 0.0)
     return {
         "pos": pos, "hit": hit, "recall": round(recall, 4),
-        "neg": neg, "false": false, "precision": round(precision, 4),
+        "neg": neg, "false": false,
+        "precision": round(precision, 4),
+        "specificity": round(specificity, 4),
         "f1": round(f1, 4),
+        "entity_gold": entity_gold, "entity_tp": entity_tp, "entity_fp": entity_fp,
+        "index_recalled_pos": index_recalled_pos,
+        "conditional_recall_given_index": round(cond_recall, 4),
         "per_group": {group: dict(counter) for group, counter in sorted(per_group.items())},
         "semantic_only": semantic_counter.most_common(20),
         "false_targets": false_counter.most_common(20),

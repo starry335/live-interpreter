@@ -134,6 +134,11 @@ class SentencePipeline:
             translated = sentence.source
         self.translated += 1
         self._remember(sentence.source)
+        if self.decision.gate is not None and sentence.final:
+            try:
+                self.decision.gate.remember(sentence.source, translated)
+            except TypeError:
+                pass
         self.emit({"event": "translation_usage",
                    "model": getattr(self.translation, "model", ""),
                    "latency_ms": round((time.monotonic() - started) * 1000)})

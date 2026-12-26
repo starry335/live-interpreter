@@ -491,8 +491,10 @@ class QwenASRStreamConnection(GummyConnection):
         self.term_blocked: Dict[str, set] = {}
         self.term_confirmed: Dict[str, set] = {}
         self.entity_memory: set = set()
+        self.core_prior_verdicts: List[List[str]] = []
         self.term_forced: Dict[str, set] = {}
         self.term_verdict_touched: Dict[str, float] = {}
+        self.legacy_name_decision = False
         self.core_decider = None
         self.core_candidate_index = None
         self.core_reading_table: Dict[str, tuple] = {}
@@ -562,7 +564,8 @@ class QwenASRStreamConnection(GummyConnection):
             self.synopsis = (self.synopsis + "\n" + self.decision_background).strip()[:1400]
         self.decision_synopsis_base = self.synopsis
         self.decision_client = None
-        if bool(getattr(args, "name_decision", False)):
+        self.legacy_name_decision = bool(getattr(args, "name_decision", False))
+        if self.legacy_name_decision:
             base_url = self.translation_url.rsplit("/compatible-mode", 1)[0]
             self.decision_client = name_decision.NameDecisionClient(
                 self.api_key, base_url,
@@ -658,6 +661,8 @@ class QwenASRStreamConnection(GummyConnection):
         super_terms = [item.strip() for item in
                        str(getattr(args, "super_hotword_terms", "") or "").split(",")
                        if item.strip()]
+        if self.core_decider is not None:
+            self.core_decider.asr_biased = bool(self.vocabulary or super_terms)
         super_weight = max(1, min(50, int(getattr(args, "super_hotword_weight", 50))))
         for term in super_terms:
             if term in self.vocabulary:
@@ -955,13 +960,23 @@ class QwenASRStreamConnection(GummyConnection):
                         min_margin=int(getattr(self.args, "core_reading_min_margin", 2)))
                     for item, candidate in zip(evidence_items, candidates)):
                 self.core_decision_shortcuts += 1
+                shortcut_confirmed: set = set(remembered)
+                for span in spans:
+                    if memory_on:
+                        self.entity_memory.add(hotword_taxonomy.entity_of(span.canonical))
+                    if span.candidate or span.filler_hazard:
+                        shortcut_confirmed.add(span.canonical)
                 info = {
                     "shortcut": True,
                     "actions": [],
                     "drops": [],
+                    "term_blocked": [],
+                    "term_confirmed": sorted(shortcut_confirmed),
+                    "term_forced_surfaces": [],
                     "reading_evidence": [item.as_dict() for item in evidence_items],
                     "latency_ms": 0.0,
                 }
+                self._publish_term_verdicts(sentence_id, info)
                 emit({"event": "core_name_decision", "sentence_id": sentence_id,
                       "source": text[:160], "actions": [], "drops": [],
                       "shortcut": True, "latency_ms": 0.0,
@@ -972,16 +987,28 @@ class QwenASRStreamConnection(GummyConnection):
                 return text, info
         self._refresh_decision_synopsis()
         self.core_decision_calls += 1
+        history_pairs = [
+            [str(item.get("source") or ""), str(item.get("translation") or "")]
+            for item in self.translation_context[-2:]
+        ]
         try:
             decision = self.core_decider.decide(
                 text, list(history), spans,
                 secondary_text=secondary_text, primary_only=primary_only,
                 reading_evidence=evidence_items or None,
-                intra_cues=bool(getattr(self.args, "core_intra_utterance_cues", True)))
+                intra_cues=bool(getattr(self.args, "core_intra_utterance_cues", True)),
+                history_pairs=history_pairs,
+                prior_verdicts=self.core_prior_verdicts[-4:],
+                confirmed_entities=(sorted(self.entity_memory)[-8:] if memory_on else ()))
         except Exception as exc:  # noqa: BLE001 - best effort
             self.core_decision_errors += 1
             emit({"event": "warning",
                   "message": f"core name decision failed: {type(exc).__name__}: {exc}"})
+            return text, {}
+        if getattr(decision, "error", ""):
+            self.core_decision_errors += 1
+            emit({"event": "warning", "code": "decision_unavailable",
+                  "message": f"core name decision error: {str(decision.error)[:200]}"})
             return text, {}
         drop_spans = []
         guarded_keeps = []
@@ -1012,6 +1039,7 @@ class QwenASRStreamConnection(GummyConnection):
                 # enough to delete them.
                 if _is_kana_only(span.surface) and len(span.surface.strip()) <= 2:
                     drop_spans.append((span.start, span.end))
+                    blocked_canonicals.add(span.canonical)
                 else:
                     guarded_keeps.append(span.surface)
                 continue
@@ -1031,6 +1059,15 @@ class QwenASRStreamConnection(GummyConnection):
                 if span.filler_hazard:
                     # あのん: the judge saw the context and says it is the name.
                     confirmed_canonicals.add(span.canonical)
+        for action in decision.actions:
+            if action.get("error"):
+                continue
+            self.core_prior_verdicts.append([
+                str(action.get("surface") or ""),
+                str(action.get("action") or ""),
+                str(action.get("identity") or action.get("kind_choice") or ""),
+            ])
+        self.core_prior_verdicts = self.core_prior_verdicts[-8:]
         info = {
             "actions": decision.actions,
             "reading_evidence": [item.as_dict() for item in evidence_items],
@@ -1548,11 +1585,13 @@ class QwenASRStreamConnection(GummyConnection):
                   _skip_guards: bool = False) -> str:
         if getattr(self.args, "correct_names", False) and self.hotword_config:
             text = self.hotword_config.correct_kana_surfaces(text)
-        # User-authorized hard in-domain reading rule: keep the source subtitle
-        # as ASR wrote it, but make sure MT always sees 夢限大 / 夢限大MewType.
-        text = hotwords.rewrite_hard_readings(text)
         recent = list(history) if history is not None else list(self.source_history[-4:])
         blocked, confirmed, forced = self._term_verdicts(sentence_id)
+        # User-authorized hard in-domain reading rule: keep the source subtitle
+        # as ASR wrote it, but make sure MT sees 夢限大 / 夢限大MewType unless
+        # the Decision layer explicitly blocked it for this sentence.
+        if not (blocked & {"梦限大", "梦限大MewType"}):
+            text = hotwords.rewrite_hard_readings(text)
         terms = (self.hotword_config.select_mt_terms(
                      text, history=recent,
                      honorific=bool(getattr(self.args, "mt_honorific", True)),
@@ -1577,7 +1616,8 @@ class QwenASRStreamConnection(GummyConnection):
             terms = [term for term in terms
                      if term.source not in PRECISION_DROP_ALIASES]
         decision_note = ""
-        if (self.decision_client is not None
+        if (self.legacy_name_decision
+                and self.decision_client is not None
                 and not no_context and not _skip_guards):
             terms, decision_note = self._apply_name_decision(text, terms)
             if decision_note:

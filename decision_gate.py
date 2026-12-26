@@ -80,18 +80,22 @@ class DecisionGate:
                  term_decision_tier: int = 2,
                  term_memory: bool = True,
                  min_error: float = 0.0,
+                 asr_biased: bool = True,
                  emit=None) -> None:
         self.config = hotword_config
         self.index = hotword_candidates.build_index(hotword_config)
         self.decider = core_name_decision.CoreNameDecider(
             client, background=background, synopsis=synopsis,
-            stream_mode=stream_mode, stream_type=stream_type)
+            stream_mode=stream_mode, stream_type=stream_type,
+            asr_biased=asr_biased)
         self.max_tier = max(1, int(term_decision_tier or 1))
         self.term_memory = bool(term_memory)
         self.min_error = float(min_error or 0.0)
         self.emit = emit or (lambda payload: None)
         self.entity_memory: Set[str] = set()
         self.history: List[str] = []
+        self.history_pairs: List[List[str]] = []
+        self.prior_verdicts: List[List[str]] = []
         self.calls = 0
         self.errors = 0
         self.disabled = False
@@ -99,7 +103,7 @@ class DecisionGate:
     # -- construction --------------------------------------------------------
     @classmethod
     def from_args(cls, args, hotword_config, api_key: str, base_url: str,
-                  emit=None) -> Optional["DecisionGate"]:
+                  emit=None, *, asr_biased: bool = True) -> Optional["DecisionGate"]:
         """Build a gate for the given worker args, or None when disabled."""
         if not bool(getattr(args, "core_name_decision", False)):
             return None
@@ -123,6 +127,7 @@ class DecisionGate:
                    term_decision_tier=int(getattr(args, "term_decision_tier", 2) or 2),
                    term_memory=bool(getattr(args, "term_memory", True)),
                    min_error=float(getattr(args, "core_decision_min_error", 0.0) or 0.0),
+                   asr_biased=asr_biased,
                    emit=emit)
 
     # -- policy --------------------------------------------------------------
@@ -159,7 +164,12 @@ class DecisionGate:
         spans = build_spans(candidates, self.config)
         self.calls += 1
         try:
-            decision = self.decider.decide(text, list(history), spans)
+            decision = self.decider.decide(
+                text, list(history), spans,
+                history_pairs=self.history_pairs[-2:],
+                prior_verdicts=self.prior_verdicts[-4:],
+                confirmed_entities=(sorted(self.entity_memory)[-8:]
+                                    if self.term_memory else ()))
         except Exception as exc:  # noqa: BLE001 - best effort, keep subtitling
             self.errors += 1
             self.emit({"event": "warning",
@@ -212,6 +222,13 @@ class DecisionGate:
                     self.entity_memory.add(hotword_taxonomy.entity_of(span.canonical))
                 if span.candidate or span.filler_hazard:
                     confirmed.add(span.canonical)
+            if not action.get("error"):
+                self.prior_verdicts.append([
+                    str(action.get("surface") or ""),
+                    verdict,
+                    str(action.get("identity") or action.get("kind_choice") or ""),
+                ])
+        self.prior_verdicts = self.prior_verdicts[-8:]
 
         info = {
             "actions": decision.actions,
@@ -234,7 +251,14 @@ class DecisionGate:
                    "term_forced_surfaces": info.get("term_forced_surfaces") or [],
                    "latency_ms": info.get("latency_ms", 0.0)})
 
-    def remember(self, sentence: str) -> None:
+    def remember(self, sentence: str, translation: str = "") -> None:
         """Keep a small window of previous sentences for the judge's context."""
-        self.history.append(str(sentence)[:200])
+        src = str(sentence)[:200]
+        self.history.append(src)
         self.history = self.history[-4:]
+        zh = str(translation or "")[:200]
+        if self.history_pairs and self.history_pairs[-1][0] == src and zh:
+            self.history_pairs[-1][1] = zh
+        else:
+            self.history_pairs.append([src, zh])
+            self.history_pairs = self.history_pairs[-4:]

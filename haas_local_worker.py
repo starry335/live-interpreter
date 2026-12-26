@@ -299,7 +299,8 @@ def build_pipeline(args: argparse.Namespace):
     api_key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
 
     gate = decision_gate.DecisionGate.from_args(
-        args, config, api_key, url.rsplit("/compatible-mode", 1)[0], emit=emit)
+        args, config, api_key, url.rsplit("/compatible-mode", 1)[0], emit=emit,
+        asr_biased=False)
     translation = stages.TranslationStage(
         api_key, url, model=getattr(args, "mt_model", "qwen3.8-max"),
         mode=getattr(args, "mt_mode", "reference"),

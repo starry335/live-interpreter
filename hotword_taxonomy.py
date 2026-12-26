@@ -363,11 +363,23 @@ ENTITY_ALIASES: Dict[str, str] = {
     "にゃむ": "nyamu",
     "Haro Hapi": "harohapi", "HaroHapi": "harohapi",
     "Hello Happy World": "harohapi", "Hello,Happy World!": "harohapi",
+    "Hello, Happy World!": "harohapi",
     "Popipa": "popipa", "Poppin Party": "popipa", "PoppinParty": "popipa",
+    "Poppin'Party": "popipa",
     "PasuPare": "pastel", "Pasupare": "pastel",
     "Pastel Palettes": "pastel", "PastelPalettes": "pastel",
-    "RAS": "ras", "Raise A Suilen": "ras",
+    "Pastel*Palettes": "pastel",
+    "RAS": "ras", "Raise A Suilen": "ras", "RAISE A SUILEN": "ras",
+    "BanG Dream!": "BanG Dream", "一家Dumb Rock!": "ikka",
 }
+
+
+def _strip_decorative_punct(text: str) -> str:
+    """Normalize decorative punctuation (!, ！, *, ', ∞, ,) to match stripped targets."""
+    cleaned = text
+    for ch in ("!", "！", "*", "'", "’", "∞", ","):
+        cleaned = cleaned.replace(ch, " ")
+    return " ".join(cleaned.split())
 
 
 def entity_of(target: str) -> str:
@@ -381,6 +393,12 @@ def entity_of(target: str) -> str:
         return TARGET_ENTITY[text]
     if text in ENTITY_ALIASES:
         return ENTITY_ALIASES[text]
+    normalized = _strip_decorative_punct(text)
+    if normalized != text:
+        if normalized in TARGET_ENTITY:
+            return TARGET_ENTITY[normalized]
+        if normalized in ENTITY_ALIASES:
+            return ENTITY_ALIASES[normalized]
     for suffix in ("桑", "酱"):
         if text.endswith(suffix):
             base = text[:-len(suffix)]
@@ -396,13 +414,17 @@ def profile_for(target: str) -> TermProfile:
     text = str(target or "").strip()
     profile = TARGETS.get(text)
     if profile is None:
+        normalized = _strip_decorative_punct(text)
+        if normalized != text:
+            profile = TARGETS.get(normalized)
+    if profile is None:
         for suffix in ("桑", "酱"):
             if text.endswith(suffix):
                 base = TARGETS.get(text[:-len(suffix)])
                 if base is not None:
                     return TermProfile(base.tier, base.kind, base.group,
                                        base.note, entity_of(text))
-        return TermProfile(TIER_CORE, KIND_UNKNOWN, DEFAULT_GROUP, "", text)
+        return TermProfile(TIER_CORE, KIND_UNKNOWN, DEFAULT_GROUP, "", entity_of(text))
     if profile.entity:
         return profile
     return TermProfile(profile.tier, profile.kind, profile.group, profile.note,

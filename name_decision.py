@@ -10,13 +10,16 @@ may appear in the Chinese translation.
 """
 from __future__ import annotations
 
+import http.client
 import json
+import ssl
 import threading
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from urllib.parse import urlsplit
 
 DEFAULT_MODEL = "decision-model"
 DEFAULT_ALLOW = 0.70
@@ -67,17 +70,79 @@ class NameDecisionClient:
         self._transport = transport or self._post
         self._cache: Dict[Tuple[str, str, Tuple[str, ...]], Dict[str, float]] = {}
         self._lock = threading.Lock()
+        self._local = threading.local()
+        self._ssl_context: Optional[ssl.SSLContext] = None
+
+    def _get_ssl_context(self) -> ssl.SSLContext:
+        if self._ssl_context is None:
+            try:
+                import certifi
+                self._ssl_context = ssl.create_default_context(cafile=certifi.where())
+            except Exception:
+                self._ssl_context = ssl.create_default_context()
+        return self._ssl_context
+
+    def _get_connection(self, split) -> http.client.HTTPConnection:
+        conn = getattr(self._local, "conn", None)
+        if conn is not None and getattr(self._local, "host", None) == (split.scheme, split.hostname, split.port):
+            return conn
+        self._reset_connection()
+        if split.scheme == "http":
+            conn = http.client.HTTPConnection(split.hostname, split.port or 80, timeout=self.timeout)
+        else:
+            conn = http.client.HTTPSConnection(
+                split.hostname, split.port or 443,
+                timeout=self.timeout, context=self._get_ssl_context(),
+            )
+        self._local.conn = conn
+        self._local.host = (split.scheme, split.hostname, split.port)
+        return conn
+
+    def _reset_connection(self) -> None:
+        conn = getattr(self._local, "conn", None)
+        self._local.conn = None
+        self._local.host = None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     def _post(self, body: dict) -> dict:
-        request = urllib.request.Request(
-            self.url,
-            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-            headers={"Authorization": f"Bearer {self.api_key}",
-                     "Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(request, timeout=self.timeout) as response:
-            return json.loads(response.read())
+        split = urlsplit(self.url)
+        path = split.path or "/"
+        if split.query:
+            path = f"{path}?{split.query}"
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+            "Connection": "keep-alive",
+        }
+        last_exc: Optional[Exception] = None
+        for attempt in range(2):
+            conn = self._get_connection(split)
+            try:
+                conn.request("POST", path, body=payload, headers=headers)
+                response = conn.getresponse()
+                raw = response.read()
+                if response.status >= 400:
+                    raise urllib.error.HTTPError(
+                        self.url, response.status, response.reason,
+                        response.headers, None,
+                    )
+                return json.loads(raw)
+            except (http.client.RemoteDisconnected, http.client.BadStatusLine,
+                    http.client.CannotSendRequest, BrokenPipeError, ConnectionResetError) as exc:
+                self._reset_connection()
+                last_exc = exc
+                if attempt == 0:
+                    continue
+                raise
+            except Exception:
+                self._reset_connection()
+                raise
+        raise last_exc if last_exc is not None else RuntimeError("decision post failed")
 
     def build_state(self, synopsis: str, context: Sequence[dict], source: str,
                     profiles: Sequence[NameProfile]) -> str:

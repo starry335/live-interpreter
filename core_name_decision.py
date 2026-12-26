@@ -150,12 +150,15 @@ class CoreDecision:
 class CoreNameDecider:
     def __init__(self, client, background: str = "",
                  synopsis: str = "", stream_mode: str = "unknown",
-                 stream_type: str = "unknown"):
+                 stream_type: str = "unknown", asr_biased: bool = True,
+                 ask_reading_question: bool = True):
         self.client = client
         self.background = background.strip()
         self.synopsis = synopsis.strip()
         self.stream_mode = stream_mode
         self.stream_type = stream_type
+        self.asr_biased = bool(asr_biased)
+        self.ask_reading_question = bool(ask_reading_question)
 
     def build_state(self, source: str, context: Sequence[str],
                     spans: Sequence[CoreSpan], secondary_text: str = "",
@@ -195,7 +198,10 @@ class CoreNameDecider:
         if confirmed_entities:
             lines.append("【本场已被确认的实体】" + "、".join(
                 str(item)[:16] for item in list(confirmed_entities)[-8:]))
-        lines.append("【当前句日文（主 ASR，带热词偏置）】" + source[:400])
+        if self.asr_biased:
+            lines.append("【当前句日文（主 ASR，带热词偏置）】" + source[:400])
+        else:
+            lines.append("【当前句日文（主 ASR，无热词偏置）】" + source[:400])
         if secondary_text:
             lines.append("【无偏 ASR（同一段音频，不带热词/上下文偏置）】" + secondary_text[:400])
         if primary_only:
@@ -334,14 +340,22 @@ class CoreNameDecider:
                 # ASR-error question stays — but phrased as a fact, not as a
                 # possibility: "是否可能" made the model answer 0.7-0.8 even on
                 # obviously correct mentions (measured on test-base).
-                questions[f"Q{index}_error"] = {
-                    "type": "noul",
-                    "instructions": (
+                if self.asr_biased:
+                    error_instructions = (
                         f"『{span.surface}』在这句话里实际是普通词、语气重复或别的词，"
                         "只是被带热词偏置的 ASR 写成了这个专名吗？"
                         "例如句首重复、『の』连接的普通结构、与上下文话题不符、"
                         "或无偏 ASR 在同一位置听到别的内容。"
-                        "如果它确实在指这个名字/专名，请给低概率。"),
+                        "如果它确实在指这个名字/专名，请给低概率。")
+                else:
+                    error_instructions = (
+                        f"『{span.surface}』在这句话里实际是普通词、语气重复或别的词，"
+                        "而不是在指这个专名吗？"
+                        "例如句首重复、『の』连接的普通结构、或与上下文话题不符。"
+                        "如果它确实在指这个名字/专名，请给低概率。")
+                questions[f"Q{index}_error"] = {
+                    "type": "noul",
+                    "instructions": error_instructions,
                 }
             questions[f"Q{index}_role"] = {
                 "type": "choice",
@@ -369,7 +383,8 @@ class CoreNameDecider:
                         "写成了这个名字？（例如「あの、ちゃんと…」被写成"
                         "「あのんちゃんと…」，或者只是「あのー」的延长）"),
                 }
-            if (reading_evidence is not None and index <= len(reading_evidence)
+            if (self.ask_reading_question
+                    and reading_evidence is not None and index <= len(reading_evidence)
                     and not span.proper):
                 evidence = reading_evidence[index - 1]
                 options = {name: name for name in CORE_NAMES}
@@ -424,6 +439,9 @@ class CoreNameDecider:
             error_prob = float((answers.get(f"Q{index}_error") or {}).get("noul") or 0.0)
             filler = float((answers.get(f"Q{index}_filler") or {}).get("noul") or 0.0)
             ordinary = float((answers.get(f"Q{index}_ordinary") or {}).get("noul") or 0.0)
+            reading_answer = answers.get(f"Q{index}_reading") or {}
+            reading_choice = str(reading_answer.get("choice") or "")
+            reading_conf = float(reading_answer.get("confidence") or 0.0)
             choice = str(identity.get("choice") or UNCERTAIN)
             confidence = float(identity.get("confidence") or 0.0)
             kind_choice = str(kind_answer.get("choice") or "")
@@ -447,6 +465,8 @@ class CoreNameDecider:
                             "contrast": contrast, "self_explain": explain,
                             "filler": filler, "discourse": discourse,
                             "ordinary": ordinary,
+                            "reading_choice": reading_choice,
+                            "reading_confidence": reading_conf,
                             "meta": meta, "tier": span.tier, "kind": span.kind})
         return CoreDecision(actions=actions, latency_ms=latency)
 
