@@ -1,18 +1,36 @@
-"""Local preferences with user-scoped Windows DPAPI protection for the API key."""
+"""Local preferences with user-scoped OS secret protection for the API key.
+
+Windows uses DPAPI (``dpapi:<base64>``). macOS uses the user's login Keychain
+(``keychain:<account>``) so plaintext API keys are never written to disk.
+"""
 from __future__ import annotations
 
 import base64
 import ctypes as C
-from ctypes import wintypes as W
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
+
+KEYCHAIN_SERVICE = "LiveInterpreter"
+KEYCHAIN_DEFAULT_ACCOUNT = "aliyun_api_key"
+
+
+def app_data_dir() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "LiveInterpreter"
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "LiveInterpreter"
+    return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "LiveInterpreter"
 
 
 def _crypt(data: bytes, protect: bool) -> bytes:
     if os.name != "nt":
-        raise OSError("当前平台尚未提供 API Key 加密存储。")
+        raise OSError("当前平台不支持 Windows DPAPI。")
+
+    from ctypes import wintypes as W
 
     class Blob(C.Structure):
         _fields_ = [("size", W.DWORD), ("data", C.c_void_p)]
@@ -38,16 +56,64 @@ def _crypt(data: bytes, protect: bool) -> bytes:
         kernel.LocalFree(result.data)
 
 
-def protect_api_key(value: str) -> str:
-    return "dpapi:" + base64.b64encode(_crypt(value.encode("utf-8"), True)).decode("ascii") if value else ""
+def _keychain_set(account: str, value: str, *, service: str = KEYCHAIN_SERVICE) -> None:
+    if not value:
+        subprocess.run(
+            ["/usr/bin/security", "delete-generic-password", "-s", service, "-a", account],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        return
+    # Pass the secret over stdin? `security add-generic-password` takes -w; use -U to update in place.
+    proc = subprocess.run(
+        ["/usr/bin/security", "add-generic-password", "-U", "-s", service, "-a", account, "-w", value],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise OSError(f"写入 macOS 钥匙串失败: {(proc.stderr or '').strip() or proc.returncode}")
+
+
+def _keychain_get(account: str, *, service: str = KEYCHAIN_SERVICE) -> str:
+    proc = subprocess.run(
+        ["/usr/bin/security", "find-generic-password", "-s", service, "-a", account, "-w"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise OSError(f"读取 macOS 钥匙串失败: {(proc.stderr or '').strip() or proc.returncode}")
+    return proc.stdout.rstrip("\r\n")
+
+
+def protect_api_key(value: str, *, account: str = KEYCHAIN_DEFAULT_ACCOUNT) -> str:
+    if not value:
+        if sys.platform == "darwin":
+            _keychain_set(account, "")
+        return ""
+    if os.name == "nt":
+        return "dpapi:" + base64.b64encode(_crypt(value.encode("utf-8"), True)).decode("ascii")
+    if sys.platform == "darwin":
+        _keychain_set(account, value)
+        return f"keychain:{account}"
+    raise OSError("当前平台尚未提供 API Key 加密存储。")
 
 
 def unprotect_api_key(value: str) -> str:
     if not value:
         return ""
-    if not value.startswith("dpapi:"):
-        raise ValueError("无法识别 API Key 加密格式。")
-    return _crypt(base64.b64decode(value[6:], validate=True), False).decode("utf-8")
+    if value.startswith("dpapi:"):
+        return _crypt(base64.b64decode(value[6:], validate=True), False).decode("utf-8")
+    if value.startswith("keychain:"):
+        if sys.platform != "darwin":
+            raise OSError("当前平台不支持 macOS 钥匙串。")
+        account = value[9:].strip()
+        if not account:
+            raise ValueError("无法识别 API Key 钥匙串条目。")
+        return _keychain_get(account)
+    raise ValueError("无法识别 API Key 加密格式。")
 
 
 def load(path: Path) -> dict:

@@ -8,7 +8,7 @@ duplex WebSocket used by the Paraformer worker, so the event surface matches
 
 Usage:
   set DASHSCOPE_API_KEY=sk-...
-  python qwen_asr_stream_worker.py --hotwords list.txt --mt-model deepseek-v4.1-flash-1017
+  python qwen_asr_stream_worker.py --hotwords list.txt --mt-model deepseek-v4.1-flash-1214
   # PCM16 16 kHz mono on stdin, 3200-byte frames
 """
 from __future__ import annotations
@@ -37,6 +37,7 @@ import asr_consensus
 import chunk_committer
 import chunk_decision
 import core_name_decision
+import decision_gate
 import dual_asr
 import hotword_candidates
 import hotword_taxonomy
@@ -48,7 +49,7 @@ import subtitle_units
 
 
 ASR_MODEL = "qwen-audio-3.0-asr-flash-streaming"
-DEFAULT_MT_MODEL = "deepseek-v4.1-flash-1017"
+DEFAULT_MT_MODEL = "deepseek-v4.1-flash-1214"
 TRANSIENT_HTTP = {408, 425, 429, 500, 502, 503, 504}
 MT_ATTEMPTS = 3
 MT_TIMEOUT = 10
@@ -80,8 +81,16 @@ def discover_background_file(roots: Optional[Iterable[Path]] = None) -> Optional
     candidates = list(roots) if roots is not None else []
     if roots is None:
         candidates.append(Path(__file__).resolve().parent)
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidates.append(Path(meipass))
         executable = Path(sys.executable).resolve()
-        candidates.extend([executable.parent, executable.parent.parent])
+        candidates.extend([
+            executable.parent,
+            executable.parent.parent,
+            executable.parent.parent / "Resources",
+            executable.parent.parent.parent / "Resources",
+        ])
     for root in candidates:
         for relative in (Path("hotwords") / BACKGROUND_FILE, Path(BACKGROUND_FILE)):
             candidate = Path(root) / relative
@@ -353,7 +362,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="Require at least this many new characters since the previous draft.")
     parser.add_argument("--draft-max", type=int, default=1,
                         help="Maximum drafts per sentence (one per --draft-interval).")
-    parser.add_argument("--draft-mt-model", default="deepseek-v4.1-flash-1017",
+    parser.add_argument("--draft-mt-model", default="deepseek-v4.1-flash-1214",
                         help="Model used only for provisional drafts; empty reuses --mt-model.")
     parser.add_argument("--draft-max-tokens", type=int, default=256,
                         help="Maximum output tokens for a provisional draft.")
@@ -363,6 +372,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="Snap near-miss kana name spellings onto known readings before MT.")
     parser.add_argument("--asr-warm", action=argparse.BooleanOptionalAction, default=True,
                         help="Send [asr-warm] terms at weight 1; --no-asr-warm keeps the hot list only.")
+    parser.add_argument("--asr-backup-engine", default="paraformer-mt",
+                        choices=["paraformer-mt", "local-asr"],
+                        help="Engine the backup controller starts on a stall.")
+    parser.add_argument("--asr-backup-max-end-silence", type=int, default=0,
+                        help="Silence used by a local backup engine; 0 = inherit.")
     parser.add_argument("--asr-backup", action=argparse.BooleanOptionalAction, default=True,
                         help="Start a public Paraformer backup when this ASR stalls.")
     args = parser.parse_args(argv)
@@ -886,11 +900,8 @@ class QwenASRStreamConnection(GummyConnection):
         if self.core_decider is None or self.core_candidate_index is None:
             return text, {}
         max_tier = max(1, int(getattr(self.args, "term_decision_tier", 1) or 1))
-        candidates = [
-            item for item in self.core_candidate_index.find(text)
-            if (item.canonical in core_name_decision.CORE_NAMES
-                or hotword_taxonomy.tier_of(item.canonical) <= max_tier)
-        ]
+        candidates = decision_gate.select_candidates(
+            self.core_candidate_index, text, max_tier)
         if not candidates:
             return text, {}
         history = tuple(self.source_history[-2:])
@@ -902,13 +913,9 @@ class QwenASRStreamConnection(GummyConnection):
             self._publish_term_verdicts(sentence_id, cached[1])
             return cached
         memory_on = bool(getattr(self.args, "term_memory", True))
-        candidate_surfaces = ({term.source for term in self.hotword_config.candidates}
-                              if self.hotword_config else set())
 
         def ambiguous_candidate(item) -> bool:
-            return (item.surface in candidate_surfaces
-                    or (self.hotword_config is not None
-                        and self.hotword_config.is_bare_kana_surface(item.surface, 2)))
+            return decision_gate.is_ambiguous_candidate(item, self.hotword_config)
 
         remembered: set = set()
         if memory_on and self.entity_memory:
@@ -935,14 +942,7 @@ class QwenASRStreamConnection(GummyConnection):
                 self.core_decision_cache[key] = (text, info)
                 return text, info
             candidates = pending
-        spans = [core_name_decision.CoreSpan(
-            surface=item.surface, canonical=item.canonical,
-            start=item.start, end=item.end, route=item.route,
-            tier=hotword_taxonomy.tier_of(item.canonical),
-            kind=hotword_taxonomy.kind_of(item.canonical),
-            filler_hazard=hotwords.is_filler_homophone(item.surface),
-            candidate=ambiguous_candidate(item))
-            for item in candidates]
+        spans = decision_gate.build_spans(candidates, self.hotword_config)
         evidence_items = []
         if bool(getattr(self.args, "core_reading_evidence", True)) and self.core_reading_table:
             evidence_items = pronunciation_evidence.evidence_list(

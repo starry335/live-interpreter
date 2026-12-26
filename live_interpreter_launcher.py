@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import queue
 import re
@@ -14,11 +15,14 @@ import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
-from tkinter import BOTH, END, LEFT, RIGHT, BooleanVar, Canvas, StringVar, Text, Tk, Toplevel, filedialog, messagebox
+from tkinter import BOTH, END, LEFT, RIGHT, BooleanVar, Canvas, IntVar, StringVar, Text, Tk, Toplevel, filedialog, messagebox
 from tkinter import ttk
 
 from hotword_memory import load_memory, parse_hotwords, save_memory
+import engine_pairing
 import hotword_groups
+import session_config
+import local_asr_download
 import hotwords
 import launcher_settings
 import overlay_style
@@ -26,7 +30,7 @@ import runtime_safety
 import subtitle_appearance
 
 
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.7.0"
 APP_TITLE = f"Live Interpreter v{APP_VERSION}"
 
 # The hotword editor groups entries by the same sections the file format uses.
@@ -47,28 +51,65 @@ STRING_SETTINGS = (
     "audio_device", "source_language", "target_language", "asr_engine", "mt_model",
     "aliyun_workspace_id", "aliyun_region", "gummy_max_end_silence", "chunk_seconds",
     "overlay_geometry", "overlay_font_size", "overlay_hold_seconds", "port", "overlay_mode",
-    "overlay_font", "overlay_color", "work_dir", "hotwords",
+    "overlay_font", "overlay_color", "work_dir", "hotwords", "asr_backup_engine",
 )
 BOOL_SETTINGS = ("overlay_enabled", "overlay_show_source", "record_screen", "translate_enabled",
                  "visual_enabled", "asr_backup", "core_name_decision", "chunk_commit",
                  "precision_hotwords",
                  "hotword_mewtype", "hotword_bangdream", "hotword_family")
 ENV_ROOT = Path(os.environ.get("LIVE_INTERPRETER_ENV", r"E:\ANACONDA\envs\funasr_py38"))
-ENV_PYTHON = ENV_ROOT / "python.exe"
-FFMPEG = ENV_ROOT / "Library" / "bin" / "ffmpeg.exe"
+
+
+def _resolve_env_python() -> Path:
+    if sys.platform == "darwin":
+        return Path(sys.executable)
+    candidate = ENV_ROOT / "python.exe"
+    if candidate.is_file():
+        return candidate
+    return Path(sys.executable)
+
+
+def _resolve_ffmpeg() -> Path:
+    if sys.platform != "darwin" and os.name == "nt":
+        candidate = ENV_ROOT / "Library" / "bin" / "ffmpeg.exe"
+        if candidate.is_file():
+            return candidate
+    found = shutil.which("ffmpeg")
+    if found:
+        return Path(found)
+    for candidate in (
+        Path.home() / ".local" / "bin" / "ffmpeg",
+        Path(__file__).resolve().parent / "tools" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"),
+    ):
+        if candidate.is_file():
+            return candidate
+    return Path("ffmpeg")
+
+
+ENV_PYTHON = _resolve_env_python()
+FFMPEG = _resolve_ffmpeg()
 FUNASR_MODELS = Path(os.environ.get("FUNASR_ROOT", r"E:\FunAsr")) / "models"
 ENV_TCL = ENV_ROOT / "tcl" / "tcl8.6"
 ENV_TK = ENV_ROOT / "tcl" / "tk8.6"
-LOOPBACK_LABEL = "默认电脑声音 (WASAPI Loopback)"
+LOOPBACK_LABEL = (
+    "默认电脑声音 (macOS 系统音频)" if sys.platform == "darwin" else "默认电脑声音 (WASAPI Loopback)"
+)
 LOOPBACK_DEVICE = "__wasapi_loopback__"
-EDGE_TAB_LABEL = "Edge 当前标签页 (浏览器扩展)"
+EDGE_TAB_LABEL = (
+    "Chrome/Edge 当前标签页 (浏览器扩展)" if sys.platform == "darwin" else "Edge 当前标签页 (浏览器扩展)"
+)
 EDGE_TAB_DEVICE = "__edge_tab_audio__"
+PROCESS_AUDIO_NAME = "ProcessAudio" if sys.platform == "darwin" else "ProcessAudio.exe"
 OVERLAY_MODES = {"桌面透明悬浮窗": "desktop", "直播透明窗口（免抠像）": "alpha"}
-# One source of truth for engines that can drive the cloud backend.
-CLOUD_ENGINES = {"gummy", "paraformer-mt", "qwen3.1-audio"}
+# Both lists come from engine_pairing: the same order and the same bundled
+# subset the macOS app and the web page render, so the shells cannot drift.
+CLOUD_ENGINES = set(engine_pairing.CLOUD_ENGINES)
+MAIN_ENGINE_CHOICES = engine_pairing.main_choices()
 LOCAL_ENGINES = {"sensevoice", "streaming"}
+#: The offline recogniser runs in-process as a cloud-shaped worker (backend).
+LOCAL_CLOUD_SHAPED_ENGINES = {engine_pairing.LOCAL_ENGINE}
 MODEL_PRICING_URL = "https://help.aliyun.com/zh/model-studio/model-pricing"
-# Beijing standard prices (CNY / million text tokens), checked 2026-10-25.
+# Beijing standard prices (CNY / million text tokens), checked 2026-12-26.
 # (model, label, input_price, output_price, input_tokens, output_tokens)
 # Token counts follow the 887 s reference sample with context turned off:
 # 9,390 input / 2,008 output; reference prompt only.
@@ -78,8 +119,8 @@ MT_PRICES = (
     ("qwen-mt-plus", "qwen-mt-plus", 1.80, 5.40, 9390, 2008),
     ("qwen3.8-flash", "qwen3.8-flash", 0.80, 2.70, 9390, 2008),
     ("qwen3.8-max", "qwen3.8-max", 12.00, 36.00, 9390, 2008),
-    ("deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017（忙时）", 2.00, 8.00, 9390, 2008),
-    ("deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017（闲时）", 1.00, 4.00, 9390, 2008),
+    ("deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214（忙时）", 2.00, 8.00, 9390, 2008),
+    ("deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214（闲时）", 1.00, 4.00, 9390, 2008),
 )
 
 # (engine, label, cny_per_hour, note)
@@ -104,7 +145,66 @@ def install_root() -> Path:
 
 
 def hotword_memory_path() -> Path:
-    return Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "LiveInterpreter" / "hotwords.json"
+    return launcher_settings.app_data_dir() / "hotwords.json"
+
+
+LOCAL_ASR_MODEL_FILENAME = "haas-ja-ternary.safetensors"
+
+
+def local_asr_model_dir() -> Path:
+    """Where an installed local recogniser archive is expected."""
+    return launcher_settings.app_data_dir() / "models"
+
+
+def local_asr_model_path(override: str = "") -> Path | None:
+    """Return the local ASR archive, or None when it is not installed.
+
+    ``LIVE_INTERPRETER_LOCAL_ASR_MODEL`` wins, which keeps tests and the
+    benchmark harness able to point at a downloaded archive without copying it.
+    """
+    candidates = []
+    if override:
+        candidates.append(Path(override).expanduser())
+    env = os.environ.get("LIVE_INTERPRETER_LOCAL_ASR_MODEL", "").strip()
+    if env:
+        candidates.append(Path(env).expanduser())
+    candidates.append(local_asr_model_dir() / LOCAL_ASR_MODEL_FILENAME)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def backend_command_prefix() -> list[str]:
+    """How to launch the backend: the frozen exe, or this interpreter + script."""
+    if getattr(sys, "frozen", False):
+        backend = backend_executable_path()
+        if not backend.exists():
+            searched = "\n".join(f"  - {path}" for path in backend_executable_candidates())
+            raise RuntimeError(f"后台程序不存在，请重新安装。已查找：\n{searched}")
+        return [str(backend)]
+    script = runtime_script_path()
+    if not ENV_PYTHON.exists():
+        raise RuntimeError(f"Python environment not found: {ENV_PYTHON}")
+    if not script.exists():
+        raise RuntimeError(f"live_interpreter.py not found: {script}")
+    return [str(ENV_PYTHON), str(script)]
+
+
+def backend_dispatcher_prefix() -> list[str]:
+    """Entry point that handles backend control flags (--prepare-local-engine, --session-api)."""
+    if getattr(sys, "frozen", False):
+        backend = backend_executable_path()
+        if not backend.exists():
+            searched = "\n".join(f"  - {path}" for path in backend_executable_candidates())
+            raise RuntimeError(f"后台程序不存在，请重新安装。已查找：\n{searched}")
+        return [str(backend)]
+    script = app_dir() / "live_interpreter_backend.py"
+    if not script.exists():
+        script = Path(__file__).resolve().with_name("live_interpreter_backend.py")
+    if not script.exists():
+        raise RuntimeError(f"live_interpreter_backend.py not found: {script}")
+    return [str(ENV_PYTHON), str(script)]
 
 
 def launcher_settings_path() -> Path:
@@ -113,13 +213,17 @@ def launcher_settings_path() -> Path:
 
 def backend_executable_candidates() -> list[Path]:
     root = install_root()
-    return [
-        root / "backend" / "LiveInterpreterBackend.exe",
-        app_dir() / "LiveInterpreterBackend.exe",
+    exe_name = "LiveInterpreterBackend" if sys.platform == "darwin" else "LiveInterpreterBackend.exe"
+    candidates = [
+        root / "backend" / exe_name,
+        app_dir() / exe_name,
         # raw PyInstaller dist layout: dist/LiveInterpreter + dist/LiveInterpreterBackend
-        app_dir().parent / "LiveInterpreterBackend" / "LiveInterpreterBackend.exe",
-        root.parent / "LiveInterpreterBackend" / "LiveInterpreterBackend.exe",
+        app_dir().parent / "LiveInterpreterBackend" / exe_name,
+        root.parent / "LiveInterpreterBackend" / exe_name,
     ]
+    if sys.platform == "darwin":
+        candidates.insert(0, app_dir().parent / "Resources" / "backend" / exe_name)
+    return candidates
 
 
 def backend_executable_path() -> Path:
@@ -190,7 +294,7 @@ def child_environment() -> dict[str, str]:
     )
     env["NO_PROXY"] = no_proxy
     env["no_proxy"] = no_proxy
-    if getattr(sys, "frozen", False):
+    if getattr(sys, "frozen", False) or sys.platform == "darwin":
         env.update(
             {
                 "PYTHONIOENCODING": "utf-8",
@@ -222,34 +326,58 @@ def child_environment() -> dict[str, str]:
         str(Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0"),
     ]
     path_parts.extend(inherited_path)
+    if ENV_ROOT.is_dir():
+        env["CONDA_PREFIX"] = str(ENV_ROOT)
+        env["CONDA_DEFAULT_ENV"] = "funasr_py38"
     env.update(
         {
             "PATH": os.pathsep.join(path_parts),
             "MODELSCOPE_CACHE": str(FUNASR_MODELS),
             "HF_HOME": str(FUNASR_MODELS / "huggingface"),
             "TRANSFORMERS_CACHE": str(FUNASR_MODELS / "huggingface"),
-            "CONDA_PREFIX": str(ENV_ROOT),
-            "CONDA_DEFAULT_ENV": "funasr_py38",
             "PYTHONNOUSERSITE": "1",
             "PYTHONIOENCODING": "utf-8",
             "PYTHONUTF8": "1",
-            "TCL_LIBRARY": str(ENV_TCL),
-            "TK_LIBRARY": str(ENV_TK),
         }
     )
+    if ENV_TCL.is_dir():
+        env["TCL_LIBRARY"] = str(ENV_TCL)
+    if ENV_TK.is_dir():
+        env["TK_LIBRARY"] = str(ENV_TK)
     return env
 
 
 def list_audio_devices() -> list[str]:
     if not FFMPEG.exists():
         return [EDGE_TAB_LABEL, LOOPBACK_LABEL]
+    if sys.platform == "darwin":
+        proc = subprocess.run(
+            [str(FFMPEG), "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        output = proc.stdout.decode("utf-8", errors="replace")
+        devices: list[str] = []
+        in_audio = False
+        for line in output.splitlines():
+            if "AVFoundation audio devices:" in line:
+                in_audio = True
+                continue
+            if "AVFoundation video devices:" in line:
+                in_audio = False
+                continue
+            if in_audio:
+                match = re.search(r"\[(\d+)\]\s+(.+?)\s*$", line)
+                if match:
+                    devices.append(match.group(2).strip())
+        return [LOOPBACK_LABEL, EDGE_TAB_LABEL, *devices]
     proc = subprocess.run(
         [str(FFMPEG), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
     output = proc.stdout.decode("utf-8", errors="replace")
-    devices: list[str] = []
+    devices = []
     for line in output.splitlines():
         match = re.search(r'"(.+?)"\s+\(audio\)', line)
         if match:
@@ -283,7 +411,8 @@ class Launcher:
         self.audio_device = StringVar()
         self.source_language = StringVar(value="ja")
         self.target_language = StringVar(value="Chinese")
-        self.asr_engine = StringVar(value=os.environ.get("LIVE_INTERPRETER_ASR_ENGINE", "paraformer-mt"))
+        self.asr_engine = StringVar(value=os.environ.get(
+            "LIVE_INTERPRETER_ASR_ENGINE", session_config.DEFAULT_ENGINE))
         self.mt_model = StringVar(value=os.environ.get("LIVE_INTERPRETER_MT_MODEL", "qwen3.8-max"))
         self.aliyun_api_key = StringVar(value=os.environ.get("DASHSCOPE_API_KEY", ""))
         self.aliyun_workspace_id = StringVar(
@@ -292,11 +421,14 @@ class Launcher:
         self.aliyun_region = StringVar(value="beijing")
         self.gummy_max_end_silence = StringVar(value="500")
         self.chunk_seconds = StringVar(value="1")
-        self.overlay_geometry = StringVar(value="1176x280+142+620")
-        self.overlay_font_size = StringVar(value="15")
+        # Geometry and font size are product defaults; read them from the shared
+        # contract instead of keeping a second copy that silently drifts.
+        _defaults = session_config.default_settings()
+        self.overlay_geometry = StringVar(value=_defaults["overlay_geometry"])
+        self.overlay_font_size = StringVar(value=_defaults["overlay_font_size"])
         self.overlay_font = StringVar(value=overlay_style.DEFAULT_FONT_LABEL)
         self.overlay_color = StringVar(value=overlay_style.DEFAULT_LABEL)
-        self.overlay_hold_seconds = StringVar(value="8")
+        self.overlay_hold_seconds = StringVar(value=_defaults["overlay_hold_seconds"])
         self.appearance_path = self.settings_path.with_name(subtitle_appearance.FILENAME)
         saved_appearance = subtitle_appearance.load(self.appearance_path)
         self.caption_background = StringVar(value=str(saved_appearance["caption_background"]))
@@ -318,11 +450,19 @@ class Launcher:
         self.translate_enabled = BooleanVar(value=True)
         self.visual_enabled = BooleanVar(value=False)
         self.asr_backup = BooleanVar(value=True)
+        # Backup ASR engine.  Empty means "no backup"; the launcher reconciles
+        # it against the main engine on every change (see engine_pairing).
+        # ``asr_backup_label`` is bound to the Combobox so Chinese display
+        # labels never overwrite canonical engine IDs in ``asr_backup_engine``.
+        self.asr_backup_engine = StringVar(value="paraformer-mt")
+        self.asr_backup_label = StringVar(value=engine_pairing.label_of("paraformer-mt"))
         self.core_name_decision = BooleanVar(value=True)
         self.chunk_commit = BooleanVar(value=True)
         self.precision_hotwords = BooleanVar(value=True)
         self._backup_forced = False
         self._backup_saved = True
+        # Remembered backup id so switching main -> local -> main round-trips.
+        self._backup_engine_saved = "paraformer-mt"
         self._reconfigure_timer = None
         self._restart_events_path: Path | None = None
         self._starting = False
@@ -365,15 +505,47 @@ class Launcher:
                 value = saved[name]
                 if name == "asr_engine" and value == "qwen-audio-stream":
                     value = "qwen3.1-audio"
+                if name == "mt_model" and value == "deepseek-v4.1-flash-1017":
+                    value = "deepseek-v4.1-flash-1214"
+                    self.add_log("翻译模型已从 deepseek-v4.1-flash-1017 自动升级为 deepseek-v4.1-flash-1214。")
                 getattr(self, name).set(value)
         for name in BOOL_SETTINGS:
             if type(saved.get(name)) is bool:
                 getattr(self, name).set(saved[name])
         if self.asr_engine.get() in {"qwen3.5-live", "qwen3.8-live"}:
-            self.asr_engine.set("qwen3.1-audio" if self.aliyun_workspace_id.get().strip()
-                                else "paraformer-mt")
+            self.asr_engine.set(session_config.recommended_engine(
+                self.aliyun_workspace_id.get(), MAIN_ENGINE_CHOICES))
             self.add_log("Qwen LiveTranslate 实验引擎已移除，已切回可用引擎。")
-        if saved.get("settings_version", 0) < 4:
+        if self.asr_engine.get() not in MAIN_ENGINE_CHOICES:
+            fallback = session_config.fallback_engine(MAIN_ENGINE_CHOICES)
+            self.add_log(f"上次的主 ASR 引擎 {self.asr_engine.get()} 不可用，已切回 "
+                         f"{engine_pairing.label_of(fallback)}。")
+            self.asr_engine.set(fallback)
+        raw_backup = self.asr_backup_engine.get()
+        if raw_backup == "无":
+            raw_backup = ""
+        elif raw_backup and raw_backup not in engine_pairing.ENGINE_LABELS:
+            reverse_labels = {label: eid for eid, label in engine_pairing.ENGINE_LABELS.items()}
+            if raw_backup in reverse_labels:
+                raw_backup = reverse_labels[raw_backup]
+                self.asr_backup_engine.set(raw_backup)
+        stored_backup = (raw_backup
+                         or session_config.resolve_backup_engine(
+                             self.asr_engine.get(), ""))
+        reconciled = engine_pairing.reconcile_backup(self.asr_engine.get(), stored_backup,
+                                                     MAIN_ENGINE_CHOICES)
+        if reconciled != stored_backup:
+            self.add_log(engine_pairing.describe_pair(self.asr_engine.get(), reconciled)
+                         + "（已按互斥规则调整）")
+        self.asr_backup_engine.set(reconciled)
+        if reconciled:
+            self._backup_engine_saved = reconciled
+        if not reconciled:
+            self.asr_backup.set(False)
+        # Version migrations only apply to a settings file that exists. A fresh
+        # install has version 0 too, and treating it as "an old install" forced
+        # the engine to Paraformer, overriding the product default (Qwen3.1).
+        if saved and saved.get("settings_version", 0) < 4:
             # 0.4.3: 3.1 + 500 ms is the quality default when a workspace is
             # configured (dedicated endpoint + keepalive).  Without one, stay
             # on the stable Paraformer profile.
@@ -382,14 +554,11 @@ class Launcher:
             if raw_workspace and normalized != raw_workspace:
                 self.aliyun_workspace_id.set(normalized)
                 self.add_log(f"Workspace ID 已自动规范为 {normalized}（只保留 ws-...）。")
-            if self.aliyun_workspace_id.get().strip():
-                self.asr_engine.set("qwen3.1-audio")
-                self.gummy_max_end_silence.set("500")
-                self.add_log("0.4.3：检测到 Workspace ID，默认使用 3.1 + 500ms（质量档）。")
-            else:
-                self.asr_engine.set("paraformer-mt")
-                self.gummy_max_end_silence.set("500")
-                self.add_log("0.4.3：未填 Workspace ID，默认 Paraformer + 500ms（稳定档）。")
+            self.asr_engine.set(session_config.recommended_engine(
+                self.aliyun_workspace_id.get(), MAIN_ENGINE_CHOICES))
+            self.gummy_max_end_silence.set("500")
+            self.add_log("0.4.3：按 Workspace ID 选择默认引擎（有 ID 用 3.1，否则 Paraformer）"
+                         " + 500ms。")
         if saved.get("settings_version", 0) < 6 and not os.environ.get("LIVE_INTERPRETER_OVERLAY_MODE"):
             # The alpha surface uses GDI+ grayscale antialiasing, which is
             # smoother than Tk text on a colour-key window.
@@ -442,8 +611,25 @@ class Launcher:
             colour = overlay_style.normalize(self.overlay_color.get())
             swatch.create_rectangle(1, 1, 21, 21, fill=colour, outline="#111318")
 
+    def hotword_injection_mode(self) -> str:
+        """How the glossary reaches the pipeline for the current main engine.
+
+        ``off``     the local engine is main: it has no ASR speech-biasing, so
+                    the user is told rather than silently losing the glossary;
+        ``asr_mt``  Paraformer / Qwen3.1 / Gummy: ASR vocabulary + MT glossary;
+        ``mt_only`` everything else: the glossary only reaches the translator.
+        """
+        engine = self.asr_engine.get()
+        if engine == engine_pairing.LOCAL_ENGINE:
+            return "off"
+        return "asr_mt" if engine_pairing.hotwords_supported(engine) else "mt_only"
+
     def update_hotword_group_state(self, *unused) -> None:
         external = bool(self.hotwords.get().strip())
+        mode = self.hotword_injection_mode()
+        # A local main engine has no ASR vocabulary to feed, but the glossary
+        # still drives MT terms and the Decision layer, so keep the group
+        # checkboxes usable unless an external glossary overrides them.
         for check in getattr(self, "hotword_group_checks", ()):
             check.configure(state="disabled" if external else "normal")
         check_button = getattr(self, "hotword_check_button", None)
@@ -451,10 +637,13 @@ class Launcher:
             check_button.configure(state="normal" if external else "disabled")
         note = getattr(self, "hotword_group_note", None)
         if note is not None:
-            note.configure(
-                text="外部热词表优先，分组不可用" if external else "仅内置词表生效",
-                foreground="#B45309" if external else "#6B7280",
-            )
+            if external:
+                text, colour = "外部热词表优先，分组不可用", "#B45309"
+            elif mode == "off":
+                text, colour = "本地识别：热词表仅用于翻译术语与专名判定（不含 ASR 热词注入）", "#B45309"
+            else:
+                text, colour = "仅内置词表生效", "#6B7280"
+            note.configure(text=text, foreground=colour)
 
     def schedule_settings_save(self, *unused) -> None:
         self._settings_dirty = True
@@ -542,7 +731,7 @@ class Launcher:
         except (OSError, ValueError, urllib.error.URLError):
             events = []
         if events:
-            path = Path(self.work_dir.get() or (ROOT / "runtime")) / "restart_events.json"
+            path = Path(self.work_dir.get() or (install_root() / "runtime")) / "restart_events.json"
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(events[-100:], ensure_ascii=False),
@@ -697,19 +886,21 @@ class Launcher:
         if sys.platform == "win32" and sys.getwindowsversion().build < 20348:
             messagebox.showerror(APP_TITLE, "按应用采集需要 Windows build 20348 或更新版本。")
             return
-        helper = install_root() / "backend" / "ProcessAudio.exe"
+        helper = install_root() / "backend" / PROCESS_AUDIO_NAME
         if not helper.exists():
-            helper = app_dir() / "backend" / "ProcessAudio.exe"
+            helper = app_dir() / "backend" / PROCESS_AUDIO_NAME
         if not helper.exists():
-            helper = install_root() / "tools" / "ProcessAudio.exe"
+            helper = install_root() / "tools" / PROCESS_AUDIO_NAME
         if not helper.exists():
-            helper = app_dir() / "tools" / "ProcessAudio.exe"
+            helper = app_dir() / "tools" / PROCESS_AUDIO_NAME
         if not helper.exists():
-            helper = app_dir() / "ProcessAudio.exe"
+            helper = app_dir().parent / "Resources" / "tools" / PROCESS_AUDIO_NAME
         if not helper.exists():
-            helper = resource_path("tools/ProcessAudio.exe")
+            helper = app_dir() / PROCESS_AUDIO_NAME
         if not helper.exists():
-            messagebox.showerror(APP_TITLE, "找不到 ProcessAudio.exe，请重新安装完整包。")
+            helper = resource_path(f"tools/{PROCESS_AUDIO_NAME}")
+        if not helper.exists():
+            messagebox.showerror(APP_TITLE, f"找不到 {PROCESS_AUDIO_NAME}，请重新安装完整包。")
             return
         dialog = Toplevel(self.root)
         dialog.title("选择要采集音频的应用")
@@ -815,20 +1006,26 @@ class Launcher:
         asr_box = ttk.Frame(recognize)
         asr_box.grid(row=1, column=2, sticky="e", padx=(8, 0), pady=4)
         ttk.Label(asr_box, text="ASR").pack(side=LEFT, padx=(0, 6))
-        asr_combo = ttk.Combobox(
+        self.asr_combo = asr_combo = ttk.Combobox(
             asr_box,
             textvariable=self.asr_engine,
-            values=(
-                ("gummy", "paraformer-mt", "qwen3.1-audio")
-                if getattr(sys, "frozen", False)
-                else ("gummy", "paraformer-mt", "qwen3.1-audio",
-                      "sensevoice", "streaming")
-            ),
+            values=MAIN_ENGINE_CHOICES,
             state="readonly",
             width=15,
         )
         asr_combo.pack(side=LEFT)
         asr_combo.bind("<<ComboboxSelected>>", self.update_model_controls)
+        # Backup engine: a paired dropdown, never the same engine as the main.
+        ttk.Label(asr_box, text="备用").pack(side=LEFT, padx=(12, 6))
+        self.backup_combo = backup_combo = ttk.Combobox(
+            asr_box,
+            textvariable=self.asr_backup_label,
+            values=engine_pairing.backup_options(self.asr_engine.get(), MAIN_ENGINE_CHOICES),
+            state="readonly",
+            width=13,
+        )
+        backup_combo.pack(side=LEFT)
+        backup_combo.bind("<<ComboboxSelected>>", self.update_backup_engine)
 
         api_row = ttk.Frame(recognize)
         api_row.grid(row=2, column=0, columnspan=3, sticky="ew", pady=4)
@@ -861,7 +1058,7 @@ class Launcher:
         self.mt_combo = ttk.Combobox(
             model_box, textvariable=self.mt_model,
             values=("qwen-mt-lite", "qwen-mt-flash", "qwen-mt-plus",
-                    "qwen3.8-flash", "qwen3.8-max", "deepseek-v4.1-flash-1017"),
+                    "qwen3.8-flash", "qwen3.8-max", "deepseek-v4.1-flash-1214"),
             state="readonly", width=32,
         )
         self.mt_combo.pack(side=LEFT, fill="x", expand=True)
@@ -1201,14 +1398,14 @@ class Launcher:
             return True
 
         def save_current() -> None:
-            custom = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "LiveInterpreter" / "hotwords_custom.txt"
+            custom = launcher_settings.app_data_dir() / "hotwords_custom.txt"
             target = Path(raw_path).expanduser() if raw_path else custom
             if target.resolve() == hotwords.builtin_path().resolve():
                 target = custom
             save_to(target)
 
         def save_as() -> None:
-            custom = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "LiveInterpreter" / "hotwords_custom.txt"
+            custom = launcher_settings.app_data_dir() / "hotwords_custom.txt"
             chosen = filedialog.asksaveasfilename(
                 parent=dialog,
                 title="保存热词表",
@@ -1241,30 +1438,108 @@ class Launcher:
                 self.add_log(f"热词提示：{warning}")
 
     def update_model_controls(self, event=None) -> None:
+        previous_engine = getattr(self, "_last_engine", None)
+        self._last_engine = self.asr_engine.get()
         is_paraformer_mt = self.asr_engine.get() == "paraformer-mt"
         is_qwen_asr = self.asr_engine.get() == "qwen3.1-audio"
+        is_local = self.asr_engine.get() == engine_pairing.LOCAL_ENGINE
         if is_paraformer_mt:
             self.aliyun_region.set("beijing")
             self.visual_enabled.set(False)
         if is_qwen_asr:
             self.visual_enabled.set(False)
-        self.visual_button.configure(state="disabled" if is_paraformer_mt or is_qwen_asr else "normal")
-        is_text_mt = self.asr_engine.get() in {"paraformer-mt", "qwen3.1-audio"}
+        if is_local:
+            # The local recogniser never sees video, but keeps cloud MT and the
+            # glossary/decision stages enabled.
+            self.visual_enabled.set(False)
+        self.visual_button.configure(
+            state="disabled" if is_paraformer_mt or is_qwen_asr or is_local else "normal")
+        is_text_mt = self.asr_engine.get() in {
+            "paraformer-mt", "qwen3.1-audio", engine_pairing.LOCAL_ENGINE
+        }
         self.mt_combo.configure(state="readonly" if is_text_mt else "disabled")
         self.source_combo.configure(state="readonly")
         self.silence_entry.configure(state="normal")
         self.update_backup_control()
+        self.refresh_backup_options()
+        self.update_hotword_group_state()
+        # Picking the local engine is the moment to ask for its model: doing it
+        # at start() instead would leave the user staring at a stopped session.
+        if (self.asr_engine.get() == engine_pairing.LOCAL_ENGINE
+                and previous_engine != engine_pairing.LOCAL_ENGINE
+                and self.asr_combo.get() == engine_pairing.LOCAL_ENGINE):
+            self.after_idle_download()
+
+    def selected_backup_engine(self) -> str:
+        """Legal backup pairing for the current main engine ("" = none)."""
+        return engine_pairing.reconcile_backup(
+            self.asr_engine.get(), self.asr_backup_engine.get(), MAIN_ENGINE_CHOICES)
+
+    def refresh_backup_options(self) -> None:
+        """Rebuild the backup dropdown so it only offers legal pairings.
+
+        Main and backup are mutually exclusive: the backup list is recomputed
+        from the main engine, and an illegal stored value falls back to the
+        first legal option (Paraformer) or to "none".
+        """
+        combo = getattr(self, "backup_combo", None)
+        if combo is None:
+            return
+        main = self.asr_engine.get()
+        options = engine_pairing.backup_options(main, MAIN_ENGINE_CHOICES)
+        labels = [engine_pairing.label_of(engine) for engine in options]
+        combo.configure(values=[*labels, "无"])
+        wanted = engine_pairing.reconcile_backup(main, self.asr_backup_engine.get(),
+                                                 MAIN_ENGINE_CHOICES)
+        if wanted != self.asr_backup_engine.get():
+            self.asr_backup_engine.set(wanted)
+        current = engine_pairing.label_of(wanted) if wanted else "无"
+        # Store display labels in ``asr_backup_label`` so ``asr_backup_engine``
+        # always keeps canonical engine IDs.
+        self._backup_label_map = {engine_pairing.label_of(engine): engine for engine in options}
+        self._backup_label_map["无"] = ""
+        if hasattr(self, "asr_backup_label"):
+            self.asr_backup_label.set(current)
+        else:
+            combo.set(current)
+        combo.configure(state="readonly" if options else "disabled")
+        if not wanted and self.asr_backup.get():
+            self.asr_backup.set(False)
+
+    def update_backup_engine(self, event=None) -> None:
+        """User picked a backup engine: store the id, not the label."""
+        combo = getattr(self, "backup_combo", None)
+        if combo is None:
+            return
+        label = self.asr_backup_label.get() if hasattr(self, "asr_backup_label") else combo.get()
+        engine = getattr(self, "_backup_label_map", {}).get(label, "")
+        if engine and engine not in engine_pairing.backup_options(
+                self.asr_engine.get(), MAIN_ENGINE_CHOICES):
+            engine = ""
+        self.asr_backup_engine.set(engine)
+        self.asr_backup.set(bool(engine))
+        if engine:
+            self._backup_engine_saved = engine
+        self.add_log(engine_pairing.describe_pair(self.asr_engine.get(), engine))
 
     def update_backup_control(self) -> None:
-        """Disable the backup switch for a public Paraformer main engine."""
+        """Disable the backup switch when the pairing has no backup at all.
+
+        Two cases: a public Paraformer main engine (running the same endpoint
+        twice shares the failure), and the local engine as main (there is no
+        second local slot, and a cloud engine as backup of a local engine has no
+        hand-over path, so the option is withheld rather than offered broken).
+        """
         public_para = (
             self.asr_engine.get() == "paraformer-mt"
             and not hotwords.normalize_workspace_id(self.aliyun_workspace_id.get())
         )
-        if public_para:
+        options = engine_pairing.backup_options(self.asr_engine.get(), MAIN_ENGINE_CHOICES)
+        if public_para or not options:
             if not self._backup_forced:
                 self._backup_forced = True
                 self._backup_saved = bool(self.asr_backup.get())
+                self._backup_engine_saved = self.asr_backup_engine.get() or self._backup_engine_saved
             if self.asr_backup.get():
                 self.asr_backup.set(False)
             self.backup_button.configure(state="disabled")
@@ -1272,7 +1547,202 @@ class Launcher:
         if self._backup_forced:
             self._backup_forced = False
             self.asr_backup.set(bool(self._backup_saved))
+            if self._backup_engine_saved in options:
+                self.asr_backup_engine.set(self._backup_engine_saved)
         self.backup_button.configure(state="normal")
+
+    def after_idle_download(self) -> None:
+        """Offer the model download once the dropdown has settled."""
+        if getattr(self, "_download_prompted", False):
+            return
+        if self.local_asr_installed():
+            return
+        self._download_prompted = True
+        self.root.after(120, self._prompt_local_download)
+
+    def _prompt_local_download(self) -> None:
+        try:
+            if not self.offer_local_asr_download():
+                self.add_log("本地识别模型未就绪：可以稍后点“启动同传”时重新下载。")
+        finally:
+            self._download_prompted = False
+
+    def local_asr_installed(self) -> bool:
+        """True only when the runtime *and* the weights are in place.
+
+        In frozen builds (or when the backend uses a different Python than the
+        GUI), query ``LiveInterpreterBackend --session-api schema`` instead of
+        importing torch inside the GUI process or checking the wrong pyXY tag.
+        """
+        use_subprocess = bool(getattr(sys, "frozen", False))
+        if not use_subprocess:
+            try:
+                use_subprocess = ENV_PYTHON.resolve() != Path(sys.executable).resolve()
+            except OSError:
+                use_subprocess = False
+        if use_subprocess:
+            try:
+                proc = subprocess.run(
+                    [*backend_dispatcher_prefix(), "--session-api", "schema"],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", env=self._child_environment(),
+                    creationflags=child_creation_flags(), timeout=15,
+                )
+                lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+                if lines:
+                    payload = json.loads(lines[-1])
+                    return bool((payload.get("capabilities") or {}).get("local_engine"))
+            except Exception:
+                return False
+            return False
+        try:
+            available, _ = session_config.local_engine_available()
+            return bool(available)
+        except Exception:
+            return False
+
+    def offer_local_asr_download(self) -> bool:
+        """One confirmation, one download: runtime + weights together."""
+        if self.local_asr_installed():
+            return True
+        confirmed = messagebox.askyesno(
+            "安装本地识别引擎",
+            "本地识别需要一次性下载运行环境与模型权重，总计约 330 MB。\n\n"
+            "需要能访问境外网络（Hugging Face 与 PyPI）。\n"
+            "下载完成后自动校验，中断可断点续传。\n\n"
+            f"安装位置：{launcher_settings.app_data_dir()}\n\n"
+            "现在开始安装吗？",
+            icon="warning",
+            default="no",
+            parent=self.root,
+        )
+        if not confirmed:
+            self.log_queue.put("已取消安装本地识别引擎；本地识别暂不可用。")
+            return False
+        return self.prepare_local_engine()
+
+    def _open_download_window(self, destination: Path) -> Toplevel:
+        """Progress window for the one-click local engine install.
+
+        ``prepare_local_engine`` polls ``window.bar``/``window.status``/
+        ``window.close_button``/``winfo_exists``; this is the only place those
+        attributes are created, so the two must stay together.
+        """
+        window = Toplevel(self.root)
+        window.title("安装本地识别引擎")
+        window.geometry("520x190")
+        window.resizable(False, False)
+        window.transient(self.root)
+        ttk.Label(window, text="正在下载运行环境与模型权重（约 330 MB）",
+                  font=("Microsoft YaHei UI", 13, "bold")).pack(anchor="w", padx=18, pady=(16, 4))
+        ttk.Label(window, text=f"安装位置：{destination}", foreground="#6B7280",
+                  wraplength=480, justify=LEFT).pack(anchor="w", padx=18)
+        window.bar = ttk.Progressbar(window, mode="determinate", maximum=100)
+        window.bar.pack(fill="x", padx=18, pady=12)
+        window.status = ttk.Label(window, text="准备中…", wraplength=480, justify=LEFT)
+        window.status.pack(anchor="w", padx=18)
+        window.close_button = ttk.Button(window, text="安装中…", state="disabled",
+                                         command=window.destroy)
+        window.close_button.pack(side="right", padx=18, pady=12)
+        window.protocol("WM_DELETE_WINDOW", lambda: None)
+        return window
+
+    def prepare_local_engine(self) -> bool:
+        """Run the packaged installer in a child process and mirror its progress.
+
+        Uses ``wait_variable`` instead of ``thread.join()`` so the Tk event loop
+        keeps painting the progress dialog while downloading.
+        """
+        window = self._open_download_window(local_asr_model_dir().parent)
+        state: Dict[str, object] = {
+            "done": 0, "total": 1, "stage": "准备中", "finished": False, "ok": False,
+        }
+        lock = threading.Lock()
+        done_var = IntVar(master=self.root, value=0)
+
+        command = [*backend_dispatcher_prefix(), "--prepare-local-engine"]
+        try:
+            proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    bufsize=1, text=True, encoding="utf-8",
+                                    errors="replace", env=self._child_environment(),
+                                    creationflags=child_creation_flags())
+        except OSError as exc:
+            window.destroy()
+            self.log_queue.put(f"无法启动本地引擎安装：{exc}")
+            return False
+
+        def pump() -> None:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    message = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                event = message.get("event")
+                with lock:
+                    if event == "progress":
+                        state["done"] = int(message.get("done") or 0)
+                        state["total"] = max(1, int(message.get("total") or 1))
+                        stage = str(message.get("stage") or "").strip()
+                        if stage:
+                            state["stage"] = stage
+                    elif event == "error":
+                        state["error"] = str(message.get("message") or "")
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            with lock:
+                state["returncode"] = proc.returncode
+                state["finished"] = True
+
+        reader = threading.Thread(target=pump, name="local-engine-install", daemon=True)
+        reader.start()
+
+        def poll() -> None:
+            with lock:
+                done, total = int(state["done"]), int(state["total"])
+                stage = str(state.get("stage") or "准备中")
+                finished, error = bool(state["finished"]), str(state.get("error") or "")
+                returncode = state.get("returncode")
+            if window.winfo_exists():
+                percent = min(100.0, 100.0 * done / total) if total > 1 else 0.0
+                window.bar["value"] = percent
+                if finished and error:
+                    status_text = error
+                elif finished:
+                    status_text = "安装完成，正在验证…"
+                elif total <= 1:
+                    status_text = f"{stage}…"
+                else:
+                    status_text = (f"{stage} · {local_asr_download.human_bytes(done)} / "
+                                   f"{local_asr_download.human_bytes(total)}（{percent:.0f}%）")
+                window.status.configure(text=status_text)
+            if not finished:
+                self.root.after(150, poll)
+                return
+            ok = (returncode == 0) and self.local_asr_installed()
+            if window.winfo_exists():
+                window.bar["value"] = 100.0 if ok else window.bar["value"]
+                window.status.configure(
+                    text="本地识别引擎已就绪。" if ok else (error or "安装未完成，可重试续传。")
+                )
+                window.close_button.configure(state="normal", text="完成" if ok else "关闭")
+                window.protocol("WM_DELETE_WINDOW", window.destroy)
+            self.log_queue.put("本地识别引擎已就绪。" if ok
+                               else f"本地识别引擎安装失败：{error or '见运行日志'}")
+            with lock:
+                state["ok"] = ok
+            done_var.set(1)
+
+        self.root.after(150, poll)
+        self.root.wait_variable(done_var)
+        reader.join(timeout=1.0)
+        with lock:
+            return bool(state.get("ok"))
 
     def show_model_pricing(self) -> Toplevel:
         previous = getattr(self, "pricing_window", None)
@@ -1383,184 +1853,106 @@ class Launcher:
         if not path.exists():
             messagebox.showerror(APP_TITLE, "Edge 插件文件不存在，请重新构建应用。")
             return
-        os.startfile(path)
-        self.add_log("请在 edge://extensions 开启开发人员模式，然后加载此解压缩目录。")
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(path)])
+            self.add_log("请在 Chrome/Edge 的扩展管理页开启开发者模式，并加载此解压缩目录。")
+        else:
+            os.startfile(path)
+            self.add_log("请在 edge://extensions 开启开发人员模式，然后加载此解压缩目录。")
+
+    def _child_environment(self) -> dict:
+        """Environment for backend helper calls (no API key needed)."""
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONNOUSERSITE"] = "1"
+        env.setdefault("LIVE_INTERPRETER_WORK_DIR", str(self.work_dir.get() or ""))
+        return env
+
+    def current_settings(self) -> dict:
+        """Collect widget values into the shared settings dict.
+
+        The keys and their meaning are defined once in ``session_config``; this
+        method only moves Tk variables into that shape.
+        """
+        values = {name: getattr(self, name).get() for name in session_config.STRING_KEYS
+                  if hasattr(self, name)}
+        values.update({name: getattr(self, name).get() for name in session_config.BOOL_KEYS
+                       if hasattr(self, name)})
+        return values
+
+    def normalized_session(self) -> session_config.Normalized:
+        """Validate the widgets through the one shared normaliser."""
+        return session_config.normalize(self.current_settings())
 
     def command(self) -> list[str]:
-        if getattr(sys, "frozen", False):
-            backend = backend_executable_path()
-            if not backend.exists():
-                searched = "\n".join(f"  - {path}" for path in backend_executable_candidates())
-                raise RuntimeError(f"后台程序不存在，请重新安装。已查找：\n{searched}")
-            command_prefix = [str(backend)]
-        else:
-            script = runtime_script_path()
-            if not ENV_PYTHON.exists():
-                raise RuntimeError(f"Python environment not found: {ENV_PYTHON}")
-            if not script.exists():
-                raise RuntimeError(f"live_interpreter.py not found: {script}")
-            command_prefix = [str(ENV_PYTHON), str(script)]
-        source_language = self.source_language.get() or "auto"
-        asr_engine = self.asr_engine.get() or "paraformer-mt"
-        edge_tab_audio = self.audio_device.get() == EDGE_TAB_LABEL
-        if edge_tab_audio and asr_engine not in CLOUD_ENGINES:
-            raise RuntimeError(
-                "Edge 标签页音频需要云端实时引擎，请选择 Paraformer、Qwen3.1 或 Gummy。"
-            )
-        if asr_engine == "streaming" and source_language not in ("zh", "cn", "Chinese", "chinese"):
-            asr_engine = "sensevoice"
-            self.asr_engine.set("sensevoice")
-            self.add_log("streaming 只支持中文原声；当前源语言不是中文，已自动切换为 sensevoice。")
-        try:
-            chunk_seconds = float(self.chunk_seconds.get() or "1")
-        except ValueError:
-            chunk_seconds = 1.0
-        try:
-            gummy_max_end_silence = int(self.gummy_max_end_silence.get() or "500")
-        except ValueError:
-            gummy_max_end_silence = 500
-        gummy_max_end_silence = max(200, min(6000, gummy_max_end_silence))
-        self.gummy_max_end_silence.set(str(gummy_max_end_silence))
-        try:
-            overlay_hold_seconds = float(self.overlay_hold_seconds.get() or "8")
-        except ValueError:
-            overlay_hold_seconds = 8.0
-        overlay_hold_seconds = max(2.0, min(30.0, overlay_hold_seconds))
-        self.overlay_hold_seconds.set(f"{overlay_hold_seconds:g}")
-        gradient = self.overlay_color.get() == overlay_style.GRADIENT_LABEL
-        cmd = [
-            *command_prefix,
-            "--audio-device",
-            (
-                EDGE_TAB_DEVICE
-                if edge_tab_audio
-                else LOOPBACK_DEVICE
-                if self.audio_device.get() == LOOPBACK_LABEL
-                else self.audio_device.get()
-            ),
-            "--source-language",
-            source_language,
-            "--target-language",
-            self.target_language.get() or "Chinese",
-            "--asr-engine",
-            asr_engine,
-            "--gummy-max-end-silence",
-            str(gummy_max_end_silence),
-            "--aliyun-workspace-id",
-            hotwords.normalize_workspace_id(self.aliyun_workspace_id.get()),
-            "--aliyun-region",
-            self.aliyun_region.get() or "beijing",
-            "--chunk-seconds",
-            str(chunk_seconds),
-            "--streaming-chunk-stride",
-            "10",
-            "--streaming-encoder-lookback",
-            "4",
-            "--streaming-decoder-lookback",
-            "1",
-            "--translation-max-new-tokens",
-            "72",
-            "--overlay-geometry",
-            self.overlay_geometry.get() or "980x280+240+620",
-            "--overlay-window-mode",
-            OVERLAY_MODES.get(self.overlay_mode.get(), "desktop"),
-            "--overlay-font-size",
-            self.overlay_font_size.get() or "15",
-            "--overlay-font",
-            overlay_style.normalize_font(self.overlay_font.get()),
-            "--overlay-color",
-            "#FFFFFF" if gradient else overlay_style.normalize(self.overlay_color.get()),
-            "--overlay-style",
-            "gradient" if gradient else "solid",
-            "--overlay-hold-seconds",
-            str(overlay_hold_seconds),
-            "--overlay-batch-min-chars",
-            "80",
-            "--overlay-batch-max-chars",
-            "170",
-            "--overlay-live-mode",
-            "--overlay-live-events",
-            "3",
-            "--overlay-live-max-events",
-            "20",
-            "--overlay-live-max-chars",
-            "1200",
-            "--port",
-            self.port.get() or "8765",
-            "--work-dir",
-            self.work_dir.get(),
-        ]
-        if (edge_tab_audio and OVERLAY_MODES.get(self.overlay_mode.get()) != "alpha") or not self.overlay_enabled.get():
-            cmd.append("--no-overlay")
-        if self.overlay_show_source.get():
-            cmd.append("--overlay-show-source")
-        else:
-            cmd.append("--overlay-hide-source")
-        if self.record_screen.get():
-            cmd.append("--record-screen")
-        # chunk/core-name/precision features exist only in the Qwen3.1
-        # streaming worker.  Paraformer, Gummy and local engines keep the
-        # legacy whole-sentence behavior instead of being sent flags their
-        # workers cannot parse.
-        live_chunk_capable = asr_engine == "qwen3.1-audio"
-        if live_chunk_capable:
-            if self.core_name_decision.get():
-                cmd.append("--core-name-decision")
-                # Also judge first-degree terms (邦多利其他: other bands, cast,
-                # ガルパ / アワーノーツ).  Their verdict withholds the glossary
-                # term for that sentence instead of rewriting the ASR source,
-                # and a filler-looking surface (あのん) is only re-admitted
-                # when the judge confirms it.
-                cmd.extend(["--term-decision-tier", "2"])
-            cmd.append("--chunk-commit" if self.chunk_commit.get() else "--no-chunk-commit")
-            cmd.append("--precision-hotwords" if self.precision_hotwords.get()
-                       else "--no-precision-hotwords")
-        else:
-            self.add_log("当前引擎使用 legacy 整句字幕；低虚警/分块/精确热词仅 Qwen3.1 streaming 生效。")
-        cmd.append("--visual-input" if self.visual_enabled.get() and asr_engine not in {"paraformer-mt", "qwen3.1-audio"} else "--no-visual-input")
-        if not self.translate_enabled.get():
-            cmd.extend(["--translation-engine", "none"])
-        if asr_engine in {"paraformer-mt", "qwen3.1-audio"}:
-            cmd.extend(["--mt-model", self.mt_model.get() or "qwen3.8-max", "--mt-mode", "reference"])
-            cmd.append("--asr-backup" if self.asr_backup.get() else "--no-asr-backup")
+        command_prefix = backend_command_prefix()
+
+        normalized = self.normalized_session()
+        if not normalized.ok:
+            raise RuntimeError("；".join(normalized.errors))
+        for note in normalized.notes:
+            self.add_log(note)
+        settings = normalized.settings
+        engine = str(settings["asr_engine"])
+        # The normaliser already coerced the engine; mirror it into the widget so
+        # the UI shows what will actually run.
+        if self.asr_engine.get() != engine:
+            self.asr_engine.set(engine)
+        self.gummy_max_end_silence.set(str(settings["gummy_max_end_silence"]))
+        self.overlay_hold_seconds.set(str(settings["overlay_hold_seconds"]))
+        if self.asr_backup_engine.get() != str(settings["asr_backup_engine"]):
+            self.asr_backup_engine.set(str(settings["asr_backup_engine"]))
+        eligibility = session_config.flag_eligibility(settings)
+        if not eligibility["live_chunk"]:
+            if eligibility["decision"]:
+                self.add_log("当前引擎支持专名判定层；分块即时上屏与精确热词模式仅 Qwen3.1 streaming 生效。")
+            else:
+                self.add_log("当前引擎使用 legacy 整句字幕；低虚警/分块/精确热词仅 Qwen3.1 streaming 生效。")
+
+        audio_arg = session_config.audio_device_argument(
+            str(settings["audio_device"]), application_device=getattr(self, "_application_device", None))
+        cmd = [*command_prefix, *session_config.build_backend_argv(
+            normalized, audio_arg=audio_arg, hotwords_argv=self.hotwords_arguments(engine))]
+        return cmd
+
+    def hotwords_arguments(self, engine: str) -> list[str]:
+        """Resolve the glossary file for this engine.
+
+        Which engine gets ASR biasing is decided by ``session_config``; this only
+        decides *which file* to hand over, because that depends on files on disk
+        and on the group checkboxes.
+        """
+        if engine == engine_pairing.LOCAL_ENGINE:
+            self.add_log("本地识别引擎：已关闭 ASR 阶段热词注入，热词表仅用于翻译与专名判定。")
         external_hotwords = self.hotwords.get().strip()
         if external_hotwords:
             resolved = Path(external_hotwords).expanduser().resolve()
             custom = hotwords.load(resolved)
-            cmd.extend(["--hotwords", str(resolved)])
             self.add_log(f"热词表：外部 {resolved}（{len(custom.pairs)} 条译名 / "
                          f"{len(custom.asr_terms())} 条识别词）")
-        elif asr_engine in {"paraformer-mt", "qwen3.1-audio", "gummy"}:
-            selected_groups = self.selected_hotword_groups()
-            if selected_groups:
-                path, labels, grouped = self.write_selected_hotwords()
-                cmd.extend(["--hotwords", str(path)])
-                self.add_log(f"热词表：内置分组 {labels}（{len(grouped.pairs)} 条译名 / "
-                             f"{len(grouped.asr_terms())} 条识别词）")
-            elif self.hotwords_path.exists():
-                memory = load_memory(self.hotwords_path)
-                if memory["enabled"] and (memory["terms"] or memory["use_builtin"]):
-                    cmd.extend(["--hotwords-file", str(self.hotwords_path)])
-                    merged = hotwords.load(self.hotwords_path)
-                    self.add_log(f"热词表：界面记忆 {self.hotwords_path}（{len(merged.pairs)} 条译名 / "
-                                 f"{len(merged.asr_terms())} 条识别词）")
-                else:
-                    path, _, _ = self.write_selected_hotwords()
-                    cmd.extend(["--hotwords", str(path)])
-                    self.add_log("热词表：未勾选内置分组，且个人记忆为空。")
-            else:
-                path, _, _ = self.write_selected_hotwords()
-                cmd.extend(["--hotwords", str(path)])
-                self.add_log("热词表：未勾选内置分组，本次不加载热词。")
-        target = getattr(self, "_application_device", None)
-        if target:
-            try:
-                index = cmd.index("--audio-device") + 1
-                if cmd[index] == target[0]:
-                    cmd[index] = target[1]
-            except (ValueError, IndexError):
-                pass
-        return cmd
+            return ["--hotwords", str(resolved)]
+        if engine not in {"paraformer-mt", "qwen3.1-audio", "gummy", engine_pairing.LOCAL_ENGINE}:
+            return []
+        selected_groups = self.selected_hotword_groups()
+        if selected_groups:
+            path, labels, grouped = self.write_selected_hotwords()
+            self.add_log(f"热词表：内置分组 {labels}（{len(grouped.pairs)} 条译名 / "
+                         f"{len(grouped.asr_terms())} 条识别词）")
+            return ["--hotwords", str(path)]
+        if self.hotwords_path.exists():
+            memory = load_memory(self.hotwords_path)
+            if memory["enabled"] and (memory["terms"] or memory["use_builtin"]):
+                merged = hotwords.load(self.hotwords_path)
+                self.add_log(f"热词表：界面记忆 {self.hotwords_path}（{len(merged.pairs)} 条译名 / "
+                             f"{len(merged.asr_terms())} 条识别词）")
+                return ["--hotwords-file", str(self.hotwords_path)]
+            path, _, _ = self.write_selected_hotwords()
+            self.add_log("热词表：未勾选内置分组，且个人记忆为空。")
+            return ["--hotwords", str(path)]
+        path, _, _ = self.write_selected_hotwords()
+        self.add_log("热词表：未勾选内置分组，本次不加载热词。")
+        return ["--hotwords", str(path)]
 
     def audio_test_command(self) -> list[str]:
         cmd = self.command()
@@ -1676,6 +2068,13 @@ class Launcher:
                                "qwen3.1-audio"} and not self.aliyun_api_key.get().strip():
             messagebox.showwarning(APP_TITLE, "请先填写阿里云百炼 API Key。")
             return False
+        if (selected_engine == engine_pairing.LOCAL_ENGINE
+                or (self.asr_backup.get()
+                    and self.asr_backup_engine.get() == engine_pairing.LOCAL_ENGINE)):
+            if not self.offer_local_asr_download():
+                return False
+            if selected_engine != engine_pairing.LOCAL_ENGINE:
+                self.add_log("备用本地识别模型已就绪。")
         if selected_engine == "paraformer-mt" and self.aliyun_region.get() != "beijing":
             messagebox.showwarning(APP_TITLE, "Paraformer-Realtime-V2 仅支持北京地域，请使用北京 API Key。")
             return False
@@ -1684,6 +2083,12 @@ class Launcher:
                 "提示：Qwen3.1 未填 Workspace ID，将走公共域名 dashscope.aliyuncs.com；"
                 "官方建议用业务空间专属域名，长连接更稳。"
             )
+        backup_engine = self.selected_backup_engine()
+        if backup_engine:
+            self.asr_backup_engine.set(backup_engine)
+            self._backup_engine_saved = backup_engine
+        else:
+            self.asr_backup.set(False)
         try:
             port = int(self.port.get() or "8765")
         except ValueError:
@@ -1875,7 +2280,6 @@ class Launcher:
 
 if __name__ == "__main__":
     Launcher().run()
-
 
 
 

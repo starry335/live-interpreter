@@ -7,6 +7,7 @@ and the overlay drifting apart when a member colour changes.
 from __future__ import annotations
 
 import math
+import sys
 from typing import Iterable, List, Tuple
 
 # Order is intentional: default first, then the member order requested in the UI.
@@ -27,10 +28,15 @@ OVERLAY_FONT_OPTIONS: Tuple[Tuple[str, str], ...] = (
     ("微软雅黑（推荐）", "Microsoft YaHei"),
     ("黑体（原方案）", "SimHei"),
 )
+MACOS_FONT_OPTIONS: Tuple[Tuple[str, str], ...] = (
+    ("苹方（推荐）", "PingFang SC"),
+    ("冬青黑体", "Hiragino Sans GB"),
+    ("黑体-简", "Heiti SC"),
+)
 DEFAULT_FONT_LABEL = OVERLAY_FONT_OPTIONS[0][0]
 DEFAULT_FONT = OVERLAY_FONT_OPTIONS[0][1]
-FONT_BY_LABEL = {label: family for label, family in OVERLAY_FONT_OPTIONS}
-FONT_LABEL_BY_FAMILY = {family: label for label, family in OVERLAY_FONT_OPTIONS}
+FONT_BY_LABEL = {label: family for label, family in (*OVERLAY_FONT_OPTIONS, *MACOS_FONT_OPTIONS)}
+FONT_LABEL_BY_FAMILY = {family: label for label, family in (*OVERLAY_FONT_OPTIONS, *MACOS_FONT_OPTIONS)}
 FONT_KEYS = {
     "yahei": "Microsoft YaHei",
     "microsoft yahei": "Microsoft YaHei",
@@ -38,7 +44,30 @@ FONT_KEYS = {
     "microsoft jhenghei": "Microsoft YaHei",
     "simhei": "SimHei",
     "黑体": "SimHei",
+    "pingfang": "PingFang SC",
+    "pingfang sc": "PingFang SC",
+    "苹方": "PingFang SC",
+    "hiragino": "Hiragino Sans GB",
+    "hiragino sans gb": "Hiragino Sans GB",
+    "冬青黑体": "Hiragino Sans GB",
+    "heiti": "Heiti SC",
+    "heiti sc": "Heiti SC",
+    "黑体-简": "Heiti SC",
 }
+
+
+def platform_font_options() -> Tuple[Tuple[str, str], ...]:
+    return MACOS_FONT_OPTIONS if sys.platform == "darwin" else OVERLAY_FONT_OPTIONS
+
+
+def resolve_font_for_platform(value: object) -> str:
+    family = normalize_font(value)
+    if sys.platform == "darwin":
+        if family == "Microsoft YaHei":
+            return "PingFang SC"
+        if family == "SimHei":
+            return "Heiti SC"
+    return family
 
 # The gradient is the "梦限大" pink→azure band colour, last in the colour list.
 # The pair is the official 梦限大MewType combination colour: #FF7788 + #0AAAF0.
@@ -134,9 +163,14 @@ def color_label(value: object) -> str:
 
 
 def normalize_font(value: object) -> str:
-    """Return a Windows font family for a label, key, or family name."""
+    """Return a font family for a label, key, or family name.
+
+    The empty fallback is platform-specific: an unset font on macOS must name a
+    Mac family, not "Microsoft YaHei", or the first launch renders with a
+    substitute face.
+    """
     if not isinstance(value, str) or not value.strip():
-        return DEFAULT_FONT
+        return platform_font_options()[0][1]
     text = value.strip()
     if text in FONT_BY_LABEL:
         return FONT_BY_LABEL[text]
@@ -148,7 +182,7 @@ def normalize_font(value: object) -> str:
     for family in FONT_LABEL_BY_FAMILY:
         if family.lower() == lowered:
             return family
-    return DEFAULT_FONT
+    return platform_font_options()[0][1]
 
 
 def font_label_for(value: object) -> str:

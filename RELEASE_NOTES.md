@@ -1,3 +1,32 @@
+# Live Interpreter v0.7.0 — 本地识别引擎（Haas-ja v1.5）、宽屏字幕与原生 macOS
+
+本版引入可作主/备 ASR 的本地日语识别引擎 **Haas-ja v1.5**，重构统一会话契约与可组合管线，新增原生 macOS 前端，将 DeepSeek 翻译模型从 `deepseek-v4.1-flash-1017` 升级为 `deepseek-v4.1-flash-1214`，并将全端字幕显示宽度与字数容量拓宽 **+25%** 以减少长句换行。
+
+## 核心新增与变更
+
+- **本地识别引擎（Haas-ja v1.5）**：
+  - 支持作为零成本主识别引擎或云端卡顿时的离线热备，与云端 worker 共用同一套判定层、术语表与翻译管线。
+  - 运行时（PyTorch 等）与 176 MB 模型权重按需隔离安装至应用数据目录，支持 HTTP Range 断点续传、HF commit 锁定与 SHA-256 校验；Windows 实测（i5-9400F 纯 CPU）RTF ~0.145。
+  - 自适应底噪 `EnergyVad` 适配低音量 Windows WASAPI 桌面音频；离线/无翻译模式字幕浮窗自动降级显示识别原文。
+- **字幕显示区域加宽 & 字数容量 +25%**：
+  - 透明浮窗默认宽度由 `1080px` 拓宽至 **`1350px`**（`1350x260+45+620`）；已有用户保存的窗口位置首次启动时自动按中心等比拓宽 `1.25×`（按显示器宽度自动限幅防越界）。
+  - 浏览器扩展字幕条宽度由 `min(980px, 90vw)` 拓宽至 **`min(1225px, 94vw)`**，网页字幕最大宽度由 `1040px` 拓宽至 **`1300px`**。
+  - 批处理与实时字幕字数预算同步提升 +25%（`--overlay-batch-min-chars 100`、`--overlay-batch-max-chars 215`、`--overlay-live-max-chars 1500`）。
+- **统一契约与可组合管线**：
+  - `session_config.py` / `engine_pairing.py` 统一两端默认值、主备互斥、参数拼装与能力矩阵；默认主引擎为 **Qwen3.1** + **Paraformer 热备** + **`qwen3.8-max`**。
+  - `stages.py` / `pipeline.py` / `decision_gate.py` 解耦识别、判定、术语表与翻译；新增 `session_supervisor.py` 统一会话生命周期与进程树回收。
+- **翻译模型更新**：
+  - `deepseek-v4.1-flash-1017` 升级为 `deepseek-v4.1-flash-1214`（旧配置文件启动时自动平滑迁移，忙/闲时单价不变）。
+- **原生 macOS 支持**：
+  - 新增 SwiftUI 前端、CoreAudio 单应用采集（`ProcessAudio`）、原生透明浮窗（`SubtitleOverlay`）及稳定开发签名脚本（`build_mac.sh` / `macos/dev-signing.sh`）。
+
+## 交付文件
+
+- Windows：`LiveInterpreter-v0.7.0-portable.zip`、`SHA256SUMS-v0.7.0.txt`
+- macOS：支持通过 `./build_mac.sh` 构建 `LiveInterpreter-v0.7.0-macOS-arm64.dmg`
+
+---
+
 # Live Interpreter v0.6.0 — Our Notes 词表与梦限大硬规则
 
 本版把专名处理从“单点词表补词”推进到 **Our Notes 五团 25 人结构化词表**，并补上长词低权重 ASR、梦限大硬读音规则和 Decision 词性判断。它也累积了真实直播音频反馈后对敬辞、错写、短词候选和 chunk 术语裁决的修复。

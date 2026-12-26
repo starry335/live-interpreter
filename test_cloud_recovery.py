@@ -86,9 +86,10 @@ process.stdout.write(JSON.stringify(snapshots.map(snapshot => select(snapshot, 1
                 cloud_stream_loop(args, State(), stop, {"proc": None}, {"proc": None}, BrowserAudioInput())
             command = session.call_args.args[7]
             self.assertIn("--no-asr-backup", command)
-            # Paraformer's worker does not implement the Qwen ASR chunk/name
-            # decision flags; forwarding them makes the backend fail at startup.
-            self.assertNotIn("--core-name-decision", command)
+            # The decision layer is shared now; the chunk-commit and precision
+            # switches are still Qwen-only, and forwarding those would make the
+            # Paraformer worker reject its arguments at startup.
+            self.assertIn("--core-name-decision", command)
             self.assertNotIn("--chunk-commit", command)
             self.assertNotIn("--precision-hotwords", command)
 

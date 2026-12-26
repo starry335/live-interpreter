@@ -54,7 +54,9 @@ class LauncherEngineTests(unittest.TestCase):
 
     def test_fresh_install_defaults(self):
         app = self.make_app()
-        self.assertEqual(app.asr_engine.get(), "paraformer-mt")
+        self.assertEqual(app.asr_engine.get(), "qwen3.1-audio")
+        self.assertEqual(app.asr_backup_engine.get(), "paraformer-mt")
+        self.assertTrue(app.asr_backup.get())
         self.assertEqual(app.mt_model.get(), "qwen3.8-max")
         app.update_model_controls()
         self.enable_frozen(app)
@@ -63,7 +65,7 @@ class LauncherEngineTests(unittest.TestCase):
         self.assertEqual(command[command.index("--mt-model") + 1], "qwen3.8-max")
         self.assertEqual(command[command.index("--gummy-max-end-silence") + 1], "500")
         self.assertNotIn("--hotword-cards", command)
-        self.assertIn("--no-asr-backup", command)
+        self.assertIn("--asr-backup", command)
         hotwords_arg = command[command.index("--hotwords") + 1]
         self.assertTrue(hotwords_arg.endswith("hotwords_selected.txt"))
         self.assertIn("仲町あられ", Path(hotwords_arg).read_text(encoding="utf-8"))
@@ -71,12 +73,41 @@ class LauncherEngineTests(unittest.TestCase):
 
     def test_public_paraformer_disables_the_backup_switch(self):
         app = self.make_app()
-        self.assertEqual(app.asr_engine.get(), "paraformer-mt")
+        app.asr_engine.set("paraformer-mt")
         app.update_model_controls()
         self.assertFalse(app.asr_backup.get())
         self.assertEqual(str(app.backup_button.cget("state")), "disabled")
         self.enable_frozen(app)
         self.assertIn("--no-asr-backup", app.command())
+
+    def test_backup_dropdown_keeps_engine_id_separate_from_display_label(self):
+        app = self.make_app()
+        self.assertEqual(app.asr_backup_engine.get(), "paraformer-mt")
+        self.assertEqual(app.asr_backup_label.get(), "Paraformer")
+        app.asr_backup_label.set(launcher.engine_pairing.label_of("local-asr"))
+        app.update_backup_engine()
+        self.assertEqual(app.asr_backup_engine.get(), "local-asr")
+        app.update_model_controls()
+        self.assertEqual(app.asr_backup_engine.get(), "local-asr")
+        # Manual uncheck must survive update_model_controls.
+        app.asr_backup.set(False)
+        app.update_model_controls()
+        self.assertFalse(app.asr_backup.get())
+
+    def test_local_engine_keeps_mt_model_and_hotword_groups_enabled(self):
+        app = self.make_app()
+        app.asr_engine.set("local-asr")
+        with mock.patch.object(app, "after_idle_download"):
+            app.update_model_controls()
+        self.assertEqual(str(app.mt_combo.cget("state")), "readonly")
+        for check in app.hotword_group_checks:
+            self.assertEqual(str(check.cget("state")), "normal")
+        self.enable_frozen(app)
+        command = app.command()
+        self.assertIn("--hotwords", command)
+        self.assertIn("--hotwords-injection", command)
+        self.assertEqual(command[command.index("--hotwords-injection") + 1], "off")
+        self.assertIn("--mt-model", command)
 
     def test_workspace_paraformer_enables_the_backup_switch(self):
         app = self.make_app()

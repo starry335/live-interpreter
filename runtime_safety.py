@@ -214,6 +214,61 @@ def install(component: str = "", work_dir: str | Path | None = None) -> Path:
     return path
 
 
+def parent_identity():
+    """A value that changes exactly when the launching process dies.
+
+    POSIX reparents an orphan, so ``getppid()`` itself changes. Windows does NOT:
+    the child keeps the dead parent's pid, so the pid alone can never detect it --
+    the parent handle has to be polled instead. Returns None once the parent is
+    gone, which compares unequal to any live identity.
+    """
+    ppid = os.getppid()
+    if os.name != "nt":
+        return ppid
+    return ppid if _windows_process_alive(ppid) else None
+
+
+def _windows_process_alive(pid: int) -> bool:
+    """True while ``pid`` is still running (Windows has no ``kill -0``)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+    except Exception:  # pragma: no cover - not Windows
+        return True
+    SYNCHRONIZE = 0x00100000
+    WAIT_TIMEOUT = 0x00000102
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel32.OpenProcess(SYNCHRONIZE, False, int(pid))
+    if not handle:
+        return False
+    try:
+        return kernel32.WaitForSingleObject(handle, 0) == WAIT_TIMEOUT
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def watch_parent(stop_event, on_parent_exit, *, original=None,
+                 parents=None, interval: float = 2.0) -> None:
+    """Run ``on_parent_exit`` once the launching process is gone.
+
+    macOS has no PDEATHSIG, so a backend that outlives its launcher keeps the
+    subtitle port and its capture tap open; the next session then silently reads
+    the *dead* session's state. Windows needs the process-handle check above,
+    because its children are never reparented. ``parents`` is injectable so the
+    decision can be tested without orphaning a real process.
+    """
+    parents = parents or parent_identity
+    original = parents() if original is None else original
+    while not stop_event.is_set():
+        stop_event.wait(interval)
+        if stop_event.is_set():
+            return
+        if parents() != original:
+            on_parent_exit()
+            return
+
+
 def guard(component: str, func, *args, **kwargs) -> int:
     """Run ``func`` and turn any uncaught BaseException into a logged code 2."""
     install(component)

@@ -1,16 +1,19 @@
-# 电脑画面和声音同声传译工具
+# Live Interpreter — 电脑画面和声音同声传译工具
 
-**v0.6.0**：新增 Our Notes 五团 25 人词表、长词低权重 ASR、梦限大硬读音规则和 Decision 词性候选；继续保留 0.5.x 的流式字幕、专名判定、单应用音频、字幕排版和浏览器插件能力。[下载正式版](https://github.com/starry335/live-interpreter/releases/tag/v0.6.0)。
+**v0.7.0**：新增本地离线日语识别引擎（**Haas-ja v1.5**，可作主/备 ASR，按需隔离安装与 SHA-256 校验）、统一会话契约与可组合管线（`session_config` / `stages` / `pipeline`）、原生 macOS 应用、DeepSeek 翻译模型升级为 `deepseek-v4.1-flash-1214`，并将全端字幕显示宽度与字数容量拓宽 **+25%**（默认 `1350×260`）。默认配置为 **Qwen3.1** + **Paraformer 自动热备** + **`qwen3.8-max`**。[下载 v0.7.0 正式版](https://github.com/starry335/live-interpreter/releases/tag/v0.7.0) · [查看更新日志](RELEASE_NOTES.md)。
 
-这个目录包含一个电脑同传工具，可以采集电脑音频、单应用音频或 Edge 标签页，实时识别、翻译，并把字幕显示在透明置顶窗口或浏览器插件中。默认使用 Paraformer-Realtime-V2 + qwen3.8-max；可选 Qwen3.1 streaming ASR、Gummy 和 FunASR 本地识别。Qwen3.5/Qwen3.8 LiveTranslate 实验引擎已移除，相关评测仅保留在仓库历史/报告中。
+本工具可采集电脑系统声音、单个应用音频或浏览器标签页音频，实时识别并翻译日语直播内容，把字幕输出到透明置顶浮窗、OBS 透明源或浏览器扩展中。支持 Windows（WASAPI Loopback / 单应用直采）与 macOS（CoreAudio Process Tap / 原生 SwiftUI 应用）。
 
-实时字幕采用「一个 VAD 句 = 一个显示块」：已显示的前缀锁定，长句在块内逐行滚动；短碎片自动合并；空行和等待点不会顶动历史。字幕支持背景卡片/逐行背景、颜色透明度、左中右对齐、字距/字宽、描边，并可在运行时实时调整。浏览器插件同步主程序外观；启动器支持按应用采集音频，透明窗口可放置在主屏左侧或上方的副屏。
+### 核心特性
 
-此模式的最终原文、译文、翻译耗时、请求 Token 和每个会话的用量汇总保存到工作目录 `paraformer_mt.jsonl`（2 MB 轮换，保留两个备份）；重连原因仍在 `cloud_recovery.log`。汇总中的 `audio_sent_seconds` 是本机上传量，`asr_billed_seconds` 是服务端最后报告的时长，最终扣费以阿里云账单为准。鉴权或模型配置错误会停止本模式；临时翻译失败会显示原文并记入日志。
+- **多引擎识别与自动热备**：默认 **Qwen3.1 streaming ASR**（分块连续字幕、专名判定层、精确热词），自动挂载 **Paraformer** 或 **本地离线引擎（Haas-ja v1.5）** 作断线/卡顿热备；亦可选用 **Haas-ja v1.5** 作为零成本主识别引擎（首次选用时一键按需下载 ~330 MB 独立运行时与权重，不污染系统 Python）。
+- **宽屏流畅字幕（v0.7.0 加宽 +25%）**：采用「一个 VAD 句 = 一个显示块」，默认浮窗宽度 **`1350×260`**（老用户已存窗口首次启动自动等比拓宽 `1.25×`），浏览器扩展同步拓宽至 `1225px`、网页字幕至 `1300px`，字数容量提升 25% 显著减少长句换行。支持背景卡片/逐行背景、成员配色/梦限大渐变、透明度、对齐、描边实时热调。
+- **六种云端翻译模型与收费对比**：支持 `qwen3.8-max`（默认）、`qwen3.8-flash`、`qwen-mt-plus`、`qwen-mt-flash`、`qwen-mt-lite`、`deepseek-v4.1-flash-1214`（v0.7.0 由 `1017` 自动迁移），内置北京地域收费对比窗口。
+- **双端凭证安全存储**：API Key 仅加密保存在本机（Windows DPAPI / macOS 钥匙串），不写明文、不进入日志。
 
-v0.3.0 在 `paraformer-mt` 下增加“翻译模型”下拉框：`qwen-mt-lite`、`qwen-mt-flash`、`qwen-mt-plus`、`qwen3.8-flash`、`qwen3.8-max`、`deepseek-v4.1-flash-1017`。默认推荐先测试 `qwen-mt-plus`；所有选项均通过阿里云百炼调用，使用原有北京 API Key，具体模型需在该业务空间具备权限。通用大模型关闭深度思考，仅返回当前句译文，并携带最近两句已确认字幕作为参考（每句原文和译文分别最多 240 字符）；不会累计发送整场历史。更多上下文与不同模型的分词会改变输入用量，不能按 Lite 的实测 Token 直接当作升级后的实际费用。工作进程参数为 `--mt-model`，日志中的 `model`、`translation_model` 记录实际选择。
+实时会话的最终原文、译文、翻译耗时、请求 Token 和用量汇总保存到工作目录 `paraformer_mt.jsonl` / `qwen_asr.jsonl`（2 MB 轮换，保留两个备份）；重连原因记录在 `cloud_recovery.log`。汇总中的 `audio_sent_seconds` 是本机上传量，`asr_billed_seconds` 是服务端最后报告的时长，最终扣费以阿里云账单为准。鉴权或模型配置错误会停止本模式；临时翻译失败会显示原文并记入日志。
 
-“翻译模型”旁的“收费对比”可查看已接入模型的输入/输出单价、统一样本的每小时费用估算，并点击“使用选中模型”切换到 Paraformer + 对应翻译模型；运行中需先停止同传。价格为 2026-10-25 北京地域快照，可从窗口打开官方价格页核对。估算未计免费额度或缓存优惠，通用模型的上下文及分词差异会改变实际费用。DeepSeek 的忙闲价格自动按北京时间生效，两行对应同一模型，无法手动选择价格时段。
+“翻译模型”旁的“收费对比”可查看已接入模型的输入/输出单价与统一样本（887 秒音频、9,390 输入 / 2,008 输出 Token）每小时费用估算。估算未计免费额度或缓存优惠，最终扣费以阿里云账单为准。DeepSeek 忙/闲时价格按北京时间自动生效。
 
 ## OBS / 直播姬透明字幕输出（v0.3.1）
 
@@ -24,17 +27,18 @@ v0.3.0 在 `paraformer-mt` 下增加“翻译模型”下拉框：`qwen-mt-lite`
 
 透明窗口无标题栏或悬浮按钮；按住文字可移动位置，尺寸和字号在主窗口设置，任务栏关闭窗口或 Alt+F4 会停止该次同传。不要最小化字幕窗口。位置保存到 `alpha_window.json`，与原桌面悬浮窗分开保存。无字幕时输出完全透明，错误信息只显示在主窗口日志。
 
-**直播姬仍出现黑底时：** 其所用的窗口捕获链路可能没有保留 Alpha，不能仅靠输出窗口解决。可点击“复制透明源地址”，先启动同传，再把地址添加到直播软件内置的“浏览器/网页来源”；默认地址为 `http://127.0.0.1:8765/overlay`。这个页面直接输出透明背景和当前字幕，不显示状态、历史列表或等待提示，不需要打开 Edge、不需要安装扩展、也不需要抠像。可按 980×280 设置来源尺寸，或按直播布局调整。若直播姬版本不支持网页来源，可在 OBS 使用该透明来源完成合成。检查实际直播合成画面，而不只是窗口本身。
+**直播姬仍出现黑底时：** 其所用的窗口捕获链路可能没有保留 Alpha，不能仅靠输出窗口解决。可点击“复制透明源地址”，先启动同传，再把地址添加到直播软件内置的“浏览器/网页来源”；默认地址为 `http://127.0.0.1:8765/overlay`。这个页面直接输出透明背景和当前字幕，不显示状态、历史列表或等待提示，不需要打开 Edge、不需要安装扩展、也不需要抠像。可按 1350×260 设置来源尺寸，或按直播布局调整。若直播姬版本不支持网页来源，可在 OBS 使用该透明来源完成合成。检查实际直播合成画面，而不只是窗口本身。
 
 字幕模式仅保留“桌面透明悬浮窗”和“直播透明窗口（免抠像）”。透明网页来源也可通过“复制透明源地址”使用。
 
 源码窗口预览：`python live_interpreter.py --preview-overlay --overlay-window-mode alpha --overlay-font-size 32`。预览不会启动 HTTP 服务，透明网页来源需在实际同传服务运行时使用。
 
-## Windows 安装版
+## Windows 便携版 / 安装版 & macOS 应用
 
-从 [GitHub 最新发行版](https://github.com/starry335/live-interpreter/releases/latest) 下载 `LiveInterpreter-Setup-v0.3.1.exe` 后直接安装。安装版自带 Python 运行时、透明字幕界面、Edge 扩展和云端连接组件，不需要安装 Conda、Python、FFmpeg 或本地模型。
+- **Windows**：从 [GitHub 最新发行版](https://github.com/starry335/live-interpreter/releases/latest) 下载 `LiveInterpreter-v0.7.0-portable.zip` 解压后直接运行 `LiveInterpreter.exe`。自带 Python 运行时、透明字幕界面、单应用音频采集（`ProcessAudio.exe`）、浏览器扩展与云端连接组件，无需安装 Python 或 FFmpeg。
+- **macOS（14.2+）**：支持通过仓库根目录执行 `./build_mac.sh` 构建原生 SwiftUI `.app` 与 `.dmg`（内置 CoreAudio `ProcessAudio` 单应用采集、原生透明浮窗 `SubtitleOverlay` 与稳定开发签名 `macos/dev-signing.sh`）。
 
-升级前先停止同传并关闭旧版软件，然后覆盖安装。免安装版请完整解压到新目录，从 `LiveInterpreter.exe` 启动。Edge 扩展更新后请在扩展管理页重新加载，并刷新视频标签页。默认组合仅支持北京地域；需要自己的百炼 API Key，Workspace ID 可选，模型须具备调用权限。
+升级前请先停止同传并关闭旧版软件，免安装版完整解压到目录后启动即可；用户配置保留在系统应用数据目录（Windows `%LOCALAPPDATA%\LiveInterpreter\` / macOS `~/Library/Application Support/LiveInterpreter/`），升级不丢失配置与本地识别运行时。Edge/Chrome 扩展更新后请在扩展管理页重新加载并刷新视频标签页。
 
 更新公告可在仓库 Releases 查看；也可在 GitHub 点击 Watch → Custom → Releases 订阅发布通知。旧版没有内置推送通道，发布不会自动更新已安装的软件。
 
@@ -182,11 +186,11 @@ API Key 使用当前 Windows 用户的 DPAPI 加密保存，文件中不写入�
 常用窗口参数：
 
 ```text
---overlay-geometry 980x280+240+620    宽x高+左上角X+左上角Y
---overlay-font-size 15                字幕字号
+--overlay-geometry 1350x260+45+620    宽x高+左上角X+左上角Y
+--overlay-font-size 32                字幕字号
 --overlay-hold-seconds 8              实时字幕和批量字幕的最短停留秒数
---overlay-batch-min-chars 80          累积到接近两行后再刷新
---overlay-batch-max-chars 170         单批字幕最大字符数
+--overlay-batch-min-chars 100         累积到接近两行后再刷新
+--overlay-batch-max-chars 215         单批字幕最大字符数
 --overlay-color "#ffffff"             字幕颜色
 --overlay-alpha 0.94                  窗口整体透明度
 --overlay-show-source                 同时显示识别原文

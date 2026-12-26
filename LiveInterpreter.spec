@@ -15,9 +15,12 @@ a = Analysis(
     datas=[
         (str(ROOT / 'hotwords' / 'yumemita_bangdream_strict.txt'), 'hotwords'),
         (str(ROOT / 'hotwords' / 'yumemita_bangdream.txt'), 'hotwords'),
+        (str(ROOT / 'hotwords' / 'yumemita_background.md'), 'hotwords'),
         (str(ROOT / 'tools' / 'ProcessAudio.exe'), 'tools'),
     ],
-    hiddenimports=['runtime_safety', 'overlay_style', 'hotword_groups', 'subtitle_lines', 'subtitle_appearance'],
+    hiddenimports=['runtime_safety', 'overlay_style', 'hotword_groups', 'subtitle_lines',
+                   'subtitle_appearance', 'session_config', 'engine_pairing',
+                   'local_runtime', 'local_asr_download', 'launcher_settings'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

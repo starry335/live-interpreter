@@ -22,7 +22,16 @@ class OverlayStyleTests(unittest.TestCase):
         self.assertEqual(overlay_style.normalize_font("微软雅黑（推荐）"), "Microsoft YaHei")
         self.assertEqual(overlay_style.normalize_font("黑体（原方案）"), "SimHei")
         self.assertEqual(overlay_style.normalize_font("microsoft jhenghei"), "Microsoft YaHei")
-        self.assertEqual(overlay_style.normalize_font("unknown"), "Microsoft YaHei")
+        # An unknown value falls back to the platform's first family: asserting a
+        # Windows family here made macOS render with a substituted face.
+        self.assertEqual(overlay_style.normalize_font("unknown"),
+                         overlay_style.platform_font_options()[0][1])
+        self.assertEqual(overlay_style.normalize_font(""),
+                         overlay_style.platform_font_options()[0][1])
+        # Both platforms' labels resolve regardless of where the code runs, so a
+        # settings file carried between machines keeps its font.
+        self.assertEqual(overlay_style.normalize_font("苹方（推荐）"), "PingFang SC")
+        self.assertEqual(overlay_style.normalize_font("冬青黑体"), "Hiragino Sans GB")
 
     def test_colour_styles(self):
         self.assertEqual(overlay_style.color_style("#FFFFFF"), "default")
