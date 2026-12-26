@@ -32,7 +32,7 @@ MT_ATTEMPTS = 3
 MT_TIMEOUT = 10
 MT_MODELS = (
     "qwen-mt-lite", "qwen-mt-flash", "qwen-mt-plus",
-    "qwen3.8-flash", "qwen3.8-max", "deepseek-v4.1-flash-1017",
+    "qwen3.8-flash", "qwen3.8-max", "deepseek-v4.1-flash-1214",
 )
 LOGGER = logging.getLogger("paraformer-mt")
 

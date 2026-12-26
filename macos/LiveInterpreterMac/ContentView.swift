@@ -326,7 +326,7 @@ private struct AudioEngineView: View {
     @Binding var showPricingSheet: Bool
 
     private var engines: [String] { controller.engineChoices }
-    private let mtModels = ["qwen3.8-max", "qwen3.8-flash", "qwen-mt-plus", "qwen-mt-flash", "qwen-mt-lite", "deepseek-v4.1-flash-1017"]
+    private let mtModels = ["qwen3.8-max", "qwen3.8-flash", "qwen-mt-plus", "qwen-mt-flash", "qwen-mt-lite", "deepseek-v4.1-flash-1214"]
     private let sourceLangs = ["ja", "auto", "en", "zh", "ko", "yue"]
     private let regions = ["beijing", "singapore"]
 

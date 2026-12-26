@@ -1,6 +1,6 @@
 # 电脑画面和声音同声传译工具
 
-**v0.6.0**：新增 Our Notes 五团 25 人词表、长词低权重 ASR、梦限大硬读音规则和 Decision 词性候选；继续保留 0.5.x 的流式字幕、专名判定、单应用音频、字幕排版和浏览器插件能力。[下载正式版](https://github.com/starry335/live-interpreter/releases/tag/v0.6.0)。
+**v0.7.0**：新增本地离线日语识别引擎（Haas-ja v1.5，可作主/备 ASR，按需隔离安装与 SHA-256 校验）、统一会话契约与可组合管线（`session_config` / `stages` / `pipeline`）、原生 macOS 应用、DeepSeek 翻译模型升级为 `deepseek-v4.1-flash-1214`（旧配置自动迁移），默认主引擎调整为 Qwen3.1 + Paraformer 自动热备 + `qwen3.8-max`。[下载正式版](https://github.com/starry335/live-interpreter/releases/tag/v0.7.0)。
 
 这个目录包含一个电脑同传工具，可以采集电脑音频、单应用音频或 Edge 标签页，实时识别、翻译，并把字幕显示在透明置顶窗口或浏览器插件中。默认使用 Paraformer-Realtime-V2 + qwen3.8-max；可选 Qwen3.1 streaming ASR、Gummy 和 FunASR 本地识别。Qwen3.5/Qwen3.8 LiveTranslate 实验引擎已移除，相关评测仅保留在仓库历史/报告中。
 
@@ -8,7 +8,7 @@
 
 此模式的最终原文、译文、翻译耗时、请求 Token 和每个会话的用量汇总保存到工作目录 `paraformer_mt.jsonl`（2 MB 轮换，保留两个备份）；重连原因仍在 `cloud_recovery.log`。汇总中的 `audio_sent_seconds` 是本机上传量，`asr_billed_seconds` 是服务端最后报告的时长，最终扣费以阿里云账单为准。鉴权或模型配置错误会停止本模式；临时翻译失败会显示原文并记入日志。
 
-v0.3.0 在 `paraformer-mt` 下增加“翻译模型”下拉框：`qwen-mt-lite`、`qwen-mt-flash`、`qwen-mt-plus`、`qwen3.8-flash`、`qwen3.8-max`、`deepseek-v4.1-flash-1017`。默认推荐先测试 `qwen-mt-plus`；所有选项均通过阿里云百炼调用，使用原有北京 API Key，具体模型需在该业务空间具备权限。通用大模型关闭深度思考，仅返回当前句译文，并携带最近两句已确认字幕作为参考（每句原文和译文分别最多 240 字符）；不会累计发送整场历史。更多上下文与不同模型的分词会改变输入用量，不能按 Lite 的实测 Token 直接当作升级后的实际费用。工作进程参数为 `--mt-model`，日志中的 `model`、`translation_model` 记录实际选择。
+v0.3.0 起提供“翻译模型”下拉框：`qwen-mt-lite`、`qwen-mt-flash`、`qwen-mt-plus`、`qwen3.8-flash`、`qwen3.8-max`、`deepseek-v4.1-flash-1214`（v0.7.0 由 `1017` 自动升级）。默认推荐 `qwen3.8-max`（或性价比选 `qwen-mt-plus` / `deepseek-v4.1-flash-1214`）；所有选项均通过阿里云百炼调用，使用原有北京 API Key，具体模型需在该业务空间具备权限。通用大模型关闭深度思考，仅返回当前句译文，并携带最近两句已确认字幕作为参考（每句原文和译文分别最多 240 字符）；不会累计发送整场历史。更多上下文与不同模型的分词会改变输入用量，不能按 Lite 的实测 Token 直接当作升级后的实际费用。工作进程参数为 `--mt-model`，日志中的 `model`、`translation_model` 记录实际选择。
 
 “翻译模型”旁的“收费对比”可查看已接入模型的输入/输出单价、统一样本的每小时费用估算，并点击“使用选中模型”切换到 Paraformer + 对应翻译模型；运行中需先停止同传。价格为 2026-10-25 北京地域快照，可从窗口打开官方价格页核对。估算未计免费额度或缓存优惠，通用模型的上下文及分词差异会改变实际费用。DeepSeek 的忙闲价格自动按北京时间生效，两行对应同一模型，无法手动选择价格时段。
 

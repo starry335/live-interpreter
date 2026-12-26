@@ -384,6 +384,11 @@ class CapabilityMatrixTests(unittest.TestCase):
             self.assertIn("--no-precision-hotwords", argv, engine)
             self.assertIn("--mt-model", argv, engine)
 
+    def test_legacy_deepseek_1017_migrates_to_1214(self):
+        normalized = config.normalize({"mt_model": "deepseek-v4.1-flash-1017"})
+        self.assertEqual(normalized.settings["mt_model"], "deepseek-v4.1-flash-1214")
+        self.assertTrue(any("1214" in note for note in normalized.notes))
+
 
 class BackupChoiceTests(unittest.TestCase):
     """The local recogniser is a legal backup, and Paraformer stays the default."""

@@ -80,9 +80,14 @@ class PlatformTests(unittest.TestCase):
             self.assertEqual(len(runtime.HF_FILE_SHA256[name]), 64)
 
     def test_pyinstaller_fallback_includes_sysconfig(self):
+        import ctypes.util  # noqa: F401 - ensure already in sys.modules
         import pyinstaller_local_runtime
         self.assertIn("sysconfig", pyinstaller_local_runtime.FALLBACK)
+        self.assertIn("ctypes.util", pyinstaller_local_runtime.FALLBACK)
         self.assertIn("asyncio", pyinstaller_local_runtime.FALLBACK)
+        hi = pyinstaller_local_runtime.stdlib_hiddenimports(verbose=False)
+        self.assertIn("ctypes.util", hi)
+        self.assertIn("sysconfig", hi)
 
 
 class SelectionTests(unittest.TestCase):

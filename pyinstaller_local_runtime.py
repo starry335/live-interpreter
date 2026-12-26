@@ -82,6 +82,7 @@ def stdlib_hiddenimports(verbose: bool = False) -> List[str]:
         if any(name == skip or name.startswith(skip + ".") for skip in _SKIP):
             continue
         names.add(name)
+    names.update(FALLBACK)
     if verbose:
         print(f"[hiddenimports] {len(names)} stdlib modules from {', '.join(loaded)}")
-    return sorted(names) or list(FALLBACK)
+    return sorted(names)

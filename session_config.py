@@ -261,10 +261,16 @@ def normalize(raw: Dict[str, object], platform: Optional[str] = None) -> Normali
     if backup_requested and not backup_engine:
         notes.append("当前主引擎没有可用的备用引擎，已关闭自动热备。")
 
+    mt_model = str(settings["mt_model"] or "qwen3.8-max")
+    if mt_model == "deepseek-v4.1-flash-1017":
+        mt_model = "deepseek-v4.1-flash-1214"
+        notes.append("翻译模型已从 deepseek-v4.1-flash-1017 自动升级为 deepseek-v4.1-flash-1214。")
+
     settings.update({
         "asr_engine": engine,
         "asr_backup_engine": backup_engine,
         "asr_backup": bool(backup_engine) and backup_requested,
+        "mt_model": mt_model,
         "gummy_max_end_silence": str(silence),
         "overlay_hold_seconds": f"{hold:g}",
         "chunk_seconds": f"{chunk_seconds:g}",

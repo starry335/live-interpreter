@@ -1,5 +1,5 @@
 #define AppName "Live Interpreter"
-#define AppVersion "0.6.0"
+#define AppVersion "0.7.0"
 #define Publisher "starry335"
 #define AppUrl "https://github.com/starry335/live-interpreter"
 

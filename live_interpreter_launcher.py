@@ -30,7 +30,7 @@ import runtime_safety
 import subtitle_appearance
 
 
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.7.0"
 APP_TITLE = f"Live Interpreter v{APP_VERSION}"
 
 # The hotword editor groups entries by the same sections the file format uses.
@@ -109,7 +109,7 @@ LOCAL_ENGINES = {"sensevoice", "streaming"}
 #: The offline recogniser runs in-process as a cloud-shaped worker (backend).
 LOCAL_CLOUD_SHAPED_ENGINES = {engine_pairing.LOCAL_ENGINE}
 MODEL_PRICING_URL = "https://help.aliyun.com/zh/model-studio/model-pricing"
-# Beijing standard prices (CNY / million text tokens), checked 2026-10-25.
+# Beijing standard prices (CNY / million text tokens), checked 2026-12-26.
 # (model, label, input_price, output_price, input_tokens, output_tokens)
 # Token counts follow the 887 s reference sample with context turned off:
 # 9,390 input / 2,008 output; reference prompt only.
@@ -119,8 +119,8 @@ MT_PRICES = (
     ("qwen-mt-plus", "qwen-mt-plus", 1.80, 5.40, 9390, 2008),
     ("qwen3.8-flash", "qwen3.8-flash", 0.80, 2.70, 9390, 2008),
     ("qwen3.8-max", "qwen3.8-max", 12.00, 36.00, 9390, 2008),
-    ("deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017（忙时）", 2.00, 8.00, 9390, 2008),
-    ("deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017（闲时）", 1.00, 4.00, 9390, 2008),
+    ("deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214（忙时）", 2.00, 8.00, 9390, 2008),
+    ("deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214（闲时）", 1.00, 4.00, 9390, 2008),
 )
 
 # (engine, label, cny_per_hour, note)
@@ -505,6 +505,9 @@ class Launcher:
                 value = saved[name]
                 if name == "asr_engine" and value == "qwen-audio-stream":
                     value = "qwen3.1-audio"
+                if name == "mt_model" and value == "deepseek-v4.1-flash-1017":
+                    value = "deepseek-v4.1-flash-1214"
+                    self.add_log("翻译模型已从 deepseek-v4.1-flash-1017 自动升级为 deepseek-v4.1-flash-1214。")
                 getattr(self, name).set(value)
         for name in BOOL_SETTINGS:
             if type(saved.get(name)) is bool:
@@ -1055,7 +1058,7 @@ class Launcher:
         self.mt_combo = ttk.Combobox(
             model_box, textvariable=self.mt_model,
             values=("qwen-mt-lite", "qwen-mt-flash", "qwen-mt-plus",
-                    "qwen3.8-flash", "qwen3.8-max", "deepseek-v4.1-flash-1017"),
+                    "qwen3.8-flash", "qwen3.8-max", "deepseek-v4.1-flash-1214"),
             state="readonly", width=32,
         )
         self.mt_combo.pack(side=LEFT, fill="x", expand=True)

@@ -150,13 +150,13 @@ class CloudEncodingTests(unittest.TestCase):
                                      dialog.winfo_rooty() + dialog.winfo_height())
                 launcher.aliyun_region.set("singapore")
                 apply_button.invoke()
-                self.assertEqual(launcher.mt_model.get(), "deepseek-v4.1-flash-1017")
+                self.assertEqual(launcher.mt_model.get(), "deepseek-v4.1-flash-1214")
                 self.assertEqual(launcher.asr_engine.get(), "paraformer-mt")
                 self.assertEqual(launcher.aliyun_region.get(), "beijing")
                 self.assertFalse(launcher.visual_enabled.get())
                 with mock.patch.object(live_interpreter_launcher, "backend_executable_path", return_value=Path(sys.executable)):
                     command = launcher.command()
-                self.assertEqual(command[command.index("--mt-model") + 1], "deepseek-v4.1-flash-1017")
+                self.assertEqual(command[command.index("--mt-model") + 1], "deepseek-v4.1-flash-1214")
                 self.assertFalse(dialog.winfo_exists())
                 self.assertTrue(launcher.show_model_pricing().winfo_exists())
         finally:

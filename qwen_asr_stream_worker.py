@@ -8,7 +8,7 @@ duplex WebSocket used by the Paraformer worker, so the event surface matches
 
 Usage:
   set DASHSCOPE_API_KEY=sk-...
-  python qwen_asr_stream_worker.py --hotwords list.txt --mt-model deepseek-v4.1-flash-1017
+  python qwen_asr_stream_worker.py --hotwords list.txt --mt-model deepseek-v4.1-flash-1214
   # PCM16 16 kHz mono on stdin, 3200-byte frames
 """
 from __future__ import annotations
@@ -49,7 +49,7 @@ import subtitle_units
 
 
 ASR_MODEL = "qwen-audio-3.0-asr-flash-streaming"
-DEFAULT_MT_MODEL = "deepseek-v4.1-flash-1017"
+DEFAULT_MT_MODEL = "deepseek-v4.1-flash-1214"
 TRANSIENT_HTTP = {408, 425, 429, 500, 502, 503, 504}
 MT_ATTEMPTS = 3
 MT_TIMEOUT = 10
@@ -362,7 +362,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
                         help="Require at least this many new characters since the previous draft.")
     parser.add_argument("--draft-max", type=int, default=1,
                         help="Maximum drafts per sentence (one per --draft-interval).")
-    parser.add_argument("--draft-mt-model", default="deepseek-v4.1-flash-1017",
+    parser.add_argument("--draft-mt-model", default="deepseek-v4.1-flash-1214",
                         help="Model used only for provisional drafts; empty reuses --mt-model.")
     parser.add_argument("--draft-max-tokens", type=int, default=256,
                         help="Maximum output tokens for a provisional draft.")

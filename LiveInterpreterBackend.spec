@@ -47,7 +47,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['funasr', 'torch', 'transformers'],
+    excludes=['funasr', 'torch', 'transformers', 'numpy', 'soundfile', 'sentencepiece', 'safetensors'],
     noarchive=False,
     optimize=0,
 )

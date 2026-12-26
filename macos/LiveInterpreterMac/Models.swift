@@ -63,8 +63,8 @@ struct MTPriceRow: Identifiable {
         MTPriceRow(id: "qwen-mt-plus", model: "qwen-mt-plus", label: "qwen-mt-plus", inputPrice: 1.80, outputPrice: 5.40),
         MTPriceRow(id: "qwen3.8-flash", model: "qwen3.8-flash", label: "qwen3.8-flash", inputPrice: 0.80, outputPrice: 2.70),
         MTPriceRow(id: "qwen3.8-max", model: "qwen3.8-max", label: "qwen3.8-max", inputPrice: 12.00, outputPrice: 36.00),
-        MTPriceRow(id: "deepseek-busy", model: "deepseek-v4.1-flash-1017", label: "deepseek-v4.1-flash-1017（忙时）", inputPrice: 2.00, outputPrice: 8.00),
-        MTPriceRow(id: "deepseek-idle", model: "deepseek-v4.1-flash-1017", label: "deepseek-v4.1-flash-1017（闲时）", inputPrice: 1.00, outputPrice: 4.00),
+        MTPriceRow(id: "deepseek-busy", model: "deepseek-v4.1-flash-1214", label: "deepseek-v4.1-flash-1214（忙时）", inputPrice: 2.00, outputPrice: 8.00),
+        MTPriceRow(id: "deepseek-idle", model: "deepseek-v4.1-flash-1214", label: "deepseek-v4.1-flash-1214（闲时）", inputPrice: 1.00, outputPrice: 4.00),
     ]
 }
 
