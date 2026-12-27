@@ -147,7 +147,7 @@ struct AppSettings: Codable {
     var hotwords: String = ""
 
     var overlay_enabled: Bool = true
-    var overlay_show_source: Bool = false
+    var overlay_show_source: Bool = true
     var record_screen: Bool = false
     var translate_enabled: Bool = true
     var visual_enabled: Bool = false
@@ -187,7 +187,7 @@ struct SubtitleAppearanceSettings: Codable, Equatable {
     var outline_percent: Int = 100
     var overlay_font_size: Int = 32
     var overlay_hold_seconds: Int = 8
-    var overlay_show_source: Bool = false
+    var overlay_show_source: Bool = true
     var overlay_color: String = "#FFFFFF"
     var overlay_style: String = "solid"
     var overlay_font: String = "PingFang SC"

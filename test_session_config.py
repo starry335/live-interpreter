@@ -104,13 +104,21 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual(kept["overlay_geometry"], "1400x260+100+500")
         self.assertEqual(notes2, [])
 
-    def test_edge_tab_audio_requires_a_cloud_engine(self):
+    def test_legacy_edge_tab_audio_migrates_to_loopback_and_desktop_mode_coerces_to_alpha(self):
         normalized = config.normalize({
             "asr_engine": "local-asr",
             "audio_device": config.edge_tab_label(sys.platform),
+            "overlay_mode": "桌面透明悬浮窗",
+            "overlay_enabled": False,
         })
-        self.assertFalse(normalized.ok)
-        self.assertIn("Edge 标签页", normalized.errors[0])
+        self.assertTrue(normalized.ok)
+        self.assertEqual(normalized.settings["audio_device"], config.loopback_label(sys.platform))
+        self.assertTrue(any("已移除标签页采集" in note for note in normalized.notes))
+        self.assertEqual(normalized.settings["overlay_mode"], "直播透明窗口（免抠像）")
+        self.assertTrue(normalized.settings["overlay_enabled"])
+        argv = config.build_backend_argv(normalized, audio_arg=config.LOOPBACK_DEVICE)
+        self.assertEqual(argv[argv.index("--overlay-window-mode") + 1], "alpha")
+        self.assertNotIn("--no-overlay", argv)
 
     def test_workspace_id_is_normalised(self):
         normalized = config.normalize({
@@ -196,11 +204,10 @@ class ArgvTests(unittest.TestCase):
         self.assertEqual(argv[argv.index("--overlay-style") + 1], "gradient")
         self.assertEqual(argv[argv.index("--overlay-color") + 1], "#FFFFFF")
 
-    def test_loopback_and_edge_labels_map_on_both_platforms(self):
-        for label in (config.LOOPBACK_LABEL_WINDOWS, config.LOOPBACK_LABEL_MACOS):
+    def test_loopback_and_legacy_edge_labels_map_to_loopback_on_both_platforms(self):
+        for label in (config.LOOPBACK_LABEL_WINDOWS, config.LOOPBACK_LABEL_MACOS,
+                      config.EDGE_TAB_LABEL_WINDOWS, config.EDGE_TAB_LABEL_MACOS):
             self.assertEqual(config.audio_device_argument(label), config.LOOPBACK_DEVICE)
-        for label in (config.EDGE_TAB_LABEL_WINDOWS, config.EDGE_TAB_LABEL_MACOS):
-            self.assertEqual(config.audio_device_argument(label), config.EDGE_TAB_DEVICE)
 
     def test_application_device_wins_over_the_label(self):
         arg = config.audio_device_argument(
@@ -228,12 +235,14 @@ class ParityTests(unittest.TestCase):
                 str(config.normalize(raw).settings["audio_device"])))
         self.assertEqual(payload["argv"], expected)
 
-    def test_backend_bridge_reports_validation_errors(self):
+    def test_backend_bridge_migrates_legacy_edge_tab_device(self):
         payload = self._bridge("argv", json.dumps({
             "asr_engine": "local-asr",
             "audio_device": config.edge_tab_label(sys.platform)}))
-        self.assertFalse(payload["ok"])
-        self.assertTrue(payload["errors"])
+        self.assertTrue(payload["ok"])
+        self.assertTrue(any("已移除标签页采集" in note for note in payload["notes"]))
+        self.assertEqual(payload["argv"][payload["argv"].index("--audio-device") + 1],
+                         config.LOOPBACK_DEVICE)
 
     def test_backend_bridge_publishes_the_schema(self):
         payload = self._bridge("schema")

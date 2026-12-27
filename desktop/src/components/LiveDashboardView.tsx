@@ -3,7 +3,6 @@ import {
   AudioLines,
   Captions,
   ExternalLink,
-  FolderOpen,
   KeyRound,
   MessageSquareText,
   PauseCircle,
@@ -21,8 +20,8 @@ interface LiveDashboardViewProps {
   apiKeyConfigured: boolean;
   onOpenAppPicker: () => void;
   onOpenWebSubtitles: () => void;
-  onOpenExtensionDir: () => void;
   onGoToAudioTab: () => void;
+  onToggleShowSource: (enabled: boolean) => void;
 }
 
 export function LiveDashboardView({
@@ -34,20 +33,24 @@ export function LiveDashboardView({
   apiKeyConfigured,
   onOpenAppPicker,
   onOpenWebSubtitles,
-  onOpenExtensionDir,
   onGoToAudioTab,
+  onToggleShowSource,
 }: LiveDashboardViewProps) {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const isMac = platform === "darwin";
+  const showSource = settings.overlay_show_source || !settings.translate_enabled;
+  const visibleEvents = showSource
+    ? events
+    : events.filter((ev) => Boolean((ev.translated || ev.text || "").trim()));
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [events.length, events[events.length - 1]?.translated]);
+  }, [visibleEvents.length, visibleEvents[visibleEvents.length - 1]?.translated]);
 
   const storageHint = isMac ? "macOS 钥匙串" : "Windows DPAPI 加密存储";
   const captureHint = isMac
-    ? "支持 macOS 系统声音直采（免虚拟声卡）、单应用音频（Chrome/Safari 等）与浏览器扩展标签页音频。"
-    : "支持 Windows 系统声音直采（WASAPI Loopback，免虚拟声卡）、单应用音频（Chrome/Edge/B站等）与浏览器扩展标签页音频。";
+    ? "支持 macOS 系统声音直采（免虚拟声卡）与单应用音频（Chrome/Safari 等），直播透明字幕窗随同传启动。"
+    : "支持 Windows 系统声音直采（WASAPI Loopback，免虚拟声卡）与单应用音频（Chrome/Edge/B站等），直播透明字幕窗随同传启动。";
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-hidden p-5">
@@ -146,21 +149,50 @@ export function LiveDashboardView({
           <div className="flex items-center gap-3 text-[12px]">
             <button
               type="button"
+              role="switch"
+              aria-checked={settings.overlay_show_source}
+              aria-label="同时显示日文"
+              title="默认开启，同时显示日文原文和中文译文；关闭后仅显示中文译文（浮窗、OBS 源与监视器实时生效）"
+              onClick={() => onToggleShowSource(!settings.overlay_show_source)}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors hover:opacity-90"
+              style={{
+                backgroundColor: settings.overlay_show_source
+                  ? "var(--accent-soft)"
+                  : "var(--bg-card)",
+                borderColor: settings.overlay_show_source
+                  ? "var(--accent)"
+                  : "var(--border-strong)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <span>同时显示日文</span>
+              <span
+                className="relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full transition-colors"
+                style={{
+                  backgroundColor: settings.overlay_show_source
+                    ? "var(--accent)"
+                    : "var(--border-strong)",
+                }}
+              >
+                <span
+                  className="inline-block h-[14px] w-[14px] rounded-full bg-white shadow-sm transition-transform"
+                  style={{
+                    transform: settings.overlay_show_source
+                      ? "translateX(16px)"
+                      : "translateX(2px)",
+                  }}
+                />
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={onOpenWebSubtitles}
               className="inline-flex cursor-pointer items-center gap-1 hover:underline"
               style={{ color: "var(--accent)" }}
             >
               <ExternalLink className="h-3.5 w-3.5" />
               打开网页字幕
-            </button>
-            <button
-              type="button"
-              onClick={onOpenExtensionDir}
-              className="inline-flex cursor-pointer items-center gap-1 hover:underline"
-              style={{ color: "var(--accent)" }}
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              浏览器扩展目录
             </button>
           </div>
         </div>
@@ -173,7 +205,7 @@ export function LiveDashboardView({
             boxShadow: "var(--shadow-card)",
           }}
         >
-          {events.length === 0 ? (
+          {visibleEvents.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2.5 p-8 text-center">
               <div
                 className="flex h-12 w-12 items-center justify-center rounded-2xl"
@@ -190,7 +222,9 @@ export function LiveDashboardView({
               </div>
               <div className="text-[13.5px] font-medium" style={{ color: "var(--text-secondary)" }}>
                 {isRunning
-                  ? "正在监听音频，等待语音识别结果…"
+                  ? events.length > 0 && !showSource
+                    ? "已识别到语音，正在等待中文译文…"
+                    : "正在监听音频，等待语音识别结果…"
                   : "点击右上角「启动同传」即可开始实时识别与翻译"}
               </div>
               <div
@@ -202,7 +236,7 @@ export function LiveDashboardView({
             </div>
           ) : (
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5 select-text">
-              {events.map((ev, idx) => {
+              {visibleEvents.map((ev, idx) => {
                 const key = ev.id || ev.key || String(idx);
                 const source = (ev.source || "").trim();
                 const translated = (ev.translated || ev.text || "").trim();
@@ -217,7 +251,7 @@ export function LiveDashboardView({
                         : "var(--bg-subtle)",
                     }}
                   >
-                    {source && (
+                    {showSource && source && (
                       <div
                         className="text-[12.5px] leading-snug"
                         style={{ color: "var(--text-secondary)" }}
@@ -227,7 +261,7 @@ export function LiveDashboardView({
                     )}
                     {translated && (
                       <div
-                        className={`mt-1 text-[16.5px] leading-snug ${
+                        className={`${showSource && source ? "mt-1 " : ""}text-[16.5px] leading-snug ${
                           isFinal ? "font-semibold" : "font-normal"
                         }`}
                         style={{

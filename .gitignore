@@ -31,7 +31,10 @@ audio_probe_*/
 *.log
 
 # Editor and OS files
-.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/hotword-onboarding/
 .idea/
 .vscode/
 .DS_Store

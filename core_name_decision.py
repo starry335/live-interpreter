@@ -32,8 +32,8 @@ import hotword_taxonomy as taxonomy
 
 CORE_ENTITIES = {
     "阿拉蕾": {
-        "label": "仲町阿拉蕾（あられ）",
-        "surfaces": ("仲町あられ", "あられ", "アラレ", "あられちゃん", "Nakamachi Arale"),
+        "label": "仲町阿拉蕾（あられ / あめち）",
+        "surfaces": ("仲町あられ", "あられ", "アラレ", "あめち", "アメチ", "あられちゃん", "Nakamachi Arale"),
     },
     "野乃花": {
         "label": "宫永野乃花（ののか）",
@@ -82,6 +82,15 @@ class CoreSpan:
         """Band / work / game / song / company: a proper noun, not a person."""
         return self.kind in taxonomy.PROPER_KINDS
 
+    @property
+    def uses_kind_question(self) -> bool:
+        """Non-person entities judged by Q_kind instead of person identity."""
+        return self.kind in (
+            *taxonomy.PROPER_KINDS,
+            taxonomy.KIND_MASCOT,
+            taxonomy.KIND_GAG,
+        )
+
     def as_dict(self) -> Dict[str, object]:
         return {"surface": self.surface, "canonical": self.canonical,
                 "route": self.route, "start": self.start, "end": self.end,
@@ -113,14 +122,16 @@ def veto_applies(span: "CoreSpan", action: Optional[dict] = None,
     applied.  A proper noun is still withheld when the model is very sure the
     surface is an ordinary word (VETO_MIN_KIND_CONFIDENCE).
     """
-    if span.tier <= 1 and not span.proper:
+    if span.tier <= 1 and not span.proper and (
+        span.canonical in CORE_NAMES or span.kind == taxonomy.KIND_PERSON
+    ):
         # Tier-1 people keep the original behaviour (a bare ゆの/りつ may be
         # removed from the ASR source).  Tier-1 *band* names (梦限大/MewType)
         # are proper nouns and follow the proper-noun rule below.
         return True
     if span.filler_hazard:
         return True
-    if span.proper and action:
+    if span.uses_kind_question and action:
         if (str(action.get("kind_choice") or "") == "ordinary"
                 and float(action.get("kind_confidence") or 0.0) >= VETO_MIN_KIND_CONFIDENCE):
             return True
@@ -150,12 +161,15 @@ class CoreDecision:
 class CoreNameDecider:
     def __init__(self, client, background: str = "",
                  synopsis: str = "", stream_mode: str = "unknown",
-                 stream_type: str = "unknown"):
+                 stream_type: str = "unknown", asr_biased: bool = True,
+                 ask_reading_question: bool = True):
         self.client = client
         self.background = background.strip()
         self.synopsis = synopsis.strip()
         self.stream_mode = stream_mode
         self.stream_type = stream_type
+        self.asr_biased = bool(asr_biased)
+        self.ask_reading_question = bool(ask_reading_question)
 
     def build_state(self, source: str, context: Sequence[str],
                     spans: Sequence[CoreSpan], secondary_text: str = "",
@@ -195,7 +209,10 @@ class CoreNameDecider:
         if confirmed_entities:
             lines.append("【本场已被确认的实体】" + "、".join(
                 str(item)[:16] for item in list(confirmed_entities)[-8:]))
-        lines.append("【当前句日文（主 ASR，带热词偏置）】" + source[:400])
+        if self.asr_biased:
+            lines.append("【当前句日文（主 ASR，带热词偏置）】" + source[:400])
+        else:
+            lines.append("【当前句日文（主 ASR，无热词偏置）】" + source[:400])
         if secondary_text:
             lines.append("【无偏 ASR（同一段音频，不带热词/上下文偏置）】" + secondary_text[:400])
         if primary_only:
@@ -207,11 +224,17 @@ class CoreNameDecider:
             tier = span.tier if span.tier else profile.tier
             descriptor = taxonomy.KIND_LABELS.get(kind, taxonomy.KIND_LABELS[taxonomy.KIND_UNKNOWN])
             tier_label = taxonomy.TIER_LABELS.get(tier, str(tier))
-            lines.append(f"{index}. 「{span.surface}」=（{descriptor}；{tier_label}）")
+            note_suffix = f"；{profile.note}" if profile.note else ""
+            lines.append(f"{index}. 「{span.surface}」→「{span.canonical}」（{descriptor}；{tier_label}{note_suffix}）")
         if reading_evidence:
-            lines.append("【读音证据（文本假名距离，不是音频）】")
-            for index, item in enumerate(reading_evidence, 1):
-                lines.append(f"{index}. " + item.as_state_line())
+            evidence_lines = [
+                f"{index}. " + item.as_state_line()
+                for index, (span, item) in enumerate(zip(spans, reading_evidence), 1)
+                if span.canonical in CORE_NAMES and not span.proper and getattr(item, "best_name", None)
+            ]
+            if evidence_lines:
+                lines.append("【读音证据（文本假名距离，不是音频）】")
+                lines.extend(evidence_lines)
         return "\n".join(lines)
 
     def build_questions(self, spans: Sequence[CoreSpan],
@@ -277,10 +300,10 @@ class CoreNameDecider:
                 },
             }
         for index, span in enumerate(spans, 1):
-            if span.proper:
-                # Band / work / game / song / company: asking "which member is
-                # this" would be meaningless, so the identity slot becomes a
-                # kind question specialised for this entity class.
+            if span.uses_kind_question:
+                # Band / work / game / song / company / mascot / gag: asking
+                # "which member is this" would be meaningless, so the identity
+                # slot becomes a kind question specialised for this entity class.
                 kind_label = taxonomy.KIND_LABELS.get(span.kind, span.kind)
                 questions[f"Q{index}_kind"] = {
                     "type": "choice",
@@ -295,7 +318,9 @@ class CoreNameDecider:
                         UNCERTAIN: "无法判断",
                     },
                 }
-            elif span.canonical in CORE_NAMES:
+            elif (span.canonical in CORE_NAMES
+                  or (span.tier <= 1 and span.kind == taxonomy.KIND_PERSON
+                      and taxonomy.entity_of(span.canonical) in {taxonomy.entity_of(n) for n in CORE_NAMES})):
                 questions[f"Q{index}_identity"] = {
                     "type": "choice",
                     "instructions": (
@@ -305,17 +330,18 @@ class CoreNameDecider:
                     "criteria": identity_criteria,
                 }
             else:
-                own = {span.canonical: f"就是这个人物「{span.canonical}」"}
-                own["core_member"] = "梦限大五位成员之一（不是这个人物）"
-                own[OTHER] = "其他人物/作品角色"
-                own[ORDINARY] = "普通词、同音词、语气词，或 ASR 误识别（不是名字）"
+                kind_noun = "人物" if span.kind == taxonomy.KIND_PERSON else "专名"
+                own = {span.canonical: f"就是这个{kind_noun}「{span.canonical}」"}
+                own["core_member"] = "梦限大五位成员之一（不是这个条目）"
+                own[OTHER] = "其他人物/作品角色/实体"
+                own[ORDINARY] = "普通词、同音词、语气词，或 ASR 误识别（不是专名）"
                 own[UNCERTAIN] = "无法判断"
                 questions[f"Q{index}_identity"] = {
                     "type": "choice",
                     "instructions": (
                         f"当前句里的片段『{span.surface}』最可能是什么？"
-                        f"如果是「{span.canonical}」这个人物，选第一项；"
-                        "如果其实是普通词、同音误识别或别的人，选对应类别。"),
+                        f"如果是「{span.canonical}」这个{kind_noun}，选第一项；"
+                        "如果其实是普通词、同音误识别或别的对象，选对应类别。"),
                     "criteria": own,
                 }
             if span.candidate:
@@ -334,14 +360,22 @@ class CoreNameDecider:
                 # ASR-error question stays — but phrased as a fact, not as a
                 # possibility: "是否可能" made the model answer 0.7-0.8 even on
                 # obviously correct mentions (measured on test-base).
-                questions[f"Q{index}_error"] = {
-                    "type": "noul",
-                    "instructions": (
+                if self.asr_biased:
+                    error_instructions = (
                         f"『{span.surface}』在这句话里实际是普通词、语气重复或别的词，"
                         "只是被带热词偏置的 ASR 写成了这个专名吗？"
                         "例如句首重复、『の』连接的普通结构、与上下文话题不符、"
                         "或无偏 ASR 在同一位置听到别的内容。"
-                        "如果它确实在指这个名字/专名，请给低概率。"),
+                        "如果它确实在指这个名字/专名，请给低概率。")
+                else:
+                    error_instructions = (
+                        f"『{span.surface}』在这句话里实际是普通词、语气重复或别的词，"
+                        "而不是在指这个专名吗？"
+                        "例如句首重复、『の』连接的普通结构、或与上下文话题不符。"
+                        "如果它确实在指这个名字/专名，请给低概率。")
+                questions[f"Q{index}_error"] = {
+                    "type": "noul",
+                    "instructions": error_instructions,
                 }
             questions[f"Q{index}_role"] = {
                 "type": "choice",
@@ -369,8 +403,10 @@ class CoreNameDecider:
                         "写成了这个名字？（例如「あの、ちゃんと…」被写成"
                         "「あのんちゃんと…」，或者只是「あのー」的延长）"),
                 }
-            if (reading_evidence is not None and index <= len(reading_evidence)
-                    and not span.proper):
+            if (self.ask_reading_question
+                    and reading_evidence is not None and index <= len(reading_evidence)
+                    and not span.proper
+                    and span.canonical in CORE_NAMES):
                 evidence = reading_evidence[index - 1]
                 options = {name: name for name in CORE_NAMES}
                 options[OTHER] = "其他人物/作品角色"
@@ -424,6 +460,9 @@ class CoreNameDecider:
             error_prob = float((answers.get(f"Q{index}_error") or {}).get("noul") or 0.0)
             filler = float((answers.get(f"Q{index}_filler") or {}).get("noul") or 0.0)
             ordinary = float((answers.get(f"Q{index}_ordinary") or {}).get("noul") or 0.0)
+            reading_answer = answers.get(f"Q{index}_reading") or {}
+            reading_choice = str(reading_answer.get("choice") or "")
+            reading_conf = float(reading_answer.get("confidence") or 0.0)
             choice = str(identity.get("choice") or UNCERTAIN)
             confidence = float(identity.get("confidence") or 0.0)
             kind_choice = str(kind_answer.get("choice") or "")
@@ -447,6 +486,8 @@ class CoreNameDecider:
                             "contrast": contrast, "self_explain": explain,
                             "filler": filler, "discourse": discourse,
                             "ordinary": ordinary,
+                            "reading_choice": reading_choice,
+                            "reading_confidence": reading_conf,
                             "meta": meta, "tier": span.tier, "kind": span.kind})
         return CoreDecision(actions=actions, latency_ms=latency)
 
@@ -478,11 +519,16 @@ class CoreNameDecider:
             return "drop", f"filler-only sentence discourse={discourse:.2f}"
         if contrast >= 0.6 and identity == ORDINARY and confidence >= 0.5:
             return "drop", "contrast structure, ordinary word"
-        if span.proper:
+        if span.uses_kind_question:
             return CoreNameDecider._fuse_proper(
                 span, kind_choice, kind_conf, role, context_prob,
                 error_prob, meta, quote)
-        if identity in CORE_NAMES or identity == span.canonical:
+        span_entity = taxonomy.entity_of(span.canonical)
+        identity_matches = (
+            identity == span.canonical
+            or (identity in CORE_NAMES and taxonomy.entity_of(identity) == span_entity)
+        )
+        if identity_matches:
             if explain >= 0.6:
                 return "keep", f"speaker explains the name (explain={explain:.2f})"
             if confidence >= 0.55 and error_prob <= 0.45:
@@ -491,6 +537,10 @@ class CoreNameDecider:
                     and error_prob <= 0.5:
                 return "keep", "weak identity but strong role/context"
             return "uncertain", "low identity confidence"
+        if identity in CORE_NAMES and taxonomy.entity_of(identity) != span_entity:
+            if confidence >= 0.6:
+                return "drop", f"different core member ({identity}), not {span.canonical}"
+            return "uncertain", "different core member hypothesis weak"
         if identity == ORDINARY:
             if confidence >= 0.6 or error_prob >= 0.65:
                 return "drop", f"ordinary/asr-error conf={confidence:.2f}"

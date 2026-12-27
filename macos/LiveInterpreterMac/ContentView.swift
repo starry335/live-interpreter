@@ -203,6 +203,10 @@ private struct LiveDashboardView: View {
                     Label("实时字幕监视器", systemImage: "text.bubble")
                         .font(.headline)
                     Spacer()
+                    Toggle("同时显示日文", isOn: $controller.settings.overlay_show_source)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .onChange(of: controller.settings.overlay_show_source) { _, _ in controller.scheduleSave() }
                     Button("打开网页字幕") { controller.openSubtitleWebPage() }
                         .buttonStyle(.link)
                     Button("浏览器扩展目录") { controller.openExtensionFolder() }
@@ -234,9 +238,13 @@ private struct LiveDashboardView: View {
                         ScrollViewReader { proxy in
                             ScrollView {
                                 LazyVStack(alignment: .leading, spacing: 10) {
-                                    ForEach(controller.liveEvents) { ev in
+                                    let showSource = controller.settings.overlay_show_source || !controller.settings.translate_enabled
+                                    let visibleEvents = showSource
+                                        ? controller.liveEvents
+                                        : controller.liveEvents.filter { !$0.translated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                                    ForEach(visibleEvents) { ev in
                                         VStack(alignment: .leading, spacing: 4) {
-                                            if !ev.source.isEmpty {
+                                            if showSource && !ev.source.isEmpty {
                                                 Text(ev.source)
                                                     .font(.system(size: 13))
                                                     .foregroundStyle(.secondary)
@@ -781,7 +789,7 @@ private struct AppearanceView: View {
                         HStack(spacing: 16) {
                             Toggle("启用桌面透明字幕窗", isOn: $controller.settings.overlay_enabled)
                                 .onChange(of: controller.settings.overlay_enabled) { _, _ in controller.scheduleSave() }
-                            Toggle("同时显示日文原文（桌面模式）", isOn: $controller.settings.overlay_show_source)
+                            Toggle("同时显示日文原文", isOn: $controller.settings.overlay_show_source)
                                 .onChange(of: controller.settings.overlay_show_source) { _, _ in controller.scheduleSave() }
                             Spacer()
                             Button("恢复默认样式") { controller.resetAppearanceDefaults() }
@@ -793,6 +801,65 @@ private struct AppearanceView: View {
         }
     }
 
+    @ViewBuilder
+    private func outlinedPreviewLine(
+        _ text: String,
+        fontSize: Double,
+        isCurrent: Bool,
+        outlineFactor: Double
+    ) -> some View {
+        let isLight = selectedPreset.hex == "#FFEE55" || selectedPreset.hex == "#FFBBCC"
+        let isNormal = !selectedPreset.isGradient && selectedPreset.hex != "#FFFFFF" && !isLight
+        let themeW = max(1.0, fontSize * 0.0526) * outlineFactor
+        let rimW = max(0.5, fontSize * 0.0263) * outlineFactor
+        let totalR = themeW + rimW
+        let ringAngles: [Double] = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]
+        let font = Font.system(size: fontSize, weight: isCurrent ? .bold : .regular)
+
+        ZStack {
+            if outlineFactor > 0 {
+                ForEach(ringAngles, id: \.self) { deg in
+                    let rad = deg * .pi / 180.0
+                    Text(text)
+                        .font(font)
+                        .foregroundStyle(Color(hexString: "#08080C"))
+                        .offset(x: cos(rad) * totalR, y: sin(rad) * totalR)
+                }
+                if isNormal {
+                    ForEach(ringAngles, id: \.self) { deg in
+                        let rad = deg * .pi / 180.0
+                        Text(text)
+                            .font(font)
+                            .foregroundStyle(selectedPreset.swiftColor)
+                            .offset(x: cos(rad) * themeW, y: sin(rad) * themeW)
+                    }
+                }
+            }
+            if selectedPreset.isGradient {
+                Text(text)
+                    .font(font)
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: isCurrent
+                                ? [Color(hexString: "#FF7788"), Color(hexString: "#BB7DA3"), Color(hexString: "#0AAAF0")]
+                                : [Color(hexString: "#9E4A54"), Color(hexString: "#744D65"), Color(hexString: "#066995")],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+            } else {
+                Text(text)
+                    .font(font)
+                    .foregroundStyle(
+                        isLight
+                            ? selectedPreset.swiftColor.opacity(isCurrent ? 1.0 : 0.62)
+                            : Color.white.opacity(isCurrent ? 1.0 : 0.62)
+                    )
+            }
+        }
+        .shadow(color: .black.opacity(0.35), radius: 1, x: 2, y: 3)
+    }
+
     private var livePreviewStage: some View {
         let align: HorizontalAlignment = controller.appearance.caption_align == "left" ? .leading
             : (controller.appearance.caption_align == "right" ? .trailing : .center)
@@ -801,6 +868,7 @@ private struct AppearanceView: View {
         let previewFontSize = min(32.0, max(16.0, Double(controller.appearance.overlay_font_size) * 0.78))
         let bgOpacity = Double(controller.appearance.caption_opacity) / 100.0
         let corner: CGFloat = controller.appearance.caption_corners == "square" ? 0 : 12
+        let outlineFactor = max(0.0, min(2.5, Double(controller.appearance.outline_percent) / 100.0))
 
         return ZStack {
             // Subtle studio checkerboard backdrop to visualize alpha transparency
@@ -819,30 +887,18 @@ private struct AppearanceView: View {
                         .foregroundStyle(Color(white: 0.82))
                         .shadow(color: .black.opacity(0.85), radius: 2, x: 0, y: 1)
                 }
-                Text("上一句历史字幕会柔和压暗，方便区分最新内容")
-                    .font(.system(size: previewFontSize * 0.92))
-                    .foregroundStyle(Color.white.opacity(0.62))
-                    .shadow(color: .black.opacity(0.9), radius: 2, x: 0, y: 2)
-                Group {
-                    if selectedPreset.isGradient {
-                        Text("仲町阿拉蕾「大家今天也谢谢来看梦限大的直播！」")
-                            .font(.system(size: previewFontSize, weight: .bold))
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [Color(hexString: "#FF7788"), Color(hexString: "#BB7DA3"), Color(hexString: "#0AAAF0")],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                    } else {
-                        let isLight = selectedPreset.hex == "#FFEE55" || selectedPreset.hex == "#FFBBCC"
-                        Text("仲町阿拉蕾「大家今天也谢谢来看梦限大的直播！」")
-                            .font(.system(size: previewFontSize, weight: .bold))
-                            .foregroundStyle(isLight ? selectedPreset.swiftColor : .white)
-                    }
-                }
-                .shadow(color: selectedPreset.isGradient ? .black : (selectedPreset.hex == "#FFFFFF" ? .black : selectedPreset.swiftColor),
-                        radius: Double(controller.appearance.outline_percent) > 0 ? 3 : 0, x: 0, y: 1)
+                outlinedPreviewLine(
+                    "上一句历史字幕会柔和压暗，方便区分最新内容",
+                    fontSize: max(14.0, previewFontSize * 0.92),
+                    isCurrent: false,
+                    outlineFactor: outlineFactor
+                )
+                outlinedPreviewLine(
+                    "仲町阿拉蕾「大家今天也谢谢来看梦限大的直播！」",
+                    fontSize: previewFontSize,
+                    isCurrent: true,
+                    outlineFactor: outlineFactor
+                )
             }
             .multilineTextAlignment(textAlign)
             .padding(.horizontal, 18)

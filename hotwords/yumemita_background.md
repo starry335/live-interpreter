@@ -1,7 +1,7 @@
 # 梦限大MewType 背景知识（供 MT / Decision 使用）
 
 【背景】梦限大MewType（夢限大みゅーたいぷ/むげんだいみゅーたいぷ，Yumemita/ゆめみた）是 BanG Dream! 首支 VTuber 乐队，2023-11 出道，5 人=角色+演奏。
-【成员】Vo 仲町あられ（なかまち あられ/Nakamachi Arale；あられ/ちやん）；Gt 宮永ののか（みやなが ののか/Miyanaga Nonoka；ののちゃん）；Gt 峰月律（みねつき りつ/Minetsuki Ritsu；りっちゃん）；Key 藤都子（ふじ みやこ/Fuji Miyako；みやこ）；DJ&Mp 千石ユノ（せんごく ユノ/Sengoku Yuno；ゆのち）。
+【成员】Vo 仲町あられ（なかまち あられ/Nakamachi Arale；あられ/あめち/ちやん）；Gt 宮永ののか（みやなが ののか/Miyanaga Nonoka；ののちゃん）；Gt 峰月律（みねつき りつ/Minetsuki Ritsu；りっちゃん）；Key 藤都子（ふじ みやこ/Fuji Miyako；みやこ）；DJ&Mp 千石ユノ（せんごく ユノ/Sengoku Yuno；ゆのち）。
 【12乐队】Poppin'Party/Afterglow/Pastel*Palettes/Roselia/Hello, Happy World!/Morfonica/RAISE A SUILEN/MyGO!!!!!/Ave Mujica/梦限大MewType/millsage/一家Dumb Rock!。
 【直播】YouTube 为主：歌回/杂谈/游戏/料理/ASMR；多人联动少；B站官号发MV/动画。
 【设定】あられ父母称妈妈町/爸爸町；都子偶戏「丸君」。

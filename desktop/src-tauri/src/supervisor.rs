@@ -13,6 +13,115 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+#[cfg(windows)]
+mod win_job {
+    use std::ffi::c_void;
+    use std::mem::{size_of, zeroed};
+    use std::ptr::null_mut;
+
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
+    const PROCESS_SET_QUOTA: u32 = 0x0100;
+    const PROCESS_TERMINATE: u32 = 0x0001;
+
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    struct IoCounters {
+        read_operation_count: u64,
+        write_operation_count: u64,
+        other_operation_count: u64,
+        read_transfer_count: u64,
+        write_transfer_count: u64,
+        other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    struct JobObjectBasicLimitInformation {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    struct JobObjectExtendedLimitInformation {
+        basic_limit_information: JobObjectBasicLimitInformation,
+        io_info: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
+
+    extern "system" {
+        fn CreateJobObjectW(attrs: *mut c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(
+            job: *mut c_void,
+            info_class: i32,
+            info: *const c_void,
+            info_len: u32,
+        ) -> i32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    pub struct JobHandle(usize);
+
+    impl JobHandle {
+        pub fn attach(pid: u32) -> Option<Self> {
+            unsafe {
+                let job = CreateJobObjectW(null_mut(), null_mut());
+                if job.is_null() {
+                    return None;
+                }
+                let mut info: JobObjectExtendedLimitInformation = zeroed();
+                info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if SetInformationJobObject(
+                    job,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                    (&info as *const JobObjectExtendedLimitInformation).cast::<c_void>(),
+                    size_of::<JobObjectExtendedLimitInformation>() as u32,
+                ) == 0
+                {
+                    CloseHandle(job);
+                    return None;
+                }
+                let proc_handle = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+                if proc_handle.is_null() {
+                    CloseHandle(job);
+                    return None;
+                }
+                let ok = AssignProcessToJobObject(job, proc_handle);
+                CloseHandle(proc_handle);
+                if ok == 0 {
+                    CloseHandle(job);
+                    return None;
+                }
+                Some(Self(job as usize))
+            }
+        }
+    }
+
+    impl Drop for JobHandle {
+        fn drop(&mut self) {
+            if self.0 != 0 {
+                unsafe {
+                    CloseHandle(self.0 as *mut c_void);
+                }
+                self.0 = 0;
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SupervisorConnection {
     pub url: String,
@@ -25,6 +134,9 @@ pub struct SupervisorHandle {
     child: Child,
     port: u16,
     token: String,
+    stopped: bool,
+    #[cfg(windows)]
+    _job: Option<win_job::JobHandle>,
     pub connection: SupervisorConnection,
 }
 
@@ -63,10 +175,17 @@ impl SupervisorHandle {
             .spawn()
             .map_err(|e| format!("无法启动后台控制服务（{}）：{}", exe.display(), e))?;
 
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| "无法捕获后台控制服务输出流".to_string())?;
+        #[cfg(windows)]
+        let job = win_job::JobHandle::attach(child.id());
+
+        let stdout = match child.stdout.take() {
+            Some(s) => s,
+            None => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("无法捕获后台控制服务输出流".to_string());
+            }
+        };
 
         let (tx, rx) = mpsc::channel::<Result<(u16, String), String>>();
 
@@ -108,19 +227,34 @@ impl SupervisorHandle {
             }
         });
 
-        let (port, token_file) = rx
-            .recv_timeout(Duration::from_secs(20))
-            .map_err(|_| "等待后台控制服务启动超时（20s）".to_string())??;
+        let (port, token_file) = match rx.recv_timeout(Duration::from_secs(20)) {
+            Ok(Ok(pair)) => pair,
+            Ok(Err(msg)) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(msg);
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("等待后台控制服务启动超时（20s）".to_string());
+            }
+        };
 
         if port == 0 {
             let _ = child.kill();
+            let _ = child.wait();
             return Err("后台控制服务返回了无效端口 0".to_string());
         }
 
-        let token = std::fs::read_to_string(&token_file)
-            .map_err(|e| format!("无法读取会话令牌（{}）：{}", token_file, e))?
-            .trim()
-            .to_string();
+        let token = match std::fs::read_to_string(&token_file) {
+            Ok(s) => s.trim().to_string(),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("无法读取会话令牌（{}）：{}", token_file, e));
+            }
+        };
 
         let platform = if cfg!(target_os = "macos") {
             "darwin"
@@ -142,11 +276,18 @@ impl SupervisorHandle {
             child,
             port,
             token,
+            stopped: false,
+            #[cfg(windows)]
+            _job: job,
             connection,
         })
     }
 
     pub fn shutdown(&mut self) {
+        if self.stopped {
+            return;
+        }
+        self.stopped = true;
         // 1. Politely ask supervisor to stop any active live session, preview overlay, and exit.
         let addr: SocketAddr = ([127, 0, 0, 1], self.port).into();
         if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(800)) {
@@ -265,12 +406,14 @@ fn resolve_backend_command() -> Result<(PathBuf, Vec<String>, PathBuf), String> 
         .or_else(|| std::env::current_dir().ok().and_then(|d| find_repo_root(&d)));
 
     if let Some(root) = repo_root {
-        let dist_frozen = root
-            .join("dist")
-            .join("LiveInterpreterBackend")
-            .join(bin_name);
-        if dist_frozen.is_file() {
-            return Ok((dist_frozen, vec![], root));
+        if !cfg!(debug_assertions) {
+            let dist_frozen = root
+                .join("dist")
+                .join("LiveInterpreterBackend")
+                .join(bin_name);
+            if dist_frozen.is_file() {
+                return Ok((dist_frozen, vec![], root));
+            }
         }
 
         let script = root.join("live_interpreter_backend.py");

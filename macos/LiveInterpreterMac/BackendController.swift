@@ -4,7 +4,7 @@ import Foundation
 
 @MainActor
 final class BackendController: ObservableObject {
-    static let appVersion = "0.8.1"
+    static let appVersion = "0.9.1"
     static let loopbackLabel = "默认电脑声音 (macOS 系统音频)"
     static let loopbackDevice = "__wasapi_loopback__"
     static let browserLabel = "Chrome/Edge 当前标签页 (浏览器扩展)"
@@ -1344,7 +1344,7 @@ final class BackendController: ObservableObject {
         settings.overlay_font = "苹方（推荐）"
         settings.overlay_font_size = "32"
         settings.overlay_hold_seconds = "8"
-        settings.overlay_show_source = false
+        settings.overlay_show_source = true
         scheduleSave()
         appendLog("已恢复默认字幕外观。")
     }

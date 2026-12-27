@@ -28,7 +28,16 @@ term belongs to is defined exactly once.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import threading
+import time
 from typing import Dict, Iterable, List, Optional, Tuple
+
+ENV_PATH = "LIVEINTERPRETER_HOTWORD_TAXONOMY"
+CUSTOM_FILENAME = "hotword_taxonomy_custom.json"
+CUSTOM_SCHEMA = "hotword-taxonomy/v1"
 
 # Relationship tiers.
 TIER_CORE = 1
@@ -97,6 +106,7 @@ class TermProfile:
     group: str = DEFAULT_GROUP
     note: str = ""
     entity: str = ""
+    custom: bool = False
 
     @property
     def tier_label(self) -> str:
@@ -111,8 +121,14 @@ class TermProfile:
         return self.entity or ""
 
     def as_dict(self) -> Dict[str, object]:
-        return {"tier": self.tier, "kind": self.kind, "group": self.group,
-                "entity": self.entity_id}
+        return {
+            "tier": self.tier,
+            "kind": self.kind,
+            "group": self.group,
+            "note": self.note,
+            "entity": self.entity_id,
+            "custom": self.custom,
+        }
 
 
 def _person(tier: int, group: str, note: str = "", entity: str = "") -> TermProfile:
@@ -363,11 +379,251 @@ ENTITY_ALIASES: Dict[str, str] = {
     "にゃむ": "nyamu",
     "Haro Hapi": "harohapi", "HaroHapi": "harohapi",
     "Hello Happy World": "harohapi", "Hello,Happy World!": "harohapi",
+    "Hello, Happy World!": "harohapi",
     "Popipa": "popipa", "Poppin Party": "popipa", "PoppinParty": "popipa",
+    "Poppin'Party": "popipa",
     "PasuPare": "pastel", "Pasupare": "pastel",
     "Pastel Palettes": "pastel", "PastelPalettes": "pastel",
-    "RAS": "ras", "Raise A Suilen": "ras",
+    "Pastel*Palettes": "pastel",
+    "RAS": "ras", "Raise A Suilen": "ras", "RAISE A SUILEN": "ras",
+    "BanG Dream!": "BanG Dream", "一家Dumb Rock!": "ikka",
 }
+
+
+def _strip_decorative_punct(text: str) -> str:
+    """Normalize decorative punctuation (!, ！, *, ', ∞, ,) to match stripped targets."""
+    cleaned = text
+    for ch in ("!", "！", "*", "'", "’", "∞", ","):
+        cleaned = cleaned.replace(ch, " ")
+    return " ".join(cleaned.split())
+
+
+# -- custom runtime taxonomy (user-added hotwords) ---------------------------
+_CUSTOM_LOCK = threading.RLock()
+_CUSTOM_CACHE_PATH: Optional[str] = None
+_CUSTOM_CACHE_KEY: Tuple[object, ...] = ()
+_CUSTOM_TARGETS: Dict[str, TermProfile] = {}
+_CUSTOM_SOURCES: Dict[str, TermProfile] = {}
+_CUSTOM_ENTITIES: Dict[str, str] = {}
+_CUSTOM_PATH_OVERRIDE: Optional[Path] = None
+
+
+def custom_path_from_env() -> Optional[Path]:
+    if _CUSTOM_PATH_OVERRIDE is not None:
+        return _CUSTOM_PATH_OVERRIDE
+    raw = os.environ.get(ENV_PATH, "").strip()
+    return Path(raw).expanduser() if raw else None
+
+
+def set_custom_path(path: Optional[Path]) -> None:
+    """Override custom taxonomy path (primarily for tests & supervisor)."""
+    global _CUSTOM_PATH_OVERRIDE, _CUSTOM_CACHE_KEY
+    with _CUSTOM_LOCK:
+        _CUSTOM_PATH_OVERRIDE = Path(path) if path is not None else None
+        _CUSTOM_CACHE_KEY = ()
+        _refresh_custom_locked(force=True)
+
+
+def _normalize_profile_entry(raw: object, default_entity: str = "") -> Optional[TermProfile]:
+    if not isinstance(raw, dict):
+        return None
+    try:
+        tier = int(raw.get("tier", TIER_DISTANT))
+    except (TypeError, ValueError):
+        tier = TIER_DISTANT
+    if tier not in TIERS:
+        tier = TIER_DISTANT
+    kind = str(raw.get("kind") or KIND_UNKNOWN).strip().lower()
+    if kind not in KINDS:
+        kind = KIND_UNKNOWN
+    group = str(raw.get("group") or GROUP_BY_TIER.get(tier, DEFAULT_GROUP)).strip()
+    if group not in {"mewtype", "bangdream", "family"}:
+        group = GROUP_BY_TIER.get(tier, DEFAULT_GROUP)
+    note = str(raw.get("note") or "").strip()[:160]
+    entity = str(raw.get("entity") or default_entity or "").strip()[:64]
+    return TermProfile(tier=tier, kind=kind, group=group, note=note, entity=entity, custom=True)
+
+
+def load_custom(path: Optional[Path]) -> Dict[str, Dict[str, TermProfile]]:
+    """Read custom taxonomy JSON without raising on missing/corrupt files."""
+    targets: Dict[str, TermProfile] = {}
+    sources: Dict[str, TermProfile] = {}
+    if path is None:
+        return {"targets": targets, "sources": sources}
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"targets": targets, "sources": sources}
+    if not isinstance(raw, dict):
+        return {"targets": targets, "sources": sources}
+    for name, entry in (raw.get("targets") or {}).items():
+        clean = str(name or "").strip()
+        if not clean:
+            continue
+        prof = _normalize_profile_entry(entry, default_entity=clean)
+        if prof is not None:
+            targets[clean] = prof
+    for name, entry in (raw.get("sources") or {}).items():
+        clean = str(name or "").strip()
+        if not clean:
+            continue
+        prof = _normalize_profile_entry(entry, default_entity=clean)
+        if prof is not None:
+            sources[clean] = prof
+    return {"targets": targets, "sources": sources}
+
+
+def save_custom(path: Path, data: Dict[str, object]) -> Dict[str, object]:
+    """Atomically write custom taxonomy JSON (Windows sharing-violation safe)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    clean_targets: Dict[str, Dict[str, object]] = {}
+    for name, entry in (data.get("targets") or {}).items() if isinstance(data.get("targets"), dict) else ():
+        clean = str(name or "").strip()
+        if not clean:
+            continue
+        prof = entry if isinstance(entry, TermProfile) else _normalize_profile_entry(entry, default_entity=clean)
+        if prof is not None:
+            clean_targets[clean] = {
+                "tier": prof.tier,
+                "kind": prof.kind,
+                "group": prof.group,
+                "note": prof.note,
+                "entity": prof.entity_id or clean,
+            }
+    clean_sources: Dict[str, Dict[str, object]] = {}
+    for name, entry in (data.get("sources") or {}).items() if isinstance(data.get("sources"), dict) else ():
+        clean = str(name or "").strip()
+        if not clean:
+            continue
+        prof = entry if isinstance(entry, TermProfile) else _normalize_profile_entry(entry, default_entity=clean)
+        if prof is not None:
+            clean_sources[clean] = {
+                "tier": prof.tier,
+                "kind": prof.kind,
+                "group": prof.group,
+                "note": prof.note,
+                "entity": prof.entity_id or clean,
+            }
+    doc = {
+        "schema": CUSTOM_SCHEMA,
+        "targets": clean_targets,
+        "sources": clean_sources,
+    }
+    payload = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp")
+    try:
+        tmp.write_text(payload, encoding="utf-8")
+        last_err: Optional[OSError] = None
+        for attempt in range(6):
+            try:
+                os.replace(tmp, path)
+                last_err = None
+                break
+            except OSError as exc:
+                last_err = exc
+                time.sleep(0.015 * (attempt + 1))
+        if last_err is not None:
+            raise last_err
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+    # Refresh in-process cache immediately if this is the active file.
+    with _CUSTOM_LOCK:
+        active = custom_path_from_env()
+        if active is not None:
+            try:
+                if active.resolve() == path.resolve():
+                    _refresh_custom_locked(force=True)
+            except OSError:
+                _refresh_custom_locked(force=True)
+    return doc
+
+
+def merge_custom_entries(path: Path, entries: Iterable[Dict[str, object]]) -> Dict[str, object]:
+    """Upsert custom target/source taxonomy records into ``path``."""
+    existing = load_custom(path)
+    targets: Dict[str, object] = {k: v for k, v in existing["targets"].items()}
+    sources: Dict[str, object] = {k: v for k, v in existing["sources"].items()}
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        target = str(item.get("target") or "").strip()
+        source = str(item.get("source") or "").strip()
+        prof = _normalize_profile_entry(item, default_entity=target or source)
+        if prof is None:
+            continue
+        if target:
+            targets[target] = prof
+        if source and not target:
+            sources[source] = prof
+    return save_custom(path, {"targets": targets, "sources": sources})
+
+
+def _refresh_custom_locked(force: bool = False) -> None:
+    global _CUSTOM_CACHE_PATH, _CUSTOM_CACHE_KEY, _CUSTOM_TARGETS, _CUSTOM_SOURCES, _CUSTOM_ENTITIES
+    path = custom_path_from_env()
+    path_str = str(path) if path is not None else None
+    if path is None:
+        if _CUSTOM_TARGETS or _CUSTOM_SOURCES or _CUSTOM_CACHE_PATH is not None:
+            _CUSTOM_CACHE_PATH = None
+            _CUSTOM_CACHE_KEY = ()
+            _CUSTOM_TARGETS = {}
+            _CUSTOM_SOURCES = {}
+            _CUSTOM_ENTITIES = {}
+        return
+    try:
+        st = path.stat()
+        key: Tuple[object, ...] = (path_str, st.st_mtime_ns, st.st_size, st.st_ino)
+    except FileNotFoundError:
+        if _CUSTOM_TARGETS or _CUSTOM_SOURCES or _CUSTOM_CACHE_PATH != path_str:
+            _CUSTOM_CACHE_PATH = path_str
+            _CUSTOM_CACHE_KEY = ()
+            _CUSTOM_TARGETS = {}
+            _CUSTOM_SOURCES = {}
+            _CUSTOM_ENTITIES = {}
+        return
+    except OSError:
+        return
+    if not force and key == _CUSTOM_CACHE_KEY:
+        return
+    loaded = load_custom(path)
+    _CUSTOM_CACHE_PATH = path_str
+    _CUSTOM_CACHE_KEY = key
+    _CUSTOM_TARGETS = loaded["targets"]
+    _CUSTOM_SOURCES = loaded["sources"]
+    _CUSTOM_ENTITIES = {
+        name: prof.entity_id
+        for name, prof in _CUSTOM_TARGETS.items()
+        if prof.entity_id
+    }
+
+
+def _get_custom() -> Tuple[Dict[str, TermProfile], Dict[str, TermProfile], Dict[str, str]]:
+    with _CUSTOM_LOCK:
+        _refresh_custom_locked()
+        return _CUSTOM_TARGETS, _CUSTOM_SOURCES, _CUSTOM_ENTITIES
+
+
+def is_custom_target(target: str) -> bool:
+    text = str(target or "").strip()
+    if not text:
+        return False
+    custom_targets, _, _ = _get_custom()
+    if text in custom_targets:
+        return True
+    for suffix in ("桑", "酱"):
+        if text.endswith(suffix) and text[:-len(suffix)] in custom_targets:
+            return True
+    return False
+
+
+def custom_targets_snapshot() -> Dict[str, TermProfile]:
+    custom_targets, _, _ = _get_custom()
+    return dict(custom_targets)
 
 
 def entity_of(target: str) -> str:
@@ -377,13 +633,26 @@ def entity_of(target: str) -> str:
     Dynamic honorific forms (都子酱/素世桑) resolve to their base target.
     """
     text = str(target or "").strip()
+    _, _, custom_entities = _get_custom()
+    if text in custom_entities:
+        return custom_entities[text]
     if text in TARGET_ENTITY:
         return TARGET_ENTITY[text]
     if text in ENTITY_ALIASES:
         return ENTITY_ALIASES[text]
+    normalized = _strip_decorative_punct(text)
+    if normalized != text:
+        if normalized in custom_entities:
+            return custom_entities[normalized]
+        if normalized in TARGET_ENTITY:
+            return TARGET_ENTITY[normalized]
+        if normalized in ENTITY_ALIASES:
+            return ENTITY_ALIASES[normalized]
     for suffix in ("桑", "酱"):
         if text.endswith(suffix):
             base = text[:-len(suffix)]
+            if base in custom_entities:
+                return custom_entities[base]
             if base in TARGET_ENTITY:
                 return TARGET_ENTITY[base]
             if base in ENTITY_ALIASES:
@@ -392,25 +661,32 @@ def entity_of(target: str) -> str:
 
 
 def profile_for(target: str) -> TermProfile:
-    """Profile of a canonical target; unknown targets stay in the base group."""
+    """Profile of a canonical target; checks custom taxonomy first, then built-in."""
     text = str(target or "").strip()
-    profile = TARGETS.get(text)
+    custom_targets, _, _ = _get_custom()
+    profile = custom_targets.get(text) or TARGETS.get(text)
+    if profile is None:
+        normalized = _strip_decorative_punct(text)
+        if normalized != text:
+            profile = custom_targets.get(normalized) or TARGETS.get(normalized)
     if profile is None:
         for suffix in ("桑", "酱"):
             if text.endswith(suffix):
-                base = TARGETS.get(text[:-len(suffix)])
+                base = custom_targets.get(text[:-len(suffix)]) or TARGETS.get(text[:-len(suffix)])
                 if base is not None:
                     return TermProfile(base.tier, base.kind, base.group,
-                                       base.note, entity_of(text))
-        return TermProfile(TIER_CORE, KIND_UNKNOWN, DEFAULT_GROUP, "", text)
+                                       base.note, entity_of(text), custom=base.custom)
+        return TermProfile(TIER_CORE, KIND_UNKNOWN, DEFAULT_GROUP, "", entity_of(text), custom=False)
     if profile.entity:
         return profile
     return TermProfile(profile.tier, profile.kind, profile.group, profile.note,
-                       entity_of(text))
+                       entity_of(text), custom=profile.custom)
 
 
 def profile_for_source(source: str) -> Optional[TermProfile]:
-    return SOURCE_OVERRIDES.get(str(source or "").strip())
+    text = str(source or "").strip()
+    _, custom_sources, _ = _get_custom()
+    return custom_sources.get(text) or SOURCE_OVERRIDES.get(text)
 
 
 def tier_of(target: str) -> int:

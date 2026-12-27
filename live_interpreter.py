@@ -1127,26 +1127,74 @@ def make_handler(
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             appearance = appearance_state.refresh()
+            fallback_color = getattr(overlay_args, "overlay_color", "#FFFFFF")
+            fallback_style = getattr(overlay_args, "overlay_style", "solid")
+            fallback_font = getattr(overlay_args, "overlay_font", "")
+            fallback_font_size = max(15, getattr(overlay_args, "overlay_font_size", 32))
+            fallback_hold_seconds = getattr(overlay_args, "overlay_hold_seconds", 8)
+            fallback_show_source = bool(getattr(overlay_args, "overlay_show_source", True))
             if path == "/overlay-state":
+                resolved = overlay_style.resolve_overlay_appearance(
+                    appearance,
+                    explicit_keys=appearance_state.explicit_keys,
+                    fallback_color=fallback_color,
+                    fallback_style=fallback_style,
+                    fallback_font=fallback_font,
+                    fallback_font_size=fallback_font_size,
+                    fallback_hold_seconds=fallback_hold_seconds,
+                    fallback_show_source=fallback_show_source,
+                    default_opacity=0,
+                )
                 snapshot = state.snapshot()
+                now = float(snapshot["monotonic_now"])
                 text, source = compose_live_subtitles(
                     snapshot["events"], getattr(overlay_args, "overlay_live_events", 3),
                     getattr(overlay_args, "overlay_live_max_events", 6),
-                    getattr(overlay_args, "overlay_hold_seconds", 8),
-                    getattr(overlay_args, "overlay_live_max_chars", 360), now=float(snapshot["monotonic_now"]),
+                    int(resolved["hold_seconds"]),
+                    getattr(overlay_args, "overlay_live_max_chars", 360), now=now,
                 )
-                theme = overlay_style.normalize(getattr(overlay_args, "overlay_color", "#FFFFFF"))
-                style = overlay_style.color_style(theme)
-                light = style in {"light", "default"}
-                gradient = getattr(overlay_args, "overlay_style", "solid") == "gradient"
-                body = json.dumps({"text": text,
-                    "source": source if getattr(overlay_args, "overlay_show_source", False) else "",
-                    "font_size": max(15, getattr(overlay_args, "overlay_font_size", 32)),
-                    "color": "#FFFFFF" if style in {"normal", "default"} else theme,
-                    "stroke": overlay_style.DARK_RIM if light else theme,
-                    "style": style,
-                    "gradient": gradient,
-                    "appearance": appearance}, ensure_ascii=False).encode("utf-8")
+                allow_source = str(getattr(overlay_args, "translation_engine", "qwen") or "qwen") == "none"
+                unit_rows = max(1, int(getattr(overlay_args, "overlay_rows", 4)))
+                hold_secs = int(resolved["hold_seconds"])
+                unit_objs = compose_live_units(
+                    snapshot["events"], unit_rows, hold_secs,
+                    getattr(overlay_args, "overlay_live_max_chars", 360), now=now,
+                    merge_short_chars=int(getattr(overlay_args, "overlay_merge_short_chars", 4)),
+                    pending_dots=False, allow_source=allow_source,
+                )
+                # Cap /overlay units to recent rows and drop expired finals so
+                # OBS Browser Sources never accumulate up to 20 stale sentences.
+                active_units = [
+                    u for u in unit_objs
+                    if str(u.get("text") or "").strip()
+                    and (not bool(u.get("final")) or hold_secs <= 0
+                         or u.get("finalized_at") is None
+                         or (now - float(u.get("finalized_at"))) <= hold_secs)
+                ]
+                if not active_units and not text:
+                    units = []
+                else:
+                    units = [str(u.get("text") or "") for u in active_units[-unit_rows:]]
+                body = json.dumps({
+                    "text": text,
+                    "units": units,
+                    "source": source if bool(resolved["show_source"]) else "",
+                    "font": resolved["font"],
+                    "font_size": resolved["font_size"],
+                    "color": resolved["color"],
+                    "history_color": resolved["history_color"],
+                    "history_gradient": resolved["history_gradient"],
+                    "history_transparency": resolved["history_transparency"],
+                    "stroke": resolved["stroke"],
+                    "outer_rim": resolved["outer_rim"],
+                    "style": resolved["style"],
+                    "gradient": resolved["gradient"],
+                    "custom_outline": resolved["custom_outline"],
+                    "has_accent": resolved["has_accent"],
+                    "outer_stroke_width": resolved["outer_stroke_width"],
+                    "accent_stroke_width": resolved["accent_stroke_width"],
+                    "appearance": resolved,
+                }, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
@@ -1155,15 +1203,27 @@ def make_handler(
                 self.wfile.write(body)
                 return
             if self.path.startswith("/events"):
+                resolved = overlay_style.resolve_overlay_appearance(
+                    appearance,
+                    explicit_keys=appearance_state.explicit_keys,
+                    fallback_color=fallback_color,
+                    fallback_style=fallback_style,
+                    fallback_font=fallback_font,
+                    fallback_font_size=fallback_font_size,
+                    fallback_hold_seconds=fallback_hold_seconds,
+                    fallback_show_source=fallback_show_source,
+                    default_opacity=None,
+                )
                 snapshot = state.snapshot()
                 snapshot["visual_enabled"] = bool(browser_visual and browser_visual.enabled)
                 snapshot["browser_audio_enabled"] = bool(
                     overlay_args is not None
                     and getattr(overlay_args, "audio_device", "") == BROWSER_DEVICE)
-                snapshot["appearance"] = appearance
+                snapshot["appearance"] = resolved
                 body = json.dumps(snapshot, ensure_ascii=False).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -1177,7 +1237,7 @@ def make_handler(
             self.wfile.write(body)
 
         def do_POST(self) -> None:  # noqa: N802
-            if self.headers.get("X-Live-Interpreter") != "edge-extension":
+            if self.headers.get("X-Live-Interpreter") not in {"edge-extension", "session-supervisor"}:
                 self.respond(403)
                 return
             if self.path == "/audio/start":
@@ -1238,68 +1298,173 @@ TRANSPARENT_OVERLAY_PAGE = r"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>Live Interpreter Transparent Subtitles</title>
 <style>
 html,body { margin:0; width:100%; height:100%; overflow:hidden; background:transparent !important; }
-body { color:white; font-family:"Microsoft YaHei UI","Segoe UI",sans-serif; }
-main { position:absolute; left:20px; right:20px; bottom:20px; }
-#translation,#source { white-space:pre-wrap; overflow-wrap:anywhere;
-  text-shadow:-1px -1px 1px #000,1px -1px 1px #000,-1px 1px 1px #000,1px 1px 1px #000; }
-#translation { font-size:32px; font-weight:700; line-height:1.35; paint-order:stroke fill; }
-#source { font-size:20px; color:#d0d0d0; line-height:1.35; margin-bottom:12px; }
+body { color:#FFFFFF; font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Hiragino Sans GB","Segoe UI",sans-serif; }
+main { position:absolute; left:16px; right:16px; bottom:16px; box-sizing:border-box; text-align:var(--li-align,center); }
+.subtitles { display:inline-block; vertical-align:bottom; max-width:100%; box-sizing:border-box;
+  text-align:var(--li-align,center); padding:4px 8px; border-radius:var(--li-radius,12px); }
+.subtitles:not(.has-text) { display:none; }
+.subtitles.has-text.has-bg { background-color:var(--li-bg,transparent); padding:10px 18px; }
+.subtitles.by-line.has-text.has-bg { background-color:transparent; padding:4px 8px; }
+.caption-content { font-family:var(--li-font,"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif);
+  width:var(--li-layout-width,100%); margin-left:var(--li-layout-left,0%);
+  transform:scaleX(var(--li-scale,1)); transform-origin:var(--li-origin,center);
+  letter-spacing:var(--li-spacing,0px); }
+#source { font-size:var(--li-source-size,20px); color:var(--li-source-color,#D0D0D0); line-height:1.38;
+  margin-bottom:10px; white-space:pre-wrap; overflow-wrap:anywhere;
+  text-shadow:-1px -1px 1px #08080C,1px -1px 1px #08080C,-1px 1px 1px #08080C,1px 1px 1px #08080C,0 2px 4px rgba(0,0,0,.65); }
 #source:empty { display:none; }
-</style></head><body><main><div id="source"></div><div id="translation"></div></main>
+#translation { display:flex; flex-direction:column; gap:6px; }
+.line { display:grid; color:var(--li-history,#9E9E9E); font-size:var(--li-font-size,32px);
+  font-weight:400; line-height:1.38; white-space:pre-wrap; overflow-wrap:anywhere; }
+.line.current { color:var(--li-color,#FFFFFF); font-weight:700; }
+.line-bg-layer, .line-ink-stack { grid-area:1 / 1; min-width:0; }
+.line-ink-stack { display:grid; }
+.line:not(.current) .line-ink-stack { opacity:var(--li-history-opacity,1); }
+.paint-layer { grid-area:1 / 1; min-width:0; }
+/* 3-layer stack (outer dark rim -> optional member outline -> crisp fill) matches
+   native Windows GDI+ and macOS CoreGraphics without depending on paint-order. */
+.paint-layer.rim-layer .ink { color:transparent; -webkit-text-stroke:var(--li-rim,0px transparent);
+  text-shadow:var(--li-shadow,2px 3px 0 rgba(0,0,0,.33)); }
+.paint-layer.accent-layer .ink { color:transparent; -webkit-text-stroke:var(--li-accent,0px transparent); }
+.paint-layer.fill-layer .ink { -webkit-text-stroke:0 transparent; }
+.subtitles.by-line.has-bg .line-bg-layer .ink,
+.subtitles.by-line.has-bg .paint-layer .ink { border-radius:var(--li-line-radius,8px); padding:2px 10px;
+  -webkit-box-decoration-break:clone; box-decoration-break:clone; }
+.subtitles.by-line.has-bg .line-bg-layer .ink { background:var(--li-bg,transparent); color:transparent; }
+.subtitles.by-line.has-bg .paint-layer .ink { background:transparent; }
+.subtitles.square, .subtitles.square .line-bg-layer .ink, .subtitles.square .paint-layer .ink { border-radius:0; }
+.line.current.use-gradient .fill-layer .glyph {
+  background:linear-gradient(180deg,#FF7788 0%,#FF7788 30%,#BB7DA3 50%,#0AAAF0 100%);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+  -webkit-box-decoration-break:clone; box-decoration-break:clone; }
+.line:not(.current).use-gradient .fill-layer .glyph {
+  background:linear-gradient(180deg,#9E4A54 0%,#9E4A54 30%,#744D65 50%,#066995 100%);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+  -webkit-box-decoration-break:clone; box-decoration-break:clone; }
+</style></head><body><main id="stage"><div class="subtitles" id="subtitles"><div class="caption-content" id="content"><div id="source"></div><div id="translation"></div></div></div></main>
 <script>
-const translation=document.getElementById('translation'), source=document.getElementById('source');
+const stage=document.getElementById('stage'), subtitles=document.getElementById('subtitles'), translation=document.getElementById('translation'), source=document.getElementById('source');
+let lastFrame='';
+function buildLine(text, isCurrent, useAccent, useGradient, separateBg) {
+  const line=document.createElement('div');
+  line.className=(isCurrent?'line current':'line')+(useGradient?' use-gradient':'');
+  if (separateBg) {
+    const bgLayer=document.createElement('div');
+    bgLayer.className='line-bg-layer';
+    bgLayer.setAttribute('aria-hidden','true');
+    const bgInk=document.createElement('span');
+    bgInk.className='ink';
+    bgInk.textContent=text;
+    bgLayer.appendChild(bgInk);
+    line.appendChild(bgLayer);
+  }
+  const stack=document.createElement('div');
+  stack.className='line-ink-stack';
+  const roles=useAccent?['rim-layer','accent-layer','fill-layer']:['rim-layer','fill-layer'];
+  for (const role of roles) {
+    const layer=document.createElement('div');
+    layer.className='paint-layer '+role;
+    if (role!=='fill-layer') layer.setAttribute('aria-hidden','true');
+    const ink=document.createElement('span');
+    ink.className='ink';
+    if (role==='fill-layer') {
+      const glyph=document.createElement('span');
+      glyph.className='glyph';
+      glyph.textContent=text;
+      ink.appendChild(glyph);
+    } else {
+      ink.textContent=text;
+    }
+    layer.appendChild(ink);
+    stack.appendChild(layer);
+  }
+  line.appendChild(stack);
+  return line;
+}
 async function refresh() {
   try {
     const response=await fetch('/overlay-state',{cache:'no-store'});
     if (!response.ok) throw new Error('disconnected');
-    const data=await response.json();
-    translation.textContent=data.text || ''; source.textContent=data.source || '';
-    translation.style.fontSize=data.font_size+'px'; source.style.fontSize=Math.max(13,data.font_size*0.65)+'px';
+    const frame=await response.text();
+    if (frame === lastFrame) return;
+    lastFrame=frame;
+    const data=JSON.parse(frame);
     const a=data.appearance || {};
-    if (a.caption_align) document.querySelector('main').style.textAlign=a.caption_align;
-    if (a.caption_ink) translation.style.color=a.caption_ink;
-    if (a.overlay_font || a.font) translation.style.fontFamily=JSON.stringify(a.overlay_font || a.font);
-    if (a.caption_spacing) translation.style.letterSpacing=(Number(a.caption_spacing)||0)+'px';
-    if (a.caption_width) {
-      const scale=Math.max(.5,Math.min(1.8,(Number(a.caption_width)||100)/100));
-      translation.style.width=(100/scale)+'%';
-      translation.style.transform='scaleX('+scale+')';
-      translation.style.transformOrigin='center';
+    const fontSize=Math.max(15, Number(data.font_size || a.overlay_font_size || 32));
+    const factor=Math.max(0, Math.min(2.5, Number(a.outline_percent ?? 100) / 100));
+    const themeW=Math.max(1, fontSize * 0.0526);
+    const rimW=Math.max(0.5, fontSize * 0.0263);
+    const gradientCurrent=Boolean(data.gradient) && !a.caption_ink;
+    const gradientHistory=typeof data.history_gradient==='boolean' ? data.history_gradient : (Boolean(data.gradient) && !a.history_ink);
+    const customOutline=Boolean(data.custom_outline || a.outline_color);
+    const hasAccent=typeof data.has_accent==='boolean' ? data.has_accent : (data.style==='normal' && !data.gradient && !customOutline);
+    const outerRim=data.outer_rim || (customOutline ? (a.outline_color || data.stroke) : '#08080C') || '#08080C';
+    const accentColor=data.stroke || a.overlay_color || outerRim;
+    const outerStrokePx=typeof data.outer_stroke_width==='number' ? data.outer_stroke_width : (2 * (themeW + rimW) * factor);
+    const accentStrokePx=typeof data.accent_stroke_width==='number' ? data.accent_stroke_width : (hasAccent ? 2 * themeW * factor : 0);
+    const fillColor=a.caption_ink || data.color || '#FFFFFF';
+    const historyColor=a.history_ink || data.history_color || '#9E9E9E';
+    const historyOpacity=Math.max(0, Math.min(1, 1 - Number(data.history_transparency ?? a.history_transparency ?? 0) / 100));
+    const bgHex=/^#[0-9a-f]{6}$/i.test(a.caption_background||'') ? a.caption_background : '#1A1A1E';
+    const opacity=Math.max(0, Math.min(100, Number(a.caption_opacity ?? 0)));
+    const bgRgba=opacity>0 ? (bgHex + Math.round(opacity * 2.55).toString(16).padStart(2,'0')) : 'transparent';
+    const align=a.caption_align || 'center';
+    const corners=a.caption_corners==='square' ? 'square' : 'round';
+    const presentation=a.caption_presentation==='lines' ? 'lines' : 'card';
+    const separateBg=opacity > 0 && presentation === 'lines';
+    const scale=Math.max(0.5, Math.min(1.8, (Number(a.caption_width) || 100) / 100));
+    const spacing=(Number(a.caption_spacing) || 0) / scale;
+    const fontName=data.font || a.overlay_font || a.font || '';
+    const rawUnits=Array.isArray(data.units) && data.units.length ? data.units.filter(Boolean) : (data.text || '').split(/\r?\n/).filter(Boolean);
+    const rawSource=data.source || '';
+    const useAccent=hasAccent && accentStrokePx > 0;
+
+    stage.style.setProperty('--li-align', align);
+    subtitles.style.setProperty('--li-font-size', fontSize+'px');
+    subtitles.style.setProperty('--li-source-size', Math.max(13, Math.round(fontSize*0.65))+'px');
+    subtitles.style.setProperty('--li-align', align);
+    subtitles.style.setProperty('--li-origin', align);
+    subtitles.style.setProperty('--li-bg', bgRgba);
+    subtitles.style.setProperty('--li-radius', corners==='square'?'0':'12px');
+    subtitles.style.setProperty('--li-line-radius', corners==='square'?'0':'8px');
+    subtitles.style.setProperty('--li-layout-width', (100/scale)+'%');
+    const layoutLeft = align === 'left' ? '0%' : (align === 'right' ? (100 - 100/scale)+'%' : ((100 - 100/scale)/2)+'%');
+    subtitles.style.setProperty('--li-layout-left', layoutLeft);
+    subtitles.style.setProperty('--li-scale', String(scale));
+    subtitles.style.setProperty('--li-spacing', spacing.toFixed(2)+'px');
+    subtitles.style.setProperty('--li-color', fillColor);
+    subtitles.style.setProperty('--li-history', historyColor);
+    subtitles.style.setProperty('--li-history-opacity', historyOpacity.toFixed(3));
+    subtitles.style.setProperty('--li-source-color', a.caption_ink ? historyColor : '#D0D0D0');
+    subtitles.style.setProperty('--li-rim', outerStrokePx > 0 ? (outerStrokePx.toFixed(2)+'px '+outerRim) : '0px transparent');
+    subtitles.style.setProperty('--li-accent', useAccent ? (accentStrokePx.toFixed(2)+'px '+accentColor) : '0px transparent');
+    subtitles.style.setProperty('--li-shadow', '2px 3px 0 rgba(0,0,0,.33)');
+    if (fontName) {
+      subtitles.style.setProperty('--li-font', JSON.stringify(fontName)+',"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif');
     }
-    if (a.caption_background) {
-      const opacity=Math.max(0,Math.min(100,Number(a.caption_opacity)||0));
-      const bg=a.caption_background + Math.round(opacity*2.55).toString(16).padStart(2,'0');
-      translation.style.background=opacity>0?bg:'transparent';
-      translation.style.borderRadius=a.caption_corners==='square'?'0':'12px';
-      translation.style.padding=opacity>0?'10px 18px':'0';
-    }
-    const colour=data.color || '#FFFFFF';
-    const stroke=data.stroke || '#FFFFFF';
-    const outline=Math.max(1,data.font_size*0.0526);
-    if (data.gradient) {
-      // Repeat the band colour on every line box: pink top, azure bottom.
-      translation.style.display='inline';
-      translation.style.boxDecorationBreak='clone';
-      translation.style.webkitBoxDecorationBreak='clone';
-      translation.style.background='linear-gradient(180deg,#FF7788 0%,#FF7788 30%,#BB7DA3 50%,#0AAAF0 100%)';
-      translation.style.webkitBackgroundClip='text';
-      translation.style.backgroundClip='text';
-      translation.style.color='transparent';
-      translation.style.webkitTextStroke=outline.toFixed(1)+'px #08080C';
-      translation.style.textShadow='0 1px 3px rgba(0,0,0,.65)';
+    subtitles.classList.toggle('square', corners==='square');
+    subtitles.classList.toggle('by-line', presentation==='lines');
+    subtitles.classList.toggle('has-bg', opacity > 0);
+    source.textContent=rawSource;
+    subtitles.classList.toggle('has-text', rawUnits.length > 0 || Boolean(rawSource));
+    if (!rawUnits.length) {
+      translation.textContent='';
     } else {
-      translation.style.display='';
-      translation.style.boxDecorationBreak='';
-      translation.style.webkitBoxDecorationBreak='';
-      translation.style.background='';
-      translation.style.webkitBackgroundClip='';
-      translation.style.backgroundClip='';
-      translation.style.color=colour;
-      translation.style.webkitTextStroke=outline.toFixed(1)+'px '+stroke;
-      translation.style.textShadow='0 0 1px #08080C, 0 0 2px #08080C, 0 1px 3px rgba(0,0,0,.65)';
+      const frag=document.createDocumentFragment();
+      rawUnits.forEach((lineText, idx) => {
+        const isCurrent=idx === rawUnits.length - 1;
+        frag.appendChild(buildLine(lineText, isCurrent, useAccent, isCurrent ? gradientCurrent : gradientHistory, separateBg));
+      });
+      translation.replaceChildren(frag);
     }
-  } catch (error) { translation.textContent=''; source.textContent=''; }
-  setTimeout(refresh,200);
+  } catch (error) {
+    lastFrame='';
+    translation.textContent='';
+    source.textContent='';
+    subtitles.classList.remove('has-text');
+  } finally {
+    setTimeout(refresh,100);
+  }
 }
 refresh();
 </script></body></html>"""
@@ -1400,11 +1565,17 @@ HTML_PAGE = r"""<!doctype html>
         const data = await res.json();
         statusEl.textContent = data.status;
         if (!data.events.length) return;
-        eventsEl.innerHTML = data.events.slice().reverse().map(item => `
+        const showSource = !data.appearance || data.appearance.show_source !== false;
+        const items = data.events.slice().reverse().filter(item => showSource || (item.translated && item.translated.trim()));
+        if (!items.length) {
+          eventsEl.innerHTML = '<div class="empty">等待翻译结果</div>';
+          return;
+        }
+        eventsEl.innerHTML = items.map(item => `
           <section class="event">
             <div class="meta">${escapeHtml(item.time)} · ${escapeHtml(item.chunk)}</div>
             <div class="translated">${escapeHtml(item.translated || item.source)}</div>
-            <div class="source">${escapeHtml(item.source)}</div>
+            ${showSource && item.source ? `<div class="source">${escapeHtml(item.source)}</div>` : ""}
           </section>
         `).join("");
       } catch (err) {
@@ -2960,7 +3131,15 @@ def handle_cloud_output(
                     and (message.get("streaming") or message.get("draft"))
                 )
                 if not provisional:
-                    print(f"{engine_name} {label} {sentence_id}: {text}", flush=True)
+                    if final and source and translated and str(source).strip() != str(translated).strip():
+                        print(f"{engine_name} {label} {sentence_id}: {source} => {translated}", flush=True)
+                    else:
+                        print(f"{engine_name} {label} {sentence_id}: {text}", flush=True)
+        elif event == "translation_started":
+            sid = message.get("sentence_id")
+            src = str(message.get("source") or "").strip()
+            if src:
+                print(f"{engine_name} translating [{sid}]: {src[:80]}", flush=True)
         elif event == "sentence_state":
             sentence_id = str(message.get("sentence_id") or "")
             committed = str(message.get("committed") or "")
@@ -3206,8 +3385,8 @@ def cloud_stream_loop(
         # The decision model is not engine-specific: every worker that can call
         # it gets the same flags, and the capability matrix keeps the UI honest
         # about which engines implement it.
-        if bool(getattr(args, "core_name_decision", False)):
-            command.append("--core-name-decision")
+        command.append("--core-name-decision" if bool(getattr(args, "core_name_decision", False))
+                       else "--no-core-name-decision")
         command.extend(["--term-decision-tier",
                         str(max(1, int(getattr(args, "term_decision_tier", 2) or 2)))])
     if is_qwen_asr:
@@ -3242,6 +3421,46 @@ def cloud_stream_loop(
     failures = 0
     rapid_failures: List[float] = []
     pcm_stream: Optional[PcmStream] = None
+    reload_file = args.work_dir / "hotword_reload.json"
+    reload_state: Dict[str, object] = {"revision": 0}
+    try:
+        if reload_file.is_file():
+            existing_reload = json.loads(reload_file.read_text(encoding="utf-8"))
+            if isinstance(existing_reload, dict):
+                reload_state["revision"] = int(existing_reload.get("revision") or 0)
+    except Exception:
+        pass
+
+    def _set_hotword_command(cmd: List[str], hotword_path: str) -> List[str]:
+        updated: List[str] = []
+        skip_next = False
+        for token in cmd:
+            if skip_next:
+                skip_next = False
+                continue
+            if token in {"--hotwords", "--hotwords-file"}:
+                skip_next = True
+                continue
+            updated.append(token)
+        if hotword_path and Path(hotword_path).expanduser().is_file():
+            updated.extend(["--hotwords", str(Path(hotword_path).expanduser().resolve())])
+        return updated
+
+    def _check_hotword_reload() -> Optional[Dict[str, object]]:
+        try:
+            if not reload_file.is_file():
+                return None
+            data = json.loads(reload_file.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return None
+            rev = int(data.get("revision") or 0)
+            if rev > int(reload_state.get("revision") or 0):
+                reload_state["revision"] = rev
+                return data
+        except Exception:
+            return None
+        return None
+
     try:
         if args.audio_device != BROWSER_DEVICE:
             pcm_stream = PcmStream(args.audio_device)
@@ -3249,17 +3468,51 @@ def cloud_stream_loop(
             session_id = uuid.uuid4().hex[:12]
             connection_state: Dict[str, object] = {
                 "ok": False, "ended": False, "error": "", "connected_at": None,
-                "last_output": time.monotonic(),
+                "last_output": time.monotonic(), "hotword_reload": False,
             }
+            watch_stop = threading.Event()
+
+            def _watch_hotwords() -> None:
+                while not watch_stop.wait(0.5) and not stop_event.is_set():
+                    req = _check_hotword_reload()
+                    if req is None:
+                        continue
+                    nonlocal command
+                    new_hw = str(req.get("hotwords") or "").strip()
+                    new_tax = str(req.get("taxonomy") or "").strip()
+                    if new_tax:
+                        os.environ["LIVEINTERPRETER_HOTWORD_TAXONOMY"] = new_tax
+                    command = _set_hotword_command(command, new_hw)
+                    args.hotwords = new_hw
+                    connection_state["hotword_reload"] = True
+                    connection_state["ended"] = True
+                    state.set_status(f"{engine_name}: 热词已更新，正在实时重载…")
+                    print(f"{engine_name}: hotword glossary updated, reloading worker live…", flush=True)
+                    proc = cloud_holder.get("proc")
+                    if proc is not None and proc.poll() is None:
+                        try:
+                            proc.terminate()
+                        except OSError:
+                            pass
+                    return
+
+            watcher = threading.Thread(target=_watch_hotwords, name="hotword-reload-watch", daemon=True)
+            watcher.start()
             try:
                 run_cloud_session(args, state, stop_event, audio_holder, cloud_holder, browser_audio,
                                   pcm_stream, command, engine_name, session_id, connection_state)
             except Exception as exc:
                 connection_state["error"] = str(exc)
+            finally:
+                watch_stop.set()
             if connection_state.get("fatal"):
                 stop_event.set()
             if stop_event.is_set():
                 break
+            if connection_state.get("hotword_reload"):
+                failures = 0
+                print(f"{engine_name}: hotword update applied.", flush=True)
+                continue
             connected_at = connection_state.get("connected_at")
             if connected_at is not None and time.monotonic() - float(connected_at) >= 60:
                 failures = 0
@@ -3691,13 +3944,14 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--overlay-show-source",
         action="store_true",
-        default=False,
-        help="Show recognized source text above the translation in the overlay.",
+        default=True,
+        help="Show recognized source text above the translation in the overlay (default: on).",
     )
     parser.add_argument("--overlay-hide-source", dest="overlay_show_source", action="store_false")
     args = parser.parse_args(argv)
     args.translation_enabled = bool(args.translation_engine != "none")
-    args.work_dir = Path(args.work_dir)
+    raw_work_dir = str(args.work_dir or "").strip() or os.environ.get("LIVE_INTERPRETER_WORK_DIR", "").strip()
+    args.work_dir = Path(raw_work_dir) if raw_work_dir else (ROOT / "runtime")
     args.chunks_dir = args.work_dir / "chunks"
     args.recordings_dir = args.work_dir / "recordings"
     return args
@@ -3728,10 +3982,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.preview_overlay:
         args.overlay_hold_seconds = 86400
         state = State()
-        state.add_event("これは字幕キャプチャのテストです。", "这是字幕捕获测试：中文、English、123。", "preview")
-        state.update_event("preview", "这是字幕捕获测试：中文、English、123。")
+        state.add_event("これは前の字幕のプレビューです。", "这是字幕捕获测试（上一句历史预览，拖动可调整位置）。", "preview-history")
+        state.update_event("preview-history", "这是字幕捕获测试（上一句历史预览，拖动可调整位置）。")
+        state.add_event("これは字幕キャプチャのテストです。", "这是当前最新字幕：中文、English、123。", "preview")
+        state.update_event("preview", "这是当前最新字幕：中文、English、123。")
         state.set_status("listening: local preview")
-        run_overlay_window(args, state, threading.Event())
+        preview_stop = threading.Event()
+        threading.Thread(
+            target=runtime_safety.watch_parent,
+            args=(preview_stop, preview_stop.set),
+            daemon=True,
+        ).start()
+        run_overlay_window(args, state, preview_stop)
         return 0
     if args.loopback_capture:
         if not args.loopback_chunks_dir:

@@ -129,11 +129,17 @@ class SentencePipeline:
             return None
 
         if self.glossary is not None:
-            translated = self.glossary.postprocess(translated) or translated
+            allow_hard = not bool(verdict.blocked & {"梦限大", "梦限大MewType"})
+            translated = self.glossary.postprocess(translated, allow_hard_readings=allow_hard) or translated
         if not translated:
             translated = sentence.source
         self.translated += 1
         self._remember(sentence.source)
+        if self.decision.gate is not None and sentence.final:
+            try:
+                self.decision.gate.remember(sentence.source, translated)
+            except TypeError:
+                pass
         self.emit({"event": "translation_usage",
                    "model": getattr(self.translation, "model", ""),
                    "latency_ms": round((time.monotonic() - started) * 1000)})

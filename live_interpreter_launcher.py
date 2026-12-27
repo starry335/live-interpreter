@@ -30,7 +30,7 @@ import runtime_safety
 import subtitle_appearance
 
 
-APP_VERSION = "0.8.1"
+APP_VERSION = "0.9.1"
 APP_TITLE = f"Live Interpreter v{APP_VERSION}"
 
 # The hotword editor groups entries by the same sections the file format uses.
@@ -444,7 +444,7 @@ class Launcher:
         self.overlay_enabled = BooleanVar(value=True)
         self.overlay_mode = StringVar(value=next((label for label, mode in OVERLAY_MODES.items()
                                                 if mode == os.environ.get("LIVE_INTERPRETER_OVERLAY_MODE")), "直播透明窗口（免抠像）"))
-        self.overlay_show_source = BooleanVar(value=False)
+        self.overlay_show_source = BooleanVar(value=True)
         self.record_screen = BooleanVar(value=False)
         self.translate_enabled = BooleanVar(value=True)
         self.visual_enabled = BooleanVar(value=False)
@@ -684,7 +684,7 @@ class Launcher:
                 "overlay_font_size": self.overlay_font_size.get(),
                 "overlay_hold_seconds": self.overlay_hold_seconds.get(),
                 "overlay_show_source": self.overlay_show_source.get(),
-                "overlay_color": self.overlay_color.get(),
+                "overlay_color": "#FFFFFF" if self.overlay_color.get() == overlay_style.GRADIENT_LABEL else overlay_style.normalize(self.overlay_color.get()),
                 "overlay_style": "gradient" if self.overlay_color.get() == overlay_style.GRADIENT_LABEL else "solid",
                 "overlay_font": overlay_style.normalize_font(self.overlay_font.get()),
             })
@@ -752,7 +752,7 @@ class Launcher:
                 "overlay_font_size": self.overlay_font_size.get(),
                 "overlay_hold_seconds": self.overlay_hold_seconds.get(),
                 "overlay_show_source": self.overlay_show_source.get(),
-                "overlay_color": self.overlay_color.get(),
+                "overlay_color": "#FFFFFF" if self.overlay_color.get() == overlay_style.GRADIENT_LABEL else overlay_style.normalize(self.overlay_color.get()),
                 "overlay_style": "gradient" if self.overlay_color.get() == overlay_style.GRADIENT_LABEL else "solid",
                 "overlay_font": overlay_style.normalize_font(self.overlay_font.get()),
             })

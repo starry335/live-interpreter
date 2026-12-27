@@ -66,6 +66,51 @@ class SubtitleAppearanceTests(unittest.TestCase):
         defaults = subtitle_appearance.load(Path(r"C:\definitely\not\there.json"))
         self.assertEqual(defaults, subtitle_appearance.DEFAULTS)
 
+    def test_overlay_color_accepts_member_labels_and_tracks_explicit_keys(self):
+        self.assertEqual(subtitle_appearance.normalize({"overlay_color": "律"})["overlay_color"], "#4477CC")
+        self.assertEqual(subtitle_appearance.normalize({"overlay_color": "藤都子"})["overlay_color"], "#9977CC")
+        self.assertEqual(subtitle_appearance.normalize({"overlay_color": "由乃"})["overlay_color"], "#EE5577")
+        grad = subtitle_appearance.normalize({"overlay_color": "梦限大（渐变）"})
+        self.assertEqual(grad["overlay_color"], "#FFFFFF")
+        self.assertEqual(grad["overlay_style"], "gradient")
+        self.assertEqual(subtitle_appearance.normalize({"overlay_color": "not-a-color"})["overlay_color"], "")
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "subtitle-appearance.json"
+            live = subtitle_appearance.LiveAppearance(path)
+            live.refresh()
+            self.assertFalse(live.loaded)
+            self.assertEqual(live.explicit_keys, frozenset())
+            path.write_text(json.dumps({"overlay_color": "#EE5577"}), encoding="utf-8")
+            live.refresh()
+            self.assertTrue(live.loaded)
+            self.assertEqual(live.explicit_keys, frozenset({"overlay_color"}))
+            self.assertEqual(live.settings["overlay_color"], "#EE5577")
+            path.unlink()
+            live.refresh()
+            self.assertFalse(live.loaded)
+            self.assertEqual(live.explicit_keys, frozenset())
+
+    def test_per_preset_color_banks_history_ink_and_transparency(self):
+        data = subtitle_appearance.normalize({
+            "active_preset": "yuno",
+            "history_ink": "#abcdef",
+            "history_transparency": 150,
+            "overlay_geometry": "1350x260-1400+620",
+            "preset_colors": {
+                "yuno": {"caption_ink": "#112233", "history_ink": "#445566",
+                         "outline_color": "#778899", "caption_background": "#222222"},
+                "bogus": {"caption_ink": "#FFFFFF"},
+            },
+        })
+        self.assertEqual(data["active_preset"], "yuno")
+        self.assertEqual(data["history_ink"], "#ABCDEF")
+        self.assertEqual(data["history_transparency"], 100)
+        self.assertEqual(data["overlay_geometry"], "1350x260-1400+620")
+        self.assertIn("yuno", data["preset_colors"])
+        self.assertNotIn("bogus", data["preset_colors"])
+        self.assertEqual(data["preset_colors"]["yuno"]["outline_color"], "#778899")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -55,11 +55,23 @@
       .line { display: grid; color: var(--li-history, #9e9e9e); font-size: var(--li-font-size); font-weight: 400;
         line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
       .line.current { color: var(--li-color, #fff); font-weight: 700; }
+      .line-bg, .line-stack { grid-area: 1 / 1; min-width: 0; }
+      .line-stack { display: grid; }
+      .line:not(.current) .line-stack { opacity: var(--li-history-opacity, 1); }
       .paint-layer { grid-area: 1 / 1; min-width: 0; }
+      .subtitles.by-line .line-bg .ink { background: var(--li-bg); color: transparent; border-radius: 5px;
+        padding: 0 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+      .subtitles.by-line.square .line-bg .ink { border-radius: 0; }
       .underpaint .ink { color: transparent; -webkit-text-stroke: var(--li-rim); text-shadow: 2px 3px 0 #0005; }
+      .accent .ink { color: transparent; -webkit-text-stroke: var(--li-stroke); }
+      .subtitles.by-line .underpaint .ink,
+      .subtitles.by-line .accent .ink,
       .subtitles.by-line .foreground .ink { background: transparent; }
-      .glyph { paint-order: stroke fill; -webkit-text-stroke: var(--li-stroke); }
-      .gradient .glyph { background: linear-gradient(to bottom, #ff7788 0%, #ff7788 30%, #bb7da3 50%, #0aaaf0 100%);
+      .glyph { -webkit-text-stroke: 0 transparent; }
+      .line.current.use-gradient .glyph { background: linear-gradient(to bottom, #ff7788 0%, #ff7788 30%, #bb7da3 50%, #0aaaf0 100%);
+        background-clip: text; -webkit-background-clip: text; color: transparent;
+        box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+      .line:not(.current).use-gradient .glyph { background: linear-gradient(to bottom, #9e4a54 0%, #9e4a54 30%, #744d65 50%, #066995 100%);
         background-clip: text; -webkit-background-clip: text; color: transparent;
         box-decoration-break: clone; -webkit-box-decoration-break: clone; }
       .empty { color: rgba(220,224,230,.62); font-size: 14px; text-shadow: 0 1px 3px #000; }
@@ -128,13 +140,20 @@
     const subtitles = shadow.querySelector(".subtitles");
     subtitles.classList.toggle("square", appearance.caption_corners === "square");
     subtitles.classList.toggle("by-line", appearance.caption_presentation === "lines");
-    subtitles.classList.toggle("gradient", Boolean(appearance.gradient));
+    const gradientCurrent = Boolean(appearance.gradient) && !appearance.caption_ink;
+    const gradientHistory = typeof appearance.history_gradient === "boolean"
+      ? appearance.history_gradient
+      : (Boolean(appearance.gradient) && !appearance.history_ink);
+    subtitles.classList.toggle("gradient", gradientCurrent);
     // The backend resolves the face and the accent independently for each preset.
     const ink = appearance.caption_ink || appearance.color || "#ffffff";
     panel.style.setProperty("--li-color", ink);
     const dim = ink.slice(1).match(/../g).map(hex => Math.floor(parseInt(hex, 16) * 0.62));
     const secondary = appearance.caption_ink?.toUpperCase() === "#22212A" ? "#646070" : "#D3D3E2";
-    panel.style.setProperty("--li-history", appearance.caption_ink ? secondary : `rgb(${dim.join(",")})`);
+    const historyColor = appearance.history_ink || appearance.history_color || (appearance.caption_ink ? secondary : `rgb(${dim.join(",")})`);
+    panel.style.setProperty("--li-history", historyColor);
+    const historyOpacity = Math.max(0, Math.min(1, 1 - Number(appearance.history_transparency ?? 0) / 100));
+    panel.style.setProperty("--li-history-opacity", historyOpacity.toFixed(3));
     panel.style.setProperty("--li-source", appearance.caption_ink ? secondary : "#D0D0D0");
     panel.style.setProperty("--li-font", JSON.stringify(appearance.font || "Microsoft YaHei UI") + ", sans-serif");
     const scale = Math.max(0.5, Math.min(1.8, (appearance.caption_width || 100) / 100));
@@ -142,13 +161,18 @@
     panel.style.setProperty("--li-layout-left", ((100 - 100 / scale) / 2) + "%");
     panel.style.setProperty("--li-scale", scale);
     panel.style.setProperty("--li-spacing", ((appearance.caption_spacing || 0) / scale) + "px");
-    const factor = (appearance.outline_percent ?? 100) / 100;
+    const factor = Math.max(0, Math.min(2.5, (appearance.outline_percent ?? 100) / 100));
     const theme = Math.max(1, fontSize * 0.0526);
     const rim = Math.max(0.5, fontSize * 0.0263);
-    const hasAccent = appearance.style === "normal" && !appearance.gradient && !appearance.custom_outline;
-    const outer = appearance.custom_outline ? appearance.stroke : "#08080C";
-    panel.style.setProperty("--li-rim", `${2 * (theme + rim) * factor}px ${outer}`);
-    panel.style.setProperty("--li-stroke", `${hasAccent ? 2 * theme * factor : 0}px ${appearance.stroke || outer}`);
+    const hasAccent = typeof appearance.has_accent === "boolean"
+      ? appearance.has_accent
+      : (appearance.style === "normal" && !appearance.gradient && !appearance.custom_outline);
+    const outer = appearance.outer_rim || (appearance.custom_outline ? appearance.stroke : "#08080C");
+    const outerStrokePx = 2 * (theme + rim) * factor;
+    const accentStrokePx = hasAccent ? 2 * theme * factor : 0;
+    const useAccent = hasAccent && accentStrokePx > 0;
+    panel.style.setProperty("--li-rim", outerStrokePx > 0 ? `${outerStrokePx.toFixed(2)}px ${outer}` : "0px transparent");
+    panel.style.setProperty("--li-stroke", useAccent ? `${accentStrokePx.toFixed(2)}px ${appearance.stroke || outer}` : "0px transparent");
     status.textContent = snapshot.status || "";
     if (snapshot.reconnecting) return;
     const now = Number(snapshot.monotonic_now);
@@ -169,27 +193,44 @@
       empty.textContent = events.length ? "正在翻译" : "等待声音";
       translations.appendChild(empty);
     } else {
+      const separateBg = appearance.caption_presentation === "lines";
       translated.forEach((item, index) => {
+        const isCurrent = index === translated.length - 1;
+        const useGrad = isCurrent ? gradientCurrent : gradientHistory;
         const line = document.createElement("div");
-        line.className = `line${index === translated.length - 1 ? " current" : ""}`;
+        line.className = `line${isCurrent ? " current" : ""}${useGrad ? " use-gradient" : ""}`;
+        if (separateBg) {
+          const bg = document.createElement("div");
+          bg.className = "line-bg";
+          bg.setAttribute("aria-hidden", "true");
+          const bgInk = document.createElement("span");
+          bgInk.className = "ink";
+          bgInk.textContent = item.translated;
+          bg.appendChild(bgInk);
+          line.appendChild(bg);
+        }
+        const stack = document.createElement("div");
+        stack.className = "line-stack";
         const glyph = document.createElement("span");
         glyph.className = "glyph";
         glyph.textContent = item.translated;
-        // Separate paint layers keep both outline widths and wrapped lines aligned.
-        for (const role of ["underpaint", "foreground"]) {
+        // Separate paint layers keep outer rim, member accent, and crisp fill aligned across engines.
+        const roles = useAccent ? ["underpaint", "accent", "foreground"] : ["underpaint", "foreground"];
+        for (const role of roles) {
           const layer = document.createElement("div");
           layer.className = "paint-layer " + role;
           const ink = document.createElement("span");
           ink.className = "ink";
-          if (role === "underpaint") {
+          if (role !== "foreground") {
             layer.setAttribute("aria-hidden", "true");
             ink.textContent = item.translated;
           } else {
             ink.appendChild(glyph);
           }
           layer.appendChild(ink);
-          line.appendChild(layer);
+          stack.appendChild(layer);
         }
+        line.appendChild(stack);
         translations.appendChild(line);
       });
     }

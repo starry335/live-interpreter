@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ExternalLink, X } from "lucide-react";
 import type { ASRPriceRow, MTPriceRow } from "../types";
 
@@ -44,6 +44,14 @@ export function PricingModal({
   const initialId =
     rows.find((r) => r.model === currentModel)?.id || rows[0]?.id || "";
   const [selectedId, setSelectedId] = useState(initialId);
+
+  useEffect(() => {
+    if (open) {
+      const next =
+        rows.find((r) => r.model === currentModel)?.id || rows[0]?.id || "";
+      setSelectedId(next);
+    }
+  }, [open, currentModel, rows]);
 
   if (!open) return null;
 

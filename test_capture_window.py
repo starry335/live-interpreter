@@ -80,8 +80,10 @@ class CaptureWindowTests(unittest.TestCase):
                     launcher.preview_overlay()
                     self.assertIn("--preview-overlay", process.call_args.args[0])
                     self.assertNotIn("DASHSCOPE_API_KEY", process.call_args.kwargs["env"])
+                # Transparent alpha window stays enabled so users upgrading from an
+                # unchecked legacy setting are never stranded without a subtitle window.
                 launcher.overlay_enabled.set(False)
-                self.assertIn("--no-overlay", launcher.command())
+                self.assertNotIn("--no-overlay", launcher.command())
         finally:
             for callback in root.tk.call("after", "info"):
                 root.after_cancel(callback)

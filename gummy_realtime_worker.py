@@ -158,6 +158,7 @@ class GummyConnection:
             self.probation = False
             self.probe_aborted.clear()
             self.last_result_monotonic = time.monotonic()
+            self.last_real_result_monotonic = 0.0
             self.last_audio_monotonic = 0.0
             self.last_speech_monotonic = 0.0
             if first:
@@ -360,7 +361,7 @@ class GummyConnection:
                     return
                 if self.probe_aborted.is_set():
                     break
-                if self.last_result_monotonic >= started:
+                if getattr(self, "last_real_result_monotonic", 0.0) >= started:
                     healthy = True
                     break
                 time.sleep(0.2)
@@ -522,7 +523,9 @@ class GummyConnection:
         # Only real text counts as progress: the Qwen task sends heartbeat
         # sentences every few seconds, and treating those as results would
         # keep the watchdog asleep during a real stall.
-        self.last_result_monotonic = time.monotonic()
+        now = time.monotonic()
+        self.last_result_monotonic = now
+        self.last_real_result_monotonic = now
         payload = message.get("payload") or {}
         output = payload.get("output") or {}
         transcription = output.get("transcription") or {}

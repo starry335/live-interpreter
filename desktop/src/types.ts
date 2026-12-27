@@ -79,7 +79,7 @@ export interface SessionSchema {
   features: Record<string, { engines: string[]; label: string }>;
   labels: {
     loopback: string;
-    edge_tab: string;
+    edge_tab?: string;
     overlay_modes: OverlayModeOption[];
   };
   capabilities: {
@@ -122,7 +122,16 @@ export interface AppSettings {
   hotword_family: boolean;
 }
 
+export interface PresetColorBank {
+  caption_ink: string;
+  history_ink: string;
+  outline_color: string;
+  caption_background: string;
+}
+
 export interface SubtitleAppearance {
+  active_preset?: string;
+  preset_colors?: Record<string, PresetColorBank>;
   caption_background: string;
   caption_align: "left" | "center" | "right";
   caption_opacity: number;
@@ -131,6 +140,8 @@ export interface SubtitleAppearance {
   caption_corners: "round" | "square";
   caption_presentation: "card" | "lines";
   caption_ink: string;
+  history_ink?: string;
+  history_transparency?: number;
   outline_color: string;
   outline_percent: number;
   overlay_font_size: number;
@@ -139,6 +150,7 @@ export interface SubtitleAppearance {
   overlay_color: string;
   overlay_style: "" | "solid" | "gradient";
   overlay_font: string;
+  overlay_geometry?: string;
 }
 
 export interface ApiKeyStatus {
@@ -154,11 +166,12 @@ export interface RunningAudioApp {
   name: string;
   title: string;
   playing: boolean;
+  icon?: string;
 }
 
 export interface AudioSources {
   loopback: { label: string; value: string };
-  browser: { label: string; value: string };
+  browser?: { label: string; value: string };
   devices: string[];
   apps: RunningAudioApp[];
   error?: string;
@@ -175,6 +188,8 @@ export interface SupervisorStatus {
   last_error: string;
   engine: string;
   backup_engine: string;
+  mt_model?: string;
+  audio_device?: string;
   preview_running: boolean;
   api_key_configured: boolean;
 }
@@ -204,16 +219,72 @@ export interface LogEntry {
 export interface HotwordSections {
   hotwords: string;
   aliases: string;
+  candidates: string;
   asr: string;
   "asr-warm": string;
   forbidden: string;
 }
 
+export interface HotwordTaxonomyOption {
+  id: string | number;
+  label: string;
+}
+
+export interface HotwordEntry {
+  id: string;
+  section: keyof HotwordSections;
+  source: string;
+  target: string;
+  kind: string;
+  kind_label: string;
+  tier: number;
+  tier_label: string;
+  group: string;
+  entity: string;
+  note: string;
+  custom_taxonomy: boolean;
+}
+
+export interface AnalyzedHotwordItem {
+  input: string;
+  source: string;
+  target: string;
+  extra_surfaces: string[];
+  include_extra_surfaces?: boolean;
+  kind: string;
+  kind_label: string;
+  tier: number;
+  tier_label: string;
+  group: string;
+  entity: string;
+  section: keyof HotwordSections;
+  is_nickname: boolean;
+  homophone_risk: "low" | "medium" | "high";
+  note: string;
+  warnings: string[];
+  decision_preview: string;
+  web_sources?: string[];
+  selected?: boolean;
+}
+
+export interface AnalyzeHotwordsPayload {
+  model: string;
+  elapsed_ms: number;
+  items: AnalyzedHotwordItem[];
+}
+
 export interface HotwordsPayload {
   source: string;
   custom_path: string;
+  custom_taxonomy_path?: string;
   is_custom: boolean;
   sections: HotwordSections;
+  entries?: HotwordEntry[];
+  taxonomy_kinds?: HotwordTaxonomyOption[];
+  taxonomy_tiers?: HotwordTaxonomyOption[];
+  reloaded?: boolean;
+  added?: number;
+  updated?: number;
 }
 
 export interface LocalInstallState {

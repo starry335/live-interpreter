@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
 APP_NAME="Live Interpreter"
-VERSION="0.8.1"
+VERSION="0.9.1"
 ARCH="$(uname -m)"
 TARGET="arm64-apple-macosx14.2"
 if [[ "$ARCH" != "arm64" ]]; then
@@ -68,6 +68,12 @@ cp "$ROOT/hotwords/yumemita_bangdream_strict.txt" "$RES/hotwords/"
 cp "$ROOT/hotwords/yumemita_bangdream.txt" "$RES/hotwords/"
 cp "$ROOT/hotwords/yumemita_background.md" "$RES/hotwords/"
 cp -R "$ROOT/edge_extension/." "$RES/edge_extension/"
+mkdir -p "$RES/docs"
+cp -R "$ROOT/docs/." "$RES/docs/"
+if [ -d "$ROOT/.agents/skills/hotword-onboarding" ]; then
+  mkdir -p "$RES/.agents/skills/hotword-onboarding"
+  cp -R "$ROOT/.agents/skills/hotword-onboarding/." "$RES/.agents/skills/hotword-onboarding/"
+fi
 
 # Add audio capture usage descriptions & local networking for TCC / ATS
 PLIST="$APP_BUNDLE/Contents/Info.plist"

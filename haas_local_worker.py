@@ -72,11 +72,16 @@ DEFAULT_MODEL_CANDIDATES = (
 MODEL_FILENAME = "haas-ja-ternary.safetensors"
 
 
+_EMIT_LOCK = threading.Lock()
+
+
 def emit(payload: Dict[str, object]) -> None:
-    """Write one JSONL event (ASCII-safe, like every other worker)."""
+    """Write one JSONL event (ASCII-safe, thread-safe, like every other worker)."""
     try:
-        sys.stdout.write(json.dumps(payload, ensure_ascii=True) + "\n")
-        sys.stdout.flush()
+        line = json.dumps(payload, ensure_ascii=True) + "\n"
+        with _EMIT_LOCK:
+            sys.stdout.write(line)
+            sys.stdout.flush()
     except (BrokenPipeError, OSError):
         pass
 
@@ -289,7 +294,12 @@ def build_pipeline(args: argparse.Namespace):
                   "message": f"glossary ignored: {type(exc).__name__}: {exc}"})
 
     region = str(getattr(args, "region", "beijing") or "beijing").strip().lower()
-    workspace = str(getattr(args, "workspace_id", "") or "").strip()
+    raw_workspace = str(getattr(args, "workspace_id", "") or "").strip()
+    try:
+        import hotwords as _hw
+        workspace = _hw.normalize_workspace_id(raw_workspace)
+    except Exception:
+        workspace = raw_workspace
     if workspace:
         region_slug = "ap-southeast-1" if region == "singapore" else "cn-beijing"
         host = f"{workspace}.{region_slug}.maas.aliyuncs.com"
@@ -299,12 +309,14 @@ def build_pipeline(args: argparse.Namespace):
     api_key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
 
     gate = decision_gate.DecisionGate.from_args(
-        args, config, api_key, url.rsplit("/compatible-mode", 1)[0], emit=emit)
+        args, config, api_key, url.rsplit("/compatible-mode", 1)[0], emit=emit,
+        asr_biased=False)
     translation = stages.TranslationStage(
         api_key, url, model=getattr(args, "mt_model", "qwen3.8-max"),
         mode=getattr(args, "mt_mode", "reference"),
         source_language=getattr(args, "source_language", "ja"),
         target_language=getattr(args, "target_language", "zh"),
+        context_turns=max(0, int(getattr(args, "context_turns", 0) or 0)),
         enabled=bool(getattr(args, "translation_enabled", True)))
     return pipeline.SentencePipeline(
         decision=stages.DecisionStage(gate),
@@ -389,6 +401,10 @@ def main(argv: Optional[List[str]] = None) -> int:
               "message": f"Local ASR needs a dependency that is not installed: {exc}. "
                          f"Re-run the installer to add torch/sentencepiece."})
         return 3
+    except (OSError, RuntimeError) as exc:
+        emit({"event": "fatal_error", "code": "local_model_load_failed",
+              "message": f"Local ASR model load failed: {type(exc).__name__}: {exc}"[:300]})
+        return 2
 
     pipeline = build_pipeline(args)
     glossary_config = getattr(pipeline.glossary, "config", None) if pipeline.glossary is not None else None
@@ -415,8 +431,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     total = 0
     pending = bytearray()
     buffer_lock = threading.RLock()
-    decode_queue: "_queue.Queue[object]" = _queue.Queue()
+    decode_queue: "_queue.Queue[object]" = _queue.Queue(maxsize=16)
     _DONE = object()
+
+    def enqueue_piece(item_obj: object) -> None:
+        try:
+            decode_queue.put_nowait(item_obj)
+        except _queue.Full:
+            try:
+                decode_queue.get_nowait()
+            except _queue.Empty:
+                pass
+            emit({"event": "warning", "code": "local_queue_drop",
+                  "message": "local decode backlog full; dropped oldest audio segment"})
+            try:
+                decode_queue.put_nowait(item_obj)
+            except _queue.Full:
+                pass
 
     def heartbeat() -> None:
         while not stop.wait(5.0):
@@ -481,7 +512,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 piece = vad.push(samples, position)
                 if piece is not None:
                     piece["tensor"] = torch.from_numpy(piece.pop("audio").astype(np.float32))
-                    decode_queue.put(piece)
+                    enqueue_piece(piece)
     except (BrokenPipeError, KeyboardInterrupt):
         pass
     finally:
@@ -489,8 +520,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             tail = vad.flush(position)
         if tail is not None:
             tail["tensor"] = torch.from_numpy(tail.pop("audio").astype(np.float32))
-            decode_queue.put(tail)
-        decode_queue.put(_DONE)
+            enqueue_piece(tail)
+        try:
+            decode_queue.put(_DONE, timeout=2.0)
+        except _queue.Full:
+            try:
+                decode_queue.get_nowait()
+            except _queue.Empty:
+                pass
+            decode_queue.put_nowait(_DONE)
         decode_thread.join(timeout=30.0)
         stop.set()
         # Let queued sentences and any in-flight translation/fallback finish.
@@ -507,4 +545,5 @@ if __name__ == "__main__":
         emit({"event": "error", "code": "local_dependency_missing",
               "message": "Local ASR needs numpy; re-run the installer to add it."})
         raise SystemExit(3)
-    raise SystemExit(main())
+    import runtime_safety
+    raise SystemExit(runtime_safety.guard("local-asr", main))

@@ -107,10 +107,12 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(result2["settings"]["asr_engine"], "qwen3.1-audio")
         self.assertEqual(result2["settings"]["asr_backup_engine"], "paraformer-mt")
 
-    def test_edge_tab_audio_with_a_local_engine_is_rejected(self):
-        with self.assertRaises(supervisor_module.SupervisorError):
-            self.sup.update_settings({"asr_engine": "local-asr",
-                                      "audio_device": config.edge_tab_label(sys.platform)})
+    def test_legacy_edge_tab_audio_is_migrated_to_loopback(self):
+        result = self.sup.update_settings({"asr_engine": "local-asr",
+                                           "audio_device": config.edge_tab_label(sys.platform)})
+        self.assertEqual(result["settings"]["audio_device"],
+                         config.loopback_label(self.sup.platform))
+        self.assertTrue(any("已移除标签页采集" in note for note in result["notes"]))
 
     def test_backup_pairing_is_reconciled_on_update(self):
         result = self.sup.update_settings({"asr_engine": "qwen3.1-audio",
@@ -636,6 +638,49 @@ class UnifiedDesktopApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data["appearance"]["caption_opacity"], 0)
         self.assertEqual(data["appearance"]["overlay_font_size"], 32)
+        self.assertEqual(data["appearance"]["preset_colors"], {})
+        self.assertEqual(data["appearance"]["history_transparency"], 0)
+
+    def test_per_preset_color_banks_and_history_transparency_and_negative_geometry(self):
+        # Customize Ritsu colours independently.
+        status, data, _ = self.call(
+            "PUT", "/api/appearance",
+            {
+                "active_preset": "ritsu",
+                "caption_ink": "#F0F8FF",
+                "history_ink": "#6688AA",
+                "outline_color": "#112244",
+                "caption_background": "#101828",
+                "history_transparency": 35,
+                "overlay_geometry": "1350x260-1400+620",
+            },
+            token=self.TOKEN,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(data["settings"]["overlay_color"], "律")
+        self.assertEqual(data["settings"]["overlay_geometry"], "1350x260-1400+620")
+        self.assertEqual(data["appearance"]["history_transparency"], 35)
+        self.assertEqual(data["appearance"]["preset_colors"]["ritsu"]["outline_color"], "#112244")
+
+        # Switch to Yuno without overriding colours -> clean defaults, Ritsu bank preserved.
+        status, yuno, _ = self.call("PUT", "/api/appearance", {"active_preset": "yuno"}, token=self.TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(yuno["settings"]["overlay_color"], "由乃")
+        self.assertEqual(yuno["appearance"]["caption_ink"], "")
+        self.assertEqual(yuno["appearance"]["outline_color"], "")
+        self.assertEqual(yuno["appearance"]["preset_colors"]["ritsu"]["caption_ink"], "#F0F8FF")
+
+        # Switch back to Ritsu -> custom colours automatically restored!
+        status, back, _ = self.call("PUT", "/api/appearance", {"active_preset": "ritsu"}, token=self.TOKEN)
+        self.assertEqual(status, 200)
+        self.assertEqual(back["appearance"]["caption_ink"], "#F0F8FF")
+        self.assertEqual(back["appearance"]["history_ink"], "#6688AA")
+        self.assertEqual(back["appearance"]["outline_color"], "#112244")
+
+        # Unknown preset id fails with 409 cleanly.
+        status, err, _ = self.call("PUT", "/api/appearance", {"active_preset": "unknown_member"}, token=self.TOKEN)
+        self.assertEqual(status, 409)
+        self.assertIn("未知的字幕配色预设", err["error"])
 
     def test_hotwords_five_section_round_trip(self):
         status, initial, _ = self.call("GET", "/api/hotwords")

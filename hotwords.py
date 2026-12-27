@@ -637,7 +637,8 @@ class HotwordConfig:
                         kana_min: int = 4,
                         confirmed: Iterable[str] = (),
                         confirmed_surfaces: Iterable[str] = (),
-                        established: Iterable[str] = ()) -> List[Term]:
+                        established: Iterable[str] = (),
+                        blocked: Iterable[str] = ()) -> List[Term]:
         """Terms actually present in ``text``, longest source first.
 
         Qwen-MT degrades when dozens of unrelated terms are sent at once (and
@@ -651,6 +652,8 @@ class HotwordConfig:
         haystack = (text or "").casefold()
         if not haystack:
             return []
+        blocked_targets: Set[str] = {str(item).strip() for item in (blocked or ()) if str(item).strip()}
+        blocked_entities: Set[str] = {hotword_taxonomy.entity_of(t) for t in blocked_targets}
         confirmed_targets: Set[str] = {str(item) for item in (confirmed or ())}
         confirmed_stems: Set[str] = set()
         confirmed_entities: Set[str] = set()
@@ -663,6 +666,11 @@ class HotwordConfig:
             if len(term.source.strip()) < MIN_SURFACE_CHARS:
                 continue
             if term.source.casefold() not in haystack:
+                continue
+            if blocked_targets and (
+                term.target in blocked_targets
+                or hotword_taxonomy.entity_of(term.target) in blocked_entities
+            ):
                 continue
             if (is_filler_homophone(term.source)
                     and term.source not in confirmed_targets
@@ -703,6 +711,11 @@ class HotwordConfig:
                     target = term.target.strip()
                     if (len(source) < 2 or not target
                             or target.endswith(("桑", "酱", "亲"))):
+                        continue
+                    if blocked_targets and (
+                        target in blocked_targets
+                        or hotword_taxonomy.entity_of(target) in blocked_entities
+                    ):
                         continue
                     if hotword_taxonomy.kind_of(target) != hotword_taxonomy.KIND_PERSON:
                         # さん/ちゃん are person honorifics; band/work names
@@ -803,9 +816,10 @@ class HotwordConfig:
                     continue
             if (candidate.route == "reading"
                     and hotword_taxonomy.kind_of(candidate.canonical) == hotword_taxonomy.KIND_PERSON
-                    and len(surface) != len(_matched_surface_for(candidate.canonical, self))):
+                    and _has_kana_length_mismatch(surface, candidate.canonical, self)):
                 # ラーナ vs らな: dropping the long vowel turns a different
-                # name into a cast member.  Person names keep the vowel length.
+                # name into a cast member.  Compare against kana-only readings
+                # of the target (not kanji spellings like 仲町あられ vs なかまちあられ).
                 continue
             term = Term(surface, candidate.canonical)
             if hotword_taxonomy.entity_of(candidate.canonical) in set(entities):
@@ -872,9 +886,9 @@ class HotwordConfig:
                 out = out.replace(run, best)
         return out
 
-    def postprocess(self, text: str) -> str:
+    def postprocess(self, text: str, *, allow_hard_readings: bool = True) -> str:
         """Rewrite forbidden output forms to their canonical replacement."""
-        out = rewrite_hard_readings(text)
+        out = rewrite_hard_readings(text) if allow_hard_readings else text
         # Known names + a gendered honorific must not become 先生/小姐.
         # さん is neutral: use 桑 for every established target.
         targets = sorted({term.target for term in (*self.pairs, *self.aliases)
@@ -927,6 +941,31 @@ def _matched_surface_for(canonical: str, config: "HotwordConfig") -> str:
     """Shortest configured source for a canonical (the reading route target)."""
     sources = [term.source for term in config.mt_terms() if term.target == canonical]
     return min(sources, key=len) if sources else str(canonical)
+
+
+def _has_kana_length_mismatch(surface: str, canonical: str, config: "HotwordConfig") -> bool:
+    """Reject kana reading matches whose raw vowel length differs from the configured kana source.
+
+    E.g. ``ラーナ`` (len 3) folds to the same ``reading_key`` as ``らな`` (len 2)
+    and must be rejected, whereas full-kana readings like ``なかまちあられ`` (len 7)
+    match their configured kana source without being wrongly compared against the
+    shorter kanji form ``仲町あられ`` (len 5).
+    """
+    surf_key = reading_key(surface)
+    if not surf_key:
+        return False
+    all_terms = [*config.mt_terms(), *config.candidates]
+    kana_sources = [
+        term.source.strip() for term in all_terms
+        if term.target == canonical and _KANA_RE.search(term.source)
+        and not _KANJI_RE.search(term.source)
+    ]
+    if not kana_sources:
+        return False
+    same_key = [src for src in kana_sources if reading_key(src) == surf_key]
+    if not same_key:
+        return False
+    return all(len(surface) != len(src) for src in same_key)
 
 
 def _split_line(line: str) -> Tuple[str, str]:

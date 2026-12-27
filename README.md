@@ -14,7 +14,7 @@
 
 <p>
   <a href="https://github.com/starry335/live-interpreter/releases/tag/v0.8.1"><img src="https://img.shields.io/badge/macOS-v0.8.1_(Apple_Silicon)-0AAAF0?style=flat-square&logo=apple&logoColor=white" alt="macOS v0.8.1" /></a>
-  <a href="https://github.com/starry335/live-interpreter/releases/tag/v0.8.0"><img src="https://img.shields.io/badge/Windows-v0.8.0_(x64)-FF7788?style=flat-square" alt="Windows v0.8.0" /></a>
+  <a href="https://github.com/starry335/live-interpreter/releases/tag/v0.9.1"><img src="https://img.shields.io/badge/Windows-v0.9.1_(x64)-FF7788?style=flat-square" alt="Windows v0.9.1" /></a>
   <a href="https://github.com/starry335/live-interpreter/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/starry335/live-interpreter/tests.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
 </p>
 
@@ -39,7 +39,7 @@
 | 平台 | 最新版本 | 直接下载 | 系统要求 |
 |---|---|---|---|
 | **macOS** | [v0.8.1](https://github.com/starry335/live-interpreter/releases/tag/v0.8.1) | [LiveInterpreter-v0.8.1-desktop-macOS-arm64.dmg](https://github.com/starry335/live-interpreter/releases/download/v0.8.1/LiveInterpreter-v0.8.1-desktop-macOS-arm64.dmg)（13.5 MB） | macOS 14.2+（Apple Silicon） |
-| **Windows** | [v0.8.0](https://github.com/starry335/live-interpreter/releases/tag/v0.8.0) | [LiveInterpreter-v0.8.0-desktop-portable.zip](https://github.com/starry335/live-interpreter/releases/download/v0.8.0/LiveInterpreter-v0.8.0-desktop-portable.zip)（15.7 MB，解压即用） | Windows 10 / 11（64 位） |
+| **Windows** | [v0.9.1](https://github.com/starry335/live-interpreter/releases/tag/v0.9.1) | [LiveInterpreter-v0.9.1-desktop-portable.zip](https://github.com/starry335/live-interpreter/releases/download/v0.9.1/LiveInterpreter-v0.9.1-desktop-portable.zip)（约 15.7 MB，解压即用） | Windows 10 / 11（64 位） |
 
 > 个人配置、加密保存的 API Key 与已下载的本地模型存放在系统应用数据目录中，覆盖升级不会丢失。各版本变更见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
 
@@ -102,6 +102,7 @@
 | 文档 | 内容 |
 |---|---|
 | [docs/GUIDE.md](docs/GUIDE.md) | OBS / 直播姬透明源、Chrome/Edge 标签页扩展、自定义词表格式、CLI 参数、双端打包与 WhisperX 对齐 |
+| [docs/HOTWORD_GUIDE.md](docs/HOTWORD_GUIDE.md) | 界面内联网标词性添加热词、可视词性标签管理，以及随仓 Skill（`.agents/skills/hotword-onboarding/SKILL.md`）说明 |
 | [docs/BENCHMARK_V03.md](docs/BENCHMARK_V03.md) | 92 分钟真实直播评测集 `gold-v0.3` 指标与复现命令（另见 [bench/README.md](bench/README.md)） |
 | [docs/STABILITY.md](docs/STABILITY.md) | 断线自动重连、热备切换与长直播稳定性说明 |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | 完整版本更新日志 |

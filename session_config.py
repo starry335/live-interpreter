@@ -56,7 +56,6 @@ EDGE_TAB_DEVICE = "__edge_tab_audio__"
 
 OVERLAY_MODE_LABELS: Tuple[Tuple[str, str], ...] = (
     ("直播透明窗口（免抠像）", "alpha"),
-    ("桌面透明悬浮窗", "desktop"),
 )
 
 MIN_END_SILENCE, MAX_END_SILENCE = 200, 6000
@@ -123,7 +122,7 @@ _SETTINGS: Tuple[SettingSpec, ...] = (
     SettingSpec("work_dir", "str", ""),
     SettingSpec("hotwords", "str", ""),
     SettingSpec("overlay_enabled", "bool", True),
-    SettingSpec("overlay_show_source", "bool", False),
+    SettingSpec("overlay_show_source", "bool", True, label="同时显示日文原文"),
     SettingSpec("record_screen", "bool", False),
     SettingSpec("translate_enabled", "bool", True),
     SettingSpec("visual_enabled", "bool", False),
@@ -171,7 +170,6 @@ def schema(platform: Optional[str] = None) -> Dict[str, object]:
                      for name, entry in FEATURES.items()},
         "labels": {
             "loopback": loopback_label(platform),
-            "edge_tab": edge_tab_label(platform),
             "overlay_modes": [{"label": label, "value": value}
                               for label, value in OVERLAY_MODE_LABELS],
         },
@@ -321,14 +319,20 @@ def normalize(raw: Dict[str, object], platform: Optional[str] = None) -> Normali
         engine = fallback
 
     device = str(settings["audio_device"] or "")
-    if device == edge_tab_label(platform) and engine not in engine_pairing.CLOUD_TRANSLATING_ENGINES \
-            and engine != "gummy":
-        errors.append("Edge 标签页音频需要云端实时引擎，请选择 Qwen3.1。")
+    if device in (EDGE_TAB_LABEL_WINDOWS, EDGE_TAB_LABEL_MACOS, EDGE_TAB_DEVICE):
+        settings["audio_device"] = loopback_label(platform)
+        notes.append("已移除标签页采集，音频设备改为默认电脑声音。")
+
+    settings["overlay_mode"] = OVERLAY_MODE_LABELS[0][0]
+    settings["overlay_enabled"] = True
+    settings["visual_enabled"] = False
 
     silence = min(MAX_END_SILENCE, max(MIN_END_SILENCE,
                                        _as_int(settings["gummy_max_end_silence"], 500)))
     hold = min(MAX_HOLD, max(MIN_HOLD, _as_float(settings["overlay_hold_seconds"], 8.0)))
     chunk_seconds = _as_float(settings["chunk_seconds"], 1.0)
+    raw_port = _as_int(settings.get("port"), 8765)
+    port_str = str(raw_port if 1024 <= raw_port <= 65535 else 8765)
 
     stored_backup = str(settings["asr_backup_engine"] or "")
     backup_requested = bool(settings["asr_backup"])
@@ -351,6 +355,7 @@ def normalize(raw: Dict[str, object], platform: Optional[str] = None) -> Normali
         "asr_backup_engine": backup_engine,
         "asr_backup": bool(backup_engine) and backup_requested,
         "mt_model": mt_model,
+        "port": port_str,
         "gummy_max_end_silence": str(silence),
         "overlay_hold_seconds": f"{hold:g}",
         "chunk_seconds": f"{chunk_seconds:g}",
@@ -446,8 +451,8 @@ def audio_device_argument(device: str, platform: Optional[str] = None,
         label, raw = application_device
         if device == label:
             return str(raw)
-    if device in (edge_tab_label("darwin"), edge_tab_label("win32")):
-        return EDGE_TAB_DEVICE
+    if device in (EDGE_TAB_LABEL_WINDOWS, EDGE_TAB_LABEL_MACOS, EDGE_TAB_DEVICE):
+        return LOOPBACK_DEVICE
     if device in (loopback_label("darwin"), loopback_label("win32")):
         return LOOPBACK_DEVICE
     return device
@@ -467,7 +472,7 @@ def build_backend_argv(normalized: Normalized, *,
     engine = str(settings["asr_engine"])
     gradient = str(settings["overlay_color"] or "") == overlay_style.GRADIENT_LABEL
     overlay_mode = dict(OVERLAY_MODE_LABELS).get(
-        str(settings["overlay_mode"] or ""), "desktop")
+        str(settings["overlay_mode"] or ""), "alpha")
 
     argv: List[str] = [
         "--audio-device", audio_arg,
@@ -500,8 +505,7 @@ def build_backend_argv(normalized: Normalized, *,
         "--work-dir", str(settings["work_dir"] or ""),
     ]
 
-    edge_tab_audio = audio_arg == EDGE_TAB_DEVICE
-    if (edge_tab_audio and overlay_mode != "alpha") or not bool(settings["overlay_enabled"]):
+    if not bool(settings["overlay_enabled"]):
         argv.append("--no-overlay")
     argv.append("--overlay-show-source" if settings["overlay_show_source"]
                 else "--overlay-hide-source")

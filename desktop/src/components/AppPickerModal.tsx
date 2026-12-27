@@ -107,13 +107,25 @@ export function AppPickerModal({
                       backgroundColor: active ? "var(--accent-soft)" : "transparent",
                     }}
                   >
-                    {app.playing ? (
-                      <Volume2 className="h-4 w-4 shrink-0 text-emerald-500" />
-                    ) : (
-                      <AppWindow
-                        className="h-4 w-4 shrink-0"
-                        style={{ color: "var(--text-secondary)" }}
+                    {app.icon ? (
+                      <img
+                        src={app.icon}
+                        alt=""
+                        draggable={false}
+                        width={28}
+                        height={28}
+                        className="h-7 w-7 shrink-0 rounded-md object-contain"
                       />
+                    ) : (
+                      <span
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                        style={{
+                          backgroundColor: "var(--bg-subtle)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        <AppWindow className="h-4 w-4" />
+                      </span>
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[13px] font-medium">
@@ -127,7 +139,8 @@ export function AppPickerModal({
                       </div>
                     </div>
                     {app.playing && (
-                      <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        <Volume2 className="h-3.5 w-3.5" />
                         播放中
                       </span>
                     )}
