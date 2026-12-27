@@ -1344,7 +1344,7 @@ final class BackendController: ObservableObject {
         settings.overlay_font = "苹方（推荐）"
         settings.overlay_font_size = "32"
         settings.overlay_hold_seconds = "8"
-        settings.overlay_show_source = false
+        settings.overlay_show_source = true
         scheduleSave()
         appendLog("已恢复默认字幕外观。")
     }

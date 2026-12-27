@@ -47,6 +47,7 @@ def select_candidates(index, text: str, max_tier: int):
     """
     return [item for item in index.find(text)
             if (item.canonical in core_name_decision.CORE_NAMES
+                or hotword_taxonomy.is_custom_target(item.canonical)
                 or hotword_taxonomy.tier_of(item.canonical) <= max_tier)]
 
 

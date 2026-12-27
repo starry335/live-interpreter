@@ -848,7 +848,7 @@ def _run_macos_alpha_subtitle_window(args, state, stop_event):
     ]
     if appearance_path and appearance_path.exists():
         cmd.extend(["--appearance-file", str(appearance_path)])
-    if bool(getattr(args, "overlay_show_source", False)) and is_desktop:
+    if bool(getattr(args, "overlay_show_source", True)):
         cmd.append("--show-source")
     if is_preview:
         cmd.append("--preview")
@@ -926,7 +926,7 @@ def _run_macos_alpha_subtitle_window(args, state, stop_event):
                 fallback_font=font_family,
                 fallback_font_size=font_size,
                 fallback_hold_seconds=args.overlay_hold_seconds,
-                fallback_show_source=bool(getattr(args, "overlay_show_source", False)) and is_desktop,
+                fallback_show_source=bool(getattr(args, "overlay_show_source", True)),
                 default_opacity=default_opacity,
             )
 
@@ -952,7 +952,7 @@ def _run_macos_alpha_subtitle_window(args, state, stop_event):
                         "heartbeat": hb if (is_newest_block and l_idx == len(blines) - 1) else 0,
                     })
 
-            show_src = bool(settings.get("overlay_show_source", False))
+            show_src = bool(settings.get("overlay_show_source", True))
             source_text = ""
             if show_src and events:
                 originals = [str(e.get("source") or "").strip() for e in events if str(e.get("source") or "").strip()][-2:]
@@ -1183,7 +1183,7 @@ def run_alpha_subtitle_window(args, state, stop_event):
             fallback_font=getattr(args, "overlay_font", ""),
             fallback_font_size=max(15, getattr(args, "overlay_font_size", 32)),
             fallback_hold_seconds=getattr(args, "overlay_hold_seconds", 8),
-            fallback_show_source=bool(getattr(args, "overlay_show_source", False)),
+            fallback_show_source=bool(getattr(args, "overlay_show_source", True)),
             default_opacity=0,
         )
         current_dpi = _window_dpi(user, hwnd)

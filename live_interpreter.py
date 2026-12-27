@@ -1132,7 +1132,7 @@ def make_handler(
             fallback_font = getattr(overlay_args, "overlay_font", "")
             fallback_font_size = max(15, getattr(overlay_args, "overlay_font_size", 32))
             fallback_hold_seconds = getattr(overlay_args, "overlay_hold_seconds", 8)
-            fallback_show_source = bool(getattr(overlay_args, "overlay_show_source", False))
+            fallback_show_source = bool(getattr(overlay_args, "overlay_show_source", True))
             if path == "/overlay-state":
                 resolved = overlay_style.resolve_overlay_appearance(
                     appearance,
@@ -1565,11 +1565,17 @@ HTML_PAGE = r"""<!doctype html>
         const data = await res.json();
         statusEl.textContent = data.status;
         if (!data.events.length) return;
-        eventsEl.innerHTML = data.events.slice().reverse().map(item => `
+        const showSource = !data.appearance || data.appearance.show_source !== false;
+        const items = data.events.slice().reverse().filter(item => showSource || (item.translated && item.translated.trim()));
+        if (!items.length) {
+          eventsEl.innerHTML = '<div class="empty">等待翻译结果</div>';
+          return;
+        }
+        eventsEl.innerHTML = items.map(item => `
           <section class="event">
             <div class="meta">${escapeHtml(item.time)} · ${escapeHtml(item.chunk)}</div>
             <div class="translated">${escapeHtml(item.translated || item.source)}</div>
-            <div class="source">${escapeHtml(item.source)}</div>
+            ${showSource && item.source ? `<div class="source">${escapeHtml(item.source)}</div>` : ""}
           </section>
         `).join("");
       } catch (err) {
@@ -3125,7 +3131,15 @@ def handle_cloud_output(
                     and (message.get("streaming") or message.get("draft"))
                 )
                 if not provisional:
-                    print(f"{engine_name} {label} {sentence_id}: {text}", flush=True)
+                    if final and source and translated and str(source).strip() != str(translated).strip():
+                        print(f"{engine_name} {label} {sentence_id}: {source} => {translated}", flush=True)
+                    else:
+                        print(f"{engine_name} {label} {sentence_id}: {text}", flush=True)
+        elif event == "translation_started":
+            sid = message.get("sentence_id")
+            src = str(message.get("source") or "").strip()
+            if src:
+                print(f"{engine_name} translating [{sid}]: {src[:80]}", flush=True)
         elif event == "sentence_state":
             sentence_id = str(message.get("sentence_id") or "")
             committed = str(message.get("committed") or "")
@@ -3407,6 +3421,46 @@ def cloud_stream_loop(
     failures = 0
     rapid_failures: List[float] = []
     pcm_stream: Optional[PcmStream] = None
+    reload_file = args.work_dir / "hotword_reload.json"
+    reload_state: Dict[str, object] = {"revision": 0}
+    try:
+        if reload_file.is_file():
+            existing_reload = json.loads(reload_file.read_text(encoding="utf-8"))
+            if isinstance(existing_reload, dict):
+                reload_state["revision"] = int(existing_reload.get("revision") or 0)
+    except Exception:
+        pass
+
+    def _set_hotword_command(cmd: List[str], hotword_path: str) -> List[str]:
+        updated: List[str] = []
+        skip_next = False
+        for token in cmd:
+            if skip_next:
+                skip_next = False
+                continue
+            if token in {"--hotwords", "--hotwords-file"}:
+                skip_next = True
+                continue
+            updated.append(token)
+        if hotword_path and Path(hotword_path).expanduser().is_file():
+            updated.extend(["--hotwords", str(Path(hotword_path).expanduser().resolve())])
+        return updated
+
+    def _check_hotword_reload() -> Optional[Dict[str, object]]:
+        try:
+            if not reload_file.is_file():
+                return None
+            data = json.loads(reload_file.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                return None
+            rev = int(data.get("revision") or 0)
+            if rev > int(reload_state.get("revision") or 0):
+                reload_state["revision"] = rev
+                return data
+        except Exception:
+            return None
+        return None
+
     try:
         if args.audio_device != BROWSER_DEVICE:
             pcm_stream = PcmStream(args.audio_device)
@@ -3414,17 +3468,51 @@ def cloud_stream_loop(
             session_id = uuid.uuid4().hex[:12]
             connection_state: Dict[str, object] = {
                 "ok": False, "ended": False, "error": "", "connected_at": None,
-                "last_output": time.monotonic(),
+                "last_output": time.monotonic(), "hotword_reload": False,
             }
+            watch_stop = threading.Event()
+
+            def _watch_hotwords() -> None:
+                while not watch_stop.wait(0.5) and not stop_event.is_set():
+                    req = _check_hotword_reload()
+                    if req is None:
+                        continue
+                    nonlocal command
+                    new_hw = str(req.get("hotwords") or "").strip()
+                    new_tax = str(req.get("taxonomy") or "").strip()
+                    if new_tax:
+                        os.environ["LIVEINTERPRETER_HOTWORD_TAXONOMY"] = new_tax
+                    command = _set_hotword_command(command, new_hw)
+                    args.hotwords = new_hw
+                    connection_state["hotword_reload"] = True
+                    connection_state["ended"] = True
+                    state.set_status(f"{engine_name}: 热词已更新，正在实时重载…")
+                    print(f"{engine_name}: hotword glossary updated, reloading worker live…", flush=True)
+                    proc = cloud_holder.get("proc")
+                    if proc is not None and proc.poll() is None:
+                        try:
+                            proc.terminate()
+                        except OSError:
+                            pass
+                    return
+
+            watcher = threading.Thread(target=_watch_hotwords, name="hotword-reload-watch", daemon=True)
+            watcher.start()
             try:
                 run_cloud_session(args, state, stop_event, audio_holder, cloud_holder, browser_audio,
                                   pcm_stream, command, engine_name, session_id, connection_state)
             except Exception as exc:
                 connection_state["error"] = str(exc)
+            finally:
+                watch_stop.set()
             if connection_state.get("fatal"):
                 stop_event.set()
             if stop_event.is_set():
                 break
+            if connection_state.get("hotword_reload"):
+                failures = 0
+                print(f"{engine_name}: hotword update applied.", flush=True)
+                continue
             connected_at = connection_state.get("connected_at")
             if connected_at is not None and time.monotonic() - float(connected_at) >= 60:
                 failures = 0
@@ -3856,8 +3944,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--overlay-show-source",
         action="store_true",
-        default=False,
-        help="Show recognized source text above the translation in the overlay.",
+        default=True,
+        help="Show recognized source text above the translation in the overlay (default: on).",
     )
     parser.add_argument("--overlay-hide-source", dest="overlay_show_source", action="store_false")
     args = parser.parse_args(argv)

@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AnalyzeHotwordsPayload,
+  AnalyzedHotwordItem,
   ApiKeyStatus,
   AppMeta,
   AppSettings,
@@ -134,8 +136,21 @@ export const supervisorApi = {
       audio_device ? { audio_device } : {}
     ),
   hotwords: () => request<HotwordsPayload>("GET", "/api/hotwords"),
-  saveHotwords: (sections: HotwordSections) =>
-    request<HotwordsPayload>("PUT", "/api/hotwords", { sections }),
+  saveHotwords: (
+    sections: HotwordSections,
+    taxonomy_updates?: Array<Record<string, unknown>>
+  ) =>
+    request<HotwordsPayload>("PUT", "/api/hotwords", {
+      sections,
+      ...(taxonomy_updates ? { taxonomy_updates } : {}),
+    }),
+  analyzeHotwords: (terms: string | string[], context_hint?: string) =>
+    request<AnalyzeHotwordsPayload>("POST", "/api/hotwords/analyze", {
+      terms,
+      context_hint: context_hint || "",
+    }),
+  commitHotwords: (items: AnalyzedHotwordItem[]) =>
+    request<HotwordsPayload>("POST", "/api/hotwords/commit", { items }),
   clearHotwords: () => request<HotwordsPayload>("POST", "/api/hotwords/clear", {}),
   status: () => request<SupervisorStatus>("GET", "/api/status"),
   events: () => request<EventsPayload>("GET", "/api/events"),

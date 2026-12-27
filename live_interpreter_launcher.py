@@ -444,7 +444,7 @@ class Launcher:
         self.overlay_enabled = BooleanVar(value=True)
         self.overlay_mode = StringVar(value=next((label for label, mode in OVERLAY_MODES.items()
                                                 if mode == os.environ.get("LIVE_INTERPRETER_OVERLAY_MODE")), "直播透明窗口（免抠像）"))
-        self.overlay_show_source = BooleanVar(value=False)
+        self.overlay_show_source = BooleanVar(value=True)
         self.record_screen = BooleanVar(value=False)
         self.translate_enabled = BooleanVar(value=True)
         self.visual_enabled = BooleanVar(value=False)

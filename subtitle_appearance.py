@@ -35,7 +35,7 @@ DEFAULTS: Dict[str, object] = {
     "outline_percent": 100,
     "overlay_font_size": 15,
     "overlay_hold_seconds": 8,
-    "overlay_show_source": False,
+    "overlay_show_source": True,
     "overlay_color": "",
     "overlay_style": "",
     "overlay_font": "",
@@ -145,7 +145,7 @@ def normalize(data: Optional[Dict[str, object]]) -> Dict[str, object]:
         source.get("overlay_font_size"), 15, 256, float(DEFAULTS["overlay_font_size"]))))
     result["overlay_hold_seconds"] = int(round(_number(
         source.get("overlay_hold_seconds"), 2, 30, float(DEFAULTS["overlay_hold_seconds"]))))
-    result["overlay_show_source"] = bool(source.get("overlay_show_source", False))
+    result["overlay_show_source"] = bool(source.get("overlay_show_source", True))
 
     active = str(source.get("active_preset") or "").strip()
     if active in PRESET_IDS:

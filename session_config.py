@@ -122,7 +122,7 @@ _SETTINGS: Tuple[SettingSpec, ...] = (
     SettingSpec("work_dir", "str", ""),
     SettingSpec("hotwords", "str", ""),
     SettingSpec("overlay_enabled", "bool", True),
-    SettingSpec("overlay_show_source", "bool", False),
+    SettingSpec("overlay_show_source", "bool", True, label="同时显示日文原文"),
     SettingSpec("record_screen", "bool", False),
     SettingSpec("translate_enabled", "bool", True),
     SettingSpec("visual_enabled", "bool", False),

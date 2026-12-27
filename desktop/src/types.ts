@@ -219,16 +219,72 @@ export interface LogEntry {
 export interface HotwordSections {
   hotwords: string;
   aliases: string;
+  candidates: string;
   asr: string;
   "asr-warm": string;
   forbidden: string;
 }
 
+export interface HotwordTaxonomyOption {
+  id: string | number;
+  label: string;
+}
+
+export interface HotwordEntry {
+  id: string;
+  section: keyof HotwordSections;
+  source: string;
+  target: string;
+  kind: string;
+  kind_label: string;
+  tier: number;
+  tier_label: string;
+  group: string;
+  entity: string;
+  note: string;
+  custom_taxonomy: boolean;
+}
+
+export interface AnalyzedHotwordItem {
+  input: string;
+  source: string;
+  target: string;
+  extra_surfaces: string[];
+  include_extra_surfaces?: boolean;
+  kind: string;
+  kind_label: string;
+  tier: number;
+  tier_label: string;
+  group: string;
+  entity: string;
+  section: keyof HotwordSections;
+  is_nickname: boolean;
+  homophone_risk: "low" | "medium" | "high";
+  note: string;
+  warnings: string[];
+  decision_preview: string;
+  web_sources?: string[];
+  selected?: boolean;
+}
+
+export interface AnalyzeHotwordsPayload {
+  model: string;
+  elapsed_ms: number;
+  items: AnalyzedHotwordItem[];
+}
+
 export interface HotwordsPayload {
   source: string;
   custom_path: string;
+  custom_taxonomy_path?: string;
   is_custom: boolean;
   sections: HotwordSections;
+  entries?: HotwordEntry[];
+  taxonomy_kinds?: HotwordTaxonomyOption[];
+  taxonomy_tiers?: HotwordTaxonomyOption[];
+  reloaded?: boolean;
+  added?: number;
+  updated?: number;
 }
 
 export interface LocalInstallState {

@@ -85,7 +85,7 @@ class EdgeAudioInputTest(unittest.TestCase):
         self.assertEqual(data["text"], "你好")
         self.assertEqual(data["units"], ["你好"])
         self.assertEqual(data["history_transparency"], 0)
-        self.assertEqual(data["source"], "")
+        self.assertEqual(data["source"], "こんにちは")
         self.assertEqual(data["font_size"], 32)
         self.assertEqual(data["color"], "#FFFFFF")
         self.assertEqual(data["stroke"], "#08080C")

@@ -32,7 +32,7 @@ a = Analysis(
         (str(ROOT / 'tools' / 'ProcessAudio.exe'), 'tools'),
     ],
     hiddenimports=['certifi', 'websocket', 'tkinter', 'tkinter.font', 'hotwords',
-                   'hotword_groups', 'hotword_memory', 'hotword_taxonomy', 'hotword_candidates',
+                   'hotword_groups', 'hotword_memory', 'hotword_taxonomy', 'hotword_candidates', 'hotword_tagger',
                    'runtime_safety', 'overlay_style', 'alpha_subtitle_window', 'app_icons', 'subtitle_lines',
                    'subtitle_units', 'subtitle_view', 'subtitle_appearance',
                    'asr_fallback', 'asr_consensus', 'dual_asr',

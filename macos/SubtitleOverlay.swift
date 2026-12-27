@@ -71,7 +71,7 @@ struct OverlayRenderState {
     var historyTransparency: Int = 0
     var outlineColor: String = ""
     var outlinePercent: CGFloat = 100
-    var showSource: Bool = false
+    var showSource: Bool = true
 }
 
 // MARK: - Color & Font utilities (matching overlay_style.py)

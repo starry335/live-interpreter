@@ -203,6 +203,10 @@ private struct LiveDashboardView: View {
                     Label("实时字幕监视器", systemImage: "text.bubble")
                         .font(.headline)
                     Spacer()
+                    Toggle("同时显示日文", isOn: $controller.settings.overlay_show_source)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .onChange(of: controller.settings.overlay_show_source) { _, _ in controller.scheduleSave() }
                     Button("打开网页字幕") { controller.openSubtitleWebPage() }
                         .buttonStyle(.link)
                     Button("浏览器扩展目录") { controller.openExtensionFolder() }
@@ -234,9 +238,13 @@ private struct LiveDashboardView: View {
                         ScrollViewReader { proxy in
                             ScrollView {
                                 LazyVStack(alignment: .leading, spacing: 10) {
-                                    ForEach(controller.liveEvents) { ev in
+                                    let showSource = controller.settings.overlay_show_source || !controller.settings.translate_enabled
+                                    let visibleEvents = showSource
+                                        ? controller.liveEvents
+                                        : controller.liveEvents.filter { !$0.translated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                                    ForEach(visibleEvents) { ev in
                                         VStack(alignment: .leading, spacing: 4) {
-                                            if !ev.source.isEmpty {
+                                            if showSource && !ev.source.isEmpty {
                                                 Text(ev.source)
                                                     .font(.system(size: 13))
                                                     .foregroundStyle(.secondary)
@@ -781,7 +789,7 @@ private struct AppearanceView: View {
                         HStack(spacing: 16) {
                             Toggle("启用桌面透明字幕窗", isOn: $controller.settings.overlay_enabled)
                                 .onChange(of: controller.settings.overlay_enabled) { _, _ in controller.scheduleSave() }
-                            Toggle("同时显示日文原文（桌面模式）", isOn: $controller.settings.overlay_show_source)
+                            Toggle("同时显示日文原文", isOn: $controller.settings.overlay_show_source)
                                 .onChange(of: controller.settings.overlay_show_source) { _, _ in controller.scheduleSave() }
                             Spacer()
                             Button("恢复默认样式") { controller.resetAppearanceDefaults() }

@@ -316,7 +316,7 @@ def resolve_overlay_appearance(
     fallback_font: object = "",
     fallback_font_size: float = 32,
     fallback_hold_seconds: float = 8,
-    fallback_show_source: bool = False,
+    fallback_show_source: bool = True,
     default_opacity: Optional[int] = None,
 ) -> Dict[str, object]:
     """Merge live appearance overrides with startup fallbacks into one render payload.

@@ -12,12 +12,15 @@ import { PricingModal } from "./components/PricingModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopStatusBar } from "./components/TopStatusBar";
 import type {
+  AnalyzedHotwordItem,
   ApiKeyStatus,
   AppMeta,
   AppSettings,
   AudioSources,
   AudioTestResult,
+  HotwordEntry,
   HotwordSections,
+  HotwordTaxonomyOption,
   LiveSubtitleEvent,
   LocalInstallState,
   LogEntry,
@@ -79,10 +82,14 @@ export default function App() {
   const [hotwordSections, setHotwordSections] = useState<HotwordSections>({
     hotwords: "",
     aliases: "",
+    candidates: "",
     asr: "",
     "asr-warm": "",
     forbidden: "",
   });
+  const [hotwordEntries, setHotwordEntries] = useState<HotwordEntry[]>([]);
+  const [hotwordKinds, setHotwordKinds] = useState<HotwordTaxonomyOption[]>([]);
+  const [hotwordTiers, setHotwordTiers] = useState<HotwordTaxonomyOption[]>([]);
 
   const [isBusy, setIsBusy] = useState(false);
   const [isTestingAudio, setIsTestingAudio] = useState(false);
@@ -146,15 +153,38 @@ export default function App() {
     }
   }, [showToast]);
 
+  const applyHotwordsPayload = useCallback(
+    (hw: {
+      source: string;
+      sections: HotwordSections;
+      entries?: HotwordEntry[];
+      taxonomy_kinds?: HotwordTaxonomyOption[];
+      taxonomy_tiers?: HotwordTaxonomyOption[];
+    }) => {
+      setHotwordSource(hw.source);
+      setHotwordSections({
+        hotwords: hw.sections.hotwords ?? "",
+        aliases: hw.sections.aliases ?? "",
+        candidates: hw.sections.candidates ?? "",
+        asr: hw.sections.asr ?? "",
+        "asr-warm": hw.sections["asr-warm"] ?? "",
+        forbidden: hw.sections.forbidden ?? "",
+      });
+      setHotwordEntries(hw.entries ?? []);
+      if (hw.taxonomy_kinds) setHotwordKinds(hw.taxonomy_kinds);
+      if (hw.taxonomy_tiers) setHotwordTiers(hw.taxonomy_tiers);
+    },
+    []
+  );
+
   const refreshHotwords = useCallback(async () => {
     try {
       const hw = await supervisorApi.hotwords();
-      setHotwordSource(hw.source);
-      setHotwordSections(hw.sections);
+      applyHotwordsPayload(hw);
     } catch (err) {
       showToast(String((err as Error).message || err), "error");
     }
-  }, [showToast]);
+  }, [applyHotwordsPayload, showToast]);
 
   const refreshCapabilities = useCallback(async () => {
     try {
@@ -196,8 +226,7 @@ export default function App() {
           setAppearance(app);
           setApiKeyStatus(keySt);
           setStatus(supSt);
-          setHotwordSource(hw.source);
-          setHotwordSections(hw.sections);
+          applyHotwordsPayload(hw);
           if (sc.capabilities.local_engine) {
             setLocalInstall((prev) => ({ ...prev, isReady: true }));
           }
@@ -619,25 +648,51 @@ export default function App() {
   const handleClearExternalHotwords = async () => {
     try {
       const hw = await supervisorApi.clearHotwords();
-      setHotwordSource(hw.source);
-      setHotwordSections(hw.sections);
+      applyHotwordsPayload(hw);
       setSettings((prev) => (prev ? { ...prev, hotwords: "" } : prev));
-      showToast("已恢复使用内置热词分组");
+      showToast(
+        hw.reloaded
+          ? "已恢复内置热词分组并实时重载"
+          : "已恢复使用内置热词分组"
+      );
     } catch (err) {
       showToast(String((err as Error).message || err), "error");
     }
   };
 
-  const handleSaveCustomHotwords = async () => {
+  const handleSaveCustomHotwords = async (
+    sectionsOverride?: HotwordSections,
+    taxonomyUpdates?: Array<Record<string, unknown>>
+  ) => {
     try {
-      const hw = await supervisorApi.saveHotwords(hotwordSections);
-      setHotwordSource(hw.source);
-      setHotwordSections(hw.sections);
+      const hw = await supervisorApi.saveHotwords(
+        sectionsOverride ?? hotwordSections,
+        taxonomyUpdates
+      );
+      applyHotwordsPayload(hw);
       setSettings((prev) => (prev ? { ...prev, hotwords: hw.source } : prev));
-      showToast("个人热词表已保存");
+      showToast(
+        hw.reloaded ? "热词与词性已保存并实时生效" : "个人热词表与词性已保存"
+      );
     } catch (err) {
       showToast(String((err as Error).message || err), "error");
     }
+  };
+
+  const handleAnalyzeHotwords = async (
+    terms: string,
+    contextHint?: string
+  ): Promise<AnalyzedHotwordItem[]> => {
+    const res = await supervisorApi.analyzeHotwords(terms, contextHint);
+    return res.items || [];
+  };
+
+  const handleCommitHotwords = async (items: AnalyzedHotwordItem[]) => {
+    const hw = await supervisorApi.commitHotwords(items);
+    applyHotwordsPayload(hw);
+    setSettings((prev) => (prev ? { ...prev, hotwords: hw.source } : prev));
+    const summary = `已入库（新增 ${hw.added ?? 0}、更新 ${hw.updated ?? 0}）`;
+    showToast(hw.reloaded ? `${summary}，已实时重载生效` : summary);
   };
 
   const handleChooseWorkDir = async () => {
@@ -748,6 +803,12 @@ export default function App() {
                 void nativeBridge.openUrl(`http://127.0.0.1:${port}`);
               }}
               onGoToAudioTab={() => setSelectedTab("audio")}
+              onToggleShowSource={(enabled) => {
+                void patchSettings({ overlay_show_source: enabled }, true);
+                showToast(
+                  enabled ? "已开启同时显示日文原文" : "已关闭日文显示（仅显示中文）"
+                );
+              }}
             />
           )}
 
@@ -779,7 +840,9 @@ export default function App() {
               meta={meta}
               settings={settings}
               appearance={appearance}
-              onPatchSettings={(p) => patchSettings(p)}
+              onPatchSettings={(p) =>
+                patchSettings(p, "overlay_show_source" in p)
+              }
               onPatchAppearance={patchAppearance}
               onResetAppearance={() => void handleResetAppearance()}
             />
@@ -789,8 +852,12 @@ export default function App() {
             <HotwordsView
               settings={settings}
               isRunning={isRunning}
+              apiKeyConfigured={apiKeyStatus.configured}
               source={hotwordSource}
               sections={hotwordSections}
+              entries={hotwordEntries}
+              taxonomyKinds={hotwordKinds}
+              taxonomyTiers={hotwordTiers}
               onPatchSettings={(p) => patchSettings(p)}
               onChangeSection={(sec, val) =>
                 setHotwordSections((prev) => ({ ...prev, [sec]: val }))
@@ -798,7 +865,11 @@ export default function App() {
               onChooseFile={() => void handleChooseExternalHotwords()}
               onClearExternal={() => void handleClearExternalHotwords()}
               onReload={() => void refreshHotwords()}
-              onSaveCustom={() => void handleSaveCustomHotwords()}
+              onSaveCustom={(secOverride, taxUpdates) =>
+                handleSaveCustomHotwords(secOverride, taxUpdates)
+              }
+              onAnalyzeHotwords={handleAnalyzeHotwords}
+              onCommitHotwords={handleCommitHotwords}
             />
           )}
 

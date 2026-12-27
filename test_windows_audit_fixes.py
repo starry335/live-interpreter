@@ -159,6 +159,58 @@ class WindowsAuditRegressionTests(unittest.TestCase):
         self.assertFalse(backup._write(b"\x00\x01" * 160))
         self.assertFalse(backup.active)
 
+    def test_show_source_defaults_true_and_live_toggles_overlay_state(self):
+        # Default must show Japanese + Chinese together across schema & appearance.
+        self.assertTrue(session_config.default_settings()["overlay_show_source"])
+        self.assertTrue(subtitle_appearance.DEFAULTS["overlay_show_source"])
+        self.assertTrue(subtitle_appearance.normalize({})["overlay_show_source"])
+        argv_default = session_config.build_backend_argv(
+            session_config.normalize({}), audio_arg="__wasapi_loopback__"
+        )
+        self.assertIn("--overlay-show-source", argv_default)
+        argv_off = session_config.build_backend_argv(
+            session_config.normalize({"overlay_show_source": False}),
+            audio_arg="__wasapi_loopback__",
+        )
+        self.assertIn("--overlay-hide-source", argv_off)
+
+        # Live toggling via subtitle-appearance.json immediately hides/shows source on /overlay-state.
+        with tempfile.TemporaryDirectory() as tmp:
+            app_file = Path(tmp) / subtitle_appearance.FILENAME
+            subtitle_appearance.save(app_file, {"overlay_show_source": True})
+            state = live_interpreter.State()
+            state.upsert_event("s1", source="今日は配信ありがとう！", translated="今天谢谢大家来看直播！", final=True)
+            overlay_args = argparse.Namespace(
+                work_dir=Path(tmp),
+                appearance_file=str(app_file),
+                overlay_rows=4,
+                overlay_hold_seconds=30,
+                overlay_live_max_chars=1500,
+                overlay_show_source=True,
+            )
+            server = ThreadingHTTPServer(
+                ("127.0.0.1", 0),
+                live_interpreter.make_handler(
+                    state, live_interpreter.BrowserAudioInput(), threading.Event(), None, overlay_args
+                ),
+            )
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/overlay-state") as resp:
+                    on_data = json.load(resp)
+                self.assertEqual(on_data["source"], "今日は配信ありがとう！")
+                self.assertTrue(on_data["appearance"]["show_source"])
+
+                subtitle_appearance.save(app_file, {"overlay_show_source": False})
+                with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/overlay-state") as resp:
+                    off_data = json.load(resp)
+                self.assertEqual(off_data["source"], "")
+                self.assertFalse(off_data["appearance"]["show_source"])
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -45,6 +45,8 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 import app_icons
+import hotword_tagger
+import hotword_taxonomy
 import hotwords
 import launcher_settings
 import overlay_style
@@ -55,6 +57,7 @@ APP_VERSION = "0.8.1"
 LOOPBACK = "127.0.0.1"
 DEFAULT_PORT = 8791
 TOKEN_FILENAME = "supervisor.token"
+HOTWORD_RELOAD_FILENAME = "hotword_reload.json"
 MAX_LOG_LINES = 2000
 STOP_TIMEOUT = 8.0
 
@@ -113,7 +116,7 @@ MEMBER_COLOR_PRESETS: Tuple[Dict[str, object], ...] = (
 )
 
 HOTWORD_SECTION_ORDER: Tuple[str, ...] = (
-    "hotwords", "aliases", "asr", "asr-warm", "forbidden"
+    "hotwords", "aliases", "candidates", "asr", "asr-warm", "forbidden"
 )
 
 ALLOWED_CORS_ORIGINS = frozenset({
@@ -142,6 +145,10 @@ def appearance_path() -> Path:
 
 def custom_hotwords_path() -> Path:
     return launcher_settings.app_data_dir() / "hotwords_custom.txt"
+
+
+def custom_taxonomy_path() -> Path:
+    return launcher_settings.app_data_dir() / hotword_taxonomy.CUSTOM_FILENAME
 
 
 def default_work_dir() -> Path:
@@ -345,6 +352,8 @@ def parse_hotword_sections(text: str) -> Dict[str, str]:
         trimmed = raw_line.strip()
         if trimmed.startswith("[") and trimmed.endswith("]"):
             sec = trimmed[1:-1].strip().lower()
+            if sec == "terms":
+                sec = "hotwords"
             if sec in buckets:
                 current = sec
             continue
@@ -357,6 +366,93 @@ def parse_hotword_sections(text: str) -> Dict[str, str]:
         else:
             buckets[current].append(trimmed)
     return {sec: "\n".join(lines) for sec, lines in buckets.items()}
+
+
+def _split_hotword_line(line: str, section: str) -> Tuple[str, str]:
+    text = str(line or "").strip()
+    if section in {"asr", "asr-warm"}:
+        return text, ""
+    if "=>" in text:
+        left, right = text.split("=>", 1)
+        return left.strip().lstrip("~!"), right.strip()
+    return text.lstrip("~!"), ""
+
+
+def build_hotword_entries(sections: Dict[str, str]) -> List[Dict[str, object]]:
+    """Expand 6 text sections into visual rows enriched with Decision taxonomy tags."""
+    entries: List[Dict[str, object]] = []
+    for sec in HOTWORD_SECTION_ORDER:
+        raw = str(sections.get(sec) or "")
+        for idx, line in enumerate(raw.splitlines()):
+            trimmed = line.strip()
+            if not trimmed or trimmed.startswith("#"):
+                continue
+            source, target = _split_hotword_line(trimmed, sec)
+            if not source:
+                continue
+            if sec in {"asr", "asr-warm"}:
+                prof = hotword_taxonomy.profile_for_source(source) or hotword_taxonomy.TermProfile(
+                    hotword_taxonomy.TIER_CORE, hotword_taxonomy.KIND_UNKNOWN,
+                    hotword_taxonomy.DEFAULT_GROUP, "", source, custom=False,
+                )
+            else:
+                prof = hotword_taxonomy.profile_for(target or source)
+            entries.append({
+                "id": f"{sec}:{idx}:{source}",
+                "section": sec,
+                "source": source,
+                "target": target,
+                "kind": prof.kind,
+                "kind_label": prof.kind_label,
+                "tier": prof.tier,
+                "tier_label": prof.tier_label,
+                "group": prof.group,
+                "entity": prof.entity_id,
+                "note": prof.note,
+                "custom_taxonomy": bool(prof.custom),
+            })
+    return entries
+
+
+def upsert_section_entries(sections: Dict[str, str],
+                           items: List[Dict[str, object]]) -> Tuple[Dict[str, str], int, int]:
+    """In-place update matching source lines or append new items into sections."""
+    lines_by_sec: Dict[str, List[str]] = {
+        sec: [ln.strip() for ln in str(sections.get(sec) or "").splitlines() if ln.strip()]
+        for sec in HOTWORD_SECTION_ORDER
+    }
+    added = 0
+    updated = 0
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        sec = str(item.get("section") or "hotwords").strip().lower()
+        if sec not in lines_by_sec:
+            sec = "hotwords"
+        source = str(item.get("source") or "").strip()
+        target = str(item.get("target") or "").strip()
+        if not source:
+            continue
+        formatted = source if sec in {"asr", "asr-warm"} else f"{source} => {target or source}"
+        src_key = source.casefold()
+        found_in_target = False
+        for existing_sec, rows in lines_by_sec.items():
+            new_rows: List[str] = []
+            for row in rows:
+                r_src, _ = _split_hotword_line(row, existing_sec)
+                if r_src.casefold() == src_key:
+                    if existing_sec == sec and not found_in_target:
+                        new_rows.append(formatted)
+                        found_in_target = True
+                        updated += 1
+                    # Drop stale duplicate if moved across sections.
+                    continue
+                new_rows.append(row)
+            lines_by_sec[existing_sec] = new_rows
+        if not found_in_target:
+            lines_by_sec[sec].append(formatted)
+            added += 1
+    return ({sec: "\n".join(rows) for sec, rows in lines_by_sec.items()}, added, updated)
 
 
 def format_hotword_sections(sections: Dict[str, object]) -> str:
@@ -820,6 +916,8 @@ def _classify_log_level(line: str) -> str:
         or " final " in line
         or " partial " in line
         or " chunk " in line
+        or " hotword hit " in line
+        or " translating [" in line
     ):
         return "info"
     upper = line.upper()
@@ -864,6 +962,13 @@ class Supervisor:
             else (appearance_path() if settings_saver is None else None)
         )
         self._custom_hotwords_file = custom_hotwords_file or custom_hotwords_path()
+        self._custom_taxonomy_file = (
+            self._custom_hotwords_file.with_name(hotword_taxonomy.CUSTOM_FILENAME)
+            if custom_hotwords_file is not None
+            else custom_taxonomy_path()
+        )
+        hotword_taxonomy.set_custom_path(self._custom_taxonomy_file)
+        self._hotword_reload_rev = 0
         self.settings: Dict[str, object] = self._load()
         self.appearance: Dict[str, object] = load_appearance(self.settings, self._appearance_file)
         self.session: Optional[Session] = None
@@ -1101,7 +1206,7 @@ class Supervisor:
             "history_transparency": 0,
             "overlay_font_size": 32,
             "overlay_hold_seconds": 8,
-            "overlay_show_source": False,
+            "overlay_show_source": True,
             "overlay_color": "#FFFFFF",
             "overlay_style": "solid",
             "overlay_font": overlay_style.resolve_font_for_platform(default_font),
@@ -1116,7 +1221,7 @@ class Supervisor:
                 "overlay_font_size": "32",
                 "overlay_hold_seconds": "8",
                 "overlay_geometry": default_geom,
-                "overlay_show_source": False,
+                "overlay_show_source": True,
             })
             normalized = session_config.normalize(merged_settings, self.platform)
             if normalized.ok:
@@ -1125,44 +1230,186 @@ class Supervisor:
         return {"appearance": dict(self.appearance), "settings": dict(self.settings)}
 
     # -- hotwords editor -----------------------------------------------------
+    def _taxonomy_meta(self) -> Dict[str, object]:
+        return {
+            "taxonomy_kinds": [
+                {"id": k, "label": hotword_taxonomy.KIND_LABELS[k]}
+                for k in hotword_taxonomy.KINDS
+            ],
+            "taxonomy_tiers": [
+                {"id": t, "label": hotword_taxonomy.TIER_LABELS[t]}
+                for t in hotword_taxonomy.TIERS
+            ],
+            "custom_taxonomy_path": str(self._custom_taxonomy_file),
+        }
+
+    def _publish_hotword_reload(self, hotword_file: str) -> bool:
+        """Signal a running backend session to reload hotwords & taxonomy live."""
+        with self._lock:
+            running = bool(self.session and self.session.running)
+            if not running:
+                return False
+            self._hotword_reload_rev += 1
+            rev = self._hotword_reload_rev
+            work_dir = self.active_work_dir()
+        payload = {
+            "revision": rev,
+            "hotwords": str(hotword_file or ""),
+            "taxonomy": str(self._custom_taxonomy_file),
+            "timestamp": time.time(),
+        }
+        target = work_dir / HOTWORD_RELOAD_FILENAME
+        tmp = target.with_name(f".{target.name}.{os.getpid()}.{time.time_ns()}.tmp")
+        try:
+            work_dir.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, target)
+            self.append_log("已通知同传实时应用热词与词性更新。", level="info")
+            return True
+        except OSError as exc:
+            self.append_log(f"热词已保存，但通知同传实时应用失败：{exc}", level="warning")
+            return False
+        finally:
+            try:
+                if tmp.exists():
+                    tmp.unlink()
+            except OSError:
+                pass
+
     def get_hotwords(self) -> Dict[str, object]:
+        hotword_taxonomy.set_custom_path(self._custom_taxonomy_file)
         source = resolve_editor_hotwords_source(self.settings, self._custom_hotwords_file)
         if source is None:
+            empty_sections = {sec: "" for sec in HOTWORD_SECTION_ORDER}
             return {
                 "source": "",
                 "custom_path": str(self._custom_hotwords_file),
                 "is_custom": False,
-                "sections": {sec: "" for sec in HOTWORD_SECTION_ORDER},
+                "sections": empty_sections,
+                "entries": [],
+                **self._taxonomy_meta(),
             }
         try:
             text = source.read_text(encoding="utf-8-sig")
         except OSError as exc:
             raise SupervisorError(f"无法读取词表文件：{exc}") from exc
+        sections = parse_hotword_sections(text)
         return {
             "source": str(source),
             "custom_path": str(self._custom_hotwords_file),
             "is_custom": source.resolve() == self._custom_hotwords_file.resolve(),
-            "sections": parse_hotword_sections(text),
+            "sections": sections,
+            "entries": build_hotword_entries(sections),
+            **self._taxonomy_meta(),
         }
 
-    def save_hotwords(self, sections: Dict[str, object]) -> Dict[str, object]:
-        with self._lock:
-            if self.session is not None and self.session.running:
-                raise SupervisorError("同传正在运行，请先停止后再保存个人词表。")
+    def save_hotwords(self, sections: Dict[str, object],
+                      taxonomy_updates: Optional[List[Dict[str, object]]] = None) -> Dict[str, object]:
         content = format_hotword_sections(sections)
         try:
             self._custom_hotwords_file.parent.mkdir(parents=True, exist_ok=True)
             self._custom_hotwords_file.write_text(content, encoding="utf-8")
         except OSError as exc:
             raise SupervisorError(f"保存热词表失败：{exc}") from exc
+        if taxonomy_updates:
+            try:
+                hotword_taxonomy.merge_custom_entries(self._custom_taxonomy_file, taxonomy_updates)
+            except OSError as exc:
+                raise SupervisorError(f"保存热词词性表失败：{exc}") from exc
         self.update_settings({"hotwords": str(self._custom_hotwords_file)})
+        reloaded = self._publish_hotword_reload(str(self._custom_hotwords_file))
         self.append_log(f"个人热词表已保存到：{self._custom_hotwords_file}", level="info")
-        return self.get_hotwords()
+        payload = self.get_hotwords()
+        payload["reloaded"] = reloaded
+        return payload
+
+    def analyze_hotwords(self, terms: object, context_hint: str = "") -> Dict[str, object]:
+        if isinstance(terms, str):
+            raw_terms: object = terms
+        elif isinstance(terms, list):
+            raw_terms = [str(item or "") for item in terms]
+        else:
+            raise SupervisorError("请提供待标注的热词列表。")
+        api_key = self._load_api_key()
+        if not api_key:
+            raise SupervisorError("请先在「音频与引擎」中填写阿里云百炼 API Key，再使用联网词性标注。")
+        ws = str(self.settings.get("aliyun_workspace_id") or "")
+        region = str(self.settings.get("aliyun_region") or "beijing")
+        self.append_log("正在调用 Qwen3.8-Max + 联网搜索标注热词词性…", level="info")
+        try:
+            result = hotword_tagger.analyze_terms(
+                raw_terms,
+                api_key=api_key,
+                workspace_id=ws,
+                region=region,
+                context_hint=str(context_hint or "").strip() or hotword_tagger.DEFAULT_CONTEXT,
+            )
+        except Exception as exc:
+            raise SupervisorError(str(exc)) from exc
+        items = result.get("items") or []
+        self.append_log(
+            f"已完成 {len(items)} 条热词的联网词性标注（{result.get('elapsed_ms', 0)} ms），等待确认写入。",
+            level="info",
+        )
+        return result
+
+    def commit_hotwords(self, items: List[Dict[str, object]]) -> Dict[str, object]:
+        if not isinstance(items, list) or not items:
+            raise SupervisorError("没有可添加的热词条目。")
+        current = self.get_hotwords()
+        sections = dict(current.get("sections") or {})
+        expanded_rows: List[Dict[str, object]] = []
+        taxonomy_rows: List[Dict[str, object]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            source = str(item.get("source") or "").strip()
+            target = str(item.get("target") or "").strip()
+            if not source:
+                continue
+            sec = str(item.get("section") or "hotwords").strip().lower()
+            expanded_rows.append({"section": sec, "source": source, "target": target})
+            taxonomy_rows.append({
+                "source": source,
+                "target": target,
+                "kind": item.get("kind") or hotword_taxonomy.KIND_UNKNOWN,
+                "tier": item.get("tier", hotword_taxonomy.TIER_DISTANT),
+                "group": item.get("group") or "",
+                "entity": item.get("entity") or target or source,
+                "note": item.get("note") or "",
+            })
+            # Optionally include confirmed extra surfaces (e.g. katakana reading).
+            if bool(item.get("include_extra_surfaces", False)):
+                for extra in item.get("extra_surfaces") or ():
+                    ex = str(extra or "").strip()
+                    if ex and ex.casefold() != source.casefold():
+                        expanded_rows.append({"section": sec, "source": ex, "target": target})
+        if not expanded_rows:
+            raise SupervisorError("没有有效的热词条目。")
+        merged_sections, added, updated = upsert_section_entries(sections, expanded_rows)
+        saved = self.save_hotwords(merged_sections, taxonomy_updates=taxonomy_rows)
+        saved["added"] = added
+        saved["updated"] = updated
+        self.append_log(
+            f"已确认入库热词：新增 {added} 条、更新 {updated} 条（已写入词性与 Decision 规则）。",
+            level="info",
+        )
+        return saved
 
     def clear_external_hotwords(self) -> Dict[str, object]:
         self.update_settings({"hotwords": ""})
+        reloaded = False
+        with self._lock:
+            running = bool(self.session and self.session.running)
+        if running:
+            resolved_argv = resolve_hotwords_arguments(self.settings)
+            builtin_selected = resolved_argv[1] if len(resolved_argv) >= 2 else ""
+            reloaded = self._publish_hotword_reload(builtin_selected)
+            self.append_log("正在实时切换回内置热词分组。", level="info")
         self.append_log("已清除外部词表路径，恢复使用内置热词分组。", level="info")
-        return self.get_hotwords()
+        payload = self.get_hotwords()
+        payload["reloaded"] = reloaded
+        return payload
 
     # -- preview overlay & audio test ---------------------------------------
     def preview_status(self) -> Dict[str, object]:
@@ -1343,6 +1590,7 @@ class Supervisor:
             env = child_environment(
                 work_dir=self.active_work_dir(),
                 appearance_file=self._appearance_file,
+                taxonomy_file=self._custom_taxonomy_file,
                 include_secrets=bool(api_key or workspace_id),
                 api_key=api_key,
                 workspace_id=workspace_id,
@@ -1479,6 +1727,7 @@ CONTENT_TYPES: Dict[str, str] = {}
 
 def child_environment(*, work_dir: Optional[Path] = None,
                       appearance_file: Optional[Path] = None,
+                      taxonomy_file: Optional[Path] = None,
                       include_secrets: bool = False,
                       api_key: str = "",
                       workspace_id: str = "") -> Dict[str, str]:
@@ -1503,6 +1752,8 @@ def child_environment(*, work_dir: Optional[Path] = None,
         env["LIVE_INTERPRETER_WORK_DIR"] = str(work_dir)
     if appearance_file is not None:
         env["LIVEINTERPRETER_SUBTITLE_APPEARANCE"] = str(appearance_file)
+    if taxonomy_file is not None:
+        env[hotword_taxonomy.ENV_PATH] = str(taxonomy_file)
     if include_secrets:
         if api_key:
             env["DASHSCOPE_API_KEY"] = api_key
@@ -1701,7 +1952,10 @@ def make_handler(supervisor: Supervisor, token: str):
                 if not isinstance(sections, dict):
                     self._send(400, {"error": "invalid hotwords payload"})
                     return
-                self._mutate(lambda: supervisor.save_hotwords(sections))
+                tax_updates = body.get("taxonomy_updates")
+                if tax_updates is not None and not isinstance(tax_updates, list):
+                    tax_updates = None
+                self._mutate(lambda: supervisor.save_hotwords(sections, taxonomy_updates=tax_updates))
                 return
             self._send(404, {"error": "unknown endpoint"})
 
@@ -1732,6 +1986,21 @@ def make_handler(supervisor: Supervisor, token: str):
                 return
             if path == "/api/hotwords/clear":
                 self._mutate(supervisor.clear_external_hotwords)
+                return
+            if path == "/api/hotwords/analyze":
+                body = self._body()
+                self._mutate(lambda: supervisor.analyze_hotwords(
+                    body.get("terms"),
+                    str(body.get("context_hint") or ""),
+                ))
+                return
+            if path == "/api/hotwords/commit":
+                body = self._body()
+                items = body.get("items")
+                if not isinstance(items, list):
+                    self._send(400, {"error": "invalid items payload"})
+                    return
+                self._mutate(lambda: supervisor.commit_hotwords(items))
                 return
             if path == "/api/logs/clear":
                 self._mutate(supervisor.clear_logs)

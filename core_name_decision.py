@@ -32,8 +32,8 @@ import hotword_taxonomy as taxonomy
 
 CORE_ENTITIES = {
     "阿拉蕾": {
-        "label": "仲町阿拉蕾（あられ）",
-        "surfaces": ("仲町あられ", "あられ", "アラレ", "あられちゃん", "Nakamachi Arale"),
+        "label": "仲町阿拉蕾（あられ / あめち）",
+        "surfaces": ("仲町あられ", "あられ", "アラレ", "あめち", "アメチ", "あられちゃん", "Nakamachi Arale"),
     },
     "野乃花": {
         "label": "宫永野乃花（ののか）",
@@ -82,6 +82,15 @@ class CoreSpan:
         """Band / work / game / song / company: a proper noun, not a person."""
         return self.kind in taxonomy.PROPER_KINDS
 
+    @property
+    def uses_kind_question(self) -> bool:
+        """Non-person entities judged by Q_kind instead of person identity."""
+        return self.kind in (
+            *taxonomy.PROPER_KINDS,
+            taxonomy.KIND_MASCOT,
+            taxonomy.KIND_GAG,
+        )
+
     def as_dict(self) -> Dict[str, object]:
         return {"surface": self.surface, "canonical": self.canonical,
                 "route": self.route, "start": self.start, "end": self.end,
@@ -113,14 +122,16 @@ def veto_applies(span: "CoreSpan", action: Optional[dict] = None,
     applied.  A proper noun is still withheld when the model is very sure the
     surface is an ordinary word (VETO_MIN_KIND_CONFIDENCE).
     """
-    if span.tier <= 1 and not span.proper:
+    if span.tier <= 1 and not span.proper and (
+        span.canonical in CORE_NAMES or span.kind == taxonomy.KIND_PERSON
+    ):
         # Tier-1 people keep the original behaviour (a bare ゆの/りつ may be
         # removed from the ASR source).  Tier-1 *band* names (梦限大/MewType)
         # are proper nouns and follow the proper-noun rule below.
         return True
     if span.filler_hazard:
         return True
-    if span.proper and action:
+    if span.uses_kind_question and action:
         if (str(action.get("kind_choice") or "") == "ordinary"
                 and float(action.get("kind_confidence") or 0.0) >= VETO_MIN_KIND_CONFIDENCE):
             return True
@@ -213,7 +224,8 @@ class CoreNameDecider:
             tier = span.tier if span.tier else profile.tier
             descriptor = taxonomy.KIND_LABELS.get(kind, taxonomy.KIND_LABELS[taxonomy.KIND_UNKNOWN])
             tier_label = taxonomy.TIER_LABELS.get(tier, str(tier))
-            lines.append(f"{index}. 「{span.surface}」=（{descriptor}；{tier_label}）")
+            note_suffix = f"；{profile.note}" if profile.note else ""
+            lines.append(f"{index}. 「{span.surface}」→「{span.canonical}」（{descriptor}；{tier_label}{note_suffix}）")
         if reading_evidence:
             evidence_lines = [
                 f"{index}. " + item.as_state_line()
@@ -288,10 +300,10 @@ class CoreNameDecider:
                 },
             }
         for index, span in enumerate(spans, 1):
-            if span.proper:
-                # Band / work / game / song / company: asking "which member is
-                # this" would be meaningless, so the identity slot becomes a
-                # kind question specialised for this entity class.
+            if span.uses_kind_question:
+                # Band / work / game / song / company / mascot / gag: asking
+                # "which member is this" would be meaningless, so the identity
+                # slot becomes a kind question specialised for this entity class.
                 kind_label = taxonomy.KIND_LABELS.get(span.kind, span.kind)
                 questions[f"Q{index}_kind"] = {
                     "type": "choice",
@@ -306,7 +318,9 @@ class CoreNameDecider:
                         UNCERTAIN: "无法判断",
                     },
                 }
-            elif span.canonical in CORE_NAMES or (span.tier <= 1 and not span.proper):
+            elif (span.canonical in CORE_NAMES
+                  or (span.tier <= 1 and span.kind == taxonomy.KIND_PERSON
+                      and taxonomy.entity_of(span.canonical) in {taxonomy.entity_of(n) for n in CORE_NAMES})):
                 questions[f"Q{index}_identity"] = {
                     "type": "choice",
                     "instructions": (
@@ -316,17 +330,18 @@ class CoreNameDecider:
                     "criteria": identity_criteria,
                 }
             else:
-                own = {span.canonical: f"就是这个人物「{span.canonical}」"}
-                own["core_member"] = "梦限大五位成员之一（不是这个人物）"
-                own[OTHER] = "其他人物/作品角色"
-                own[ORDINARY] = "普通词、同音词、语气词，或 ASR 误识别（不是名字）"
+                kind_noun = "人物" if span.kind == taxonomy.KIND_PERSON else "专名"
+                own = {span.canonical: f"就是这个{kind_noun}「{span.canonical}」"}
+                own["core_member"] = "梦限大五位成员之一（不是这个条目）"
+                own[OTHER] = "其他人物/作品角色/实体"
+                own[ORDINARY] = "普通词、同音词、语气词，或 ASR 误识别（不是专名）"
                 own[UNCERTAIN] = "无法判断"
                 questions[f"Q{index}_identity"] = {
                     "type": "choice",
                     "instructions": (
                         f"当前句里的片段『{span.surface}』最可能是什么？"
-                        f"如果是「{span.canonical}」这个人物，选第一项；"
-                        "如果其实是普通词、同音误识别或别的人，选对应类别。"),
+                        f"如果是「{span.canonical}」这个{kind_noun}，选第一项；"
+                        "如果其实是普通词、同音误识别或别的对象，选对应类别。"),
                     "criteria": own,
                 }
             if span.candidate:
@@ -504,7 +519,7 @@ class CoreNameDecider:
             return "drop", f"filler-only sentence discourse={discourse:.2f}"
         if contrast >= 0.6 and identity == ORDINARY and confidence >= 0.5:
             return "drop", "contrast structure, ordinary word"
-        if span.proper:
+        if span.uses_kind_question:
             return CoreNameDecider._fuse_proper(
                 span, kind_choice, kind_conf, role, context_prob,
                 error_prob, meta, quote)

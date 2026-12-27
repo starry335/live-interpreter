@@ -33,6 +33,7 @@ a = Analysis(
         'hotword_memory',
         'hotword_taxonomy',
         'hotword_candidates',
+        'hotword_tagger',
         'runtime_safety',
         'overlay_style',
         'alpha_subtitle_window',

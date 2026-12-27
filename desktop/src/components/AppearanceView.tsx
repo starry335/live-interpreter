@@ -889,17 +889,36 @@ export function AppearanceView({
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-5">
-                <label className="flex cursor-pointer items-center gap-2 text-[12.5px]">
-                  <input
-                    type="checkbox"
-                    checked={settings.overlay_show_source}
-                    onChange={(e) =>
-                      onPatchSettings({ overlay_show_source: e.target.checked })
-                    }
-                    className="h-4 w-4 rounded accent-blue-500"
-                  />
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.overlay_show_source}
+                  aria-label="同时显示日文原文"
+                  onClick={() =>
+                    onPatchSettings({ overlay_show_source: !settings.overlay_show_source })
+                  }
+                  className="inline-flex cursor-pointer items-center gap-2.5 text-[12.5px] font-medium"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  <span
+                    className="relative inline-flex h-[20px] w-[36px] shrink-0 items-center rounded-full transition-colors"
+                    style={{
+                      backgroundColor: settings.overlay_show_source
+                        ? "var(--accent)"
+                        : "var(--border-strong)",
+                    }}
+                  >
+                    <span
+                      className="inline-block h-[16px] w-[16px] rounded-full bg-white shadow-sm transition-transform"
+                      style={{
+                        transform: settings.overlay_show_source
+                          ? "translateX(18px)"
+                          : "translateX(2px)",
+                      }}
+                    />
+                  </span>
                   同时显示日文原文
-                </label>
+                </button>
               </div>
 
               <button
