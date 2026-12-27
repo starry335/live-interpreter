@@ -217,6 +217,27 @@ class OnlineDecisionPipelineRegressionTests(unittest.TestCase):
                             reading_evidence=ev)
         self.assertNotIn("Q1_reading", client.last_questions)
 
+        # Tier-2 non-core person spans (e.g. 须贺) must NOT get Q1_reading
+        # because Q1_reading only offers CORE_NAMES as options.
+        tier2_span = core.CoreSpan("すが", "须贺", tier=2, kind="person")
+        decider.decide("聞こえますが", [], [tier2_span], reading_evidence=ev)
+        self.assertNotIn("Q1_reading", client.last_questions)
+
+    def test_tier2_short_kana_drop_does_not_report_false_source_drop(self):
+        decider = RecordingDecider(
+            actions_fn=lambda spans: [
+                {"surface": s.surface, "canonical": s.canonical,
+                 "action": "drop", "error_prob": 0.9,
+                 "kind_choice": "ordinary", "kind_confidence": 0.9}
+                for s in spans
+            ]
+        )
+        conn = _make_qwen_conn(decider=decider)
+        text, info = conn._apply_core_decision("聞こえますか？", "s-t2")
+        self.assertEqual(text, "聞こえますか？")
+        self.assertEqual(info["drops"], [])
+        self.assertIn("须贺", info["term_blocked"])
+
     def test_decision_veto_blocks_mugendai_hard_rewrite(self):
         conn = _make_qwen_conn()
         conn._publish_term_verdicts("s-block", {"term_blocked": ["梦限大"]})

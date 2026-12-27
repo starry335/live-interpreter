@@ -385,7 +385,8 @@ class CoreNameDecider:
                 }
             if (self.ask_reading_question
                     and reading_evidence is not None and index <= len(reading_evidence)
-                    and not span.proper):
+                    and not span.proper
+                    and span.canonical in CORE_NAMES):
                 evidence = reading_evidence[index - 1]
                 options = {name: name for name in CORE_NAMES}
                 options[OTHER] = "其他人物/作品角色"

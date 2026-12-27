@@ -1011,6 +1011,7 @@ class QwenASRStreamConnection(GummyConnection):
                   "message": f"core name decision error: {str(decision.error)[:200]}"})
             return text, {}
         drop_spans = []
+        drop_surfaces: List[str] = []
         guarded_keeps = []
         blocked_canonicals: set = set()
         confirmed_canonicals: set = set()
@@ -1039,6 +1040,7 @@ class QwenASRStreamConnection(GummyConnection):
                 # enough to delete them.
                 if _is_kana_only(span.surface) and len(span.surface.strip()) <= 2:
                     drop_spans.append((span.start, span.end))
+                    drop_surfaces.append(span.surface)
                     blocked_canonicals.add(span.canonical)
                 else:
                     guarded_keeps.append(span.surface)
@@ -1071,10 +1073,7 @@ class QwenASRStreamConnection(GummyConnection):
         info = {
             "actions": decision.actions,
             "reading_evidence": [item.as_dict() for item in evidence_items],
-            "drops": [action.get("surface") for action in decision.actions
-                      if action.get("action") == "drop"
-                      and _is_kana_only(str(action.get("surface") or ""))
-                      and len(str(action.get("surface") or "").strip()) <= 2],
+            "drops": list(drop_surfaces),
             "guarded_keeps": guarded_keeps,
             "term_blocked": sorted(blocked_canonicals),
             "term_confirmed": sorted(confirmed_canonicals | remembered),
