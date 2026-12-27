@@ -419,10 +419,10 @@ private final class SubtitleRenderer {
                 ctx.setLineWidth(totalStroke)
                 ctx.strokePath()
 
-                if customOutline == nil && mode == "normal" {
+                if customOutline == nil && state.style != "gradient" && mode == "normal" {
                     let memberStroke = themeW * 2.0 * outlineFactor
                     ctx.addPath(path)
-                    ctx.setStrokeColor(cgColor(state.colorHex, alpha: 1.0, dim: row.newest ? 1.0 : historyDim))
+                    ctx.setStrokeColor(cgColor(state.colorHex, alpha: 1.0, dim: 1.0))
                     ctx.setLineWidth(memberStroke)
                     ctx.strokePath()
                 }
@@ -636,7 +636,7 @@ private final class OverlayController: NSObject, NSApplicationDelegate {
     private var window: SubtitleOverlayWindow!
     private var canvas: SubtitleCanvasView!
     private var appearanceTimer: Timer?
-    private var lastAppearanceMTime: Date?
+    private var lastAppearanceSignature: String?
 
     func applyAppearance(_ app: AppearancePayload) {
         if let v = app.caption_background, !v.isEmpty { state.captionBackground = v }
@@ -661,8 +661,11 @@ private final class OverlayController: NSObject, NSApplicationDelegate {
         let url = URL(fileURLWithPath: path)
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
               let mtime = attrs[.modificationDate] as? Date else { return }
-        if lastAppearanceMTime == mtime { return }
-        lastAppearanceMTime = mtime
+        let fileSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        let inode = (attrs[.systemFileNumber] as? NSNumber)?.int64Value ?? 0
+        let sig = "\(mtime.timeIntervalSince1970)-\(fileSize)-\(inode)"
+        if lastAppearanceSignature == sig { return }
+        lastAppearanceSignature = sig
         guard let data = try? Data(contentsOf: url),
               let parsed = try? JSONDecoder().decode(AppearancePayload.self, from: data) else { return }
         applyAppearance(parsed)

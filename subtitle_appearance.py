@@ -10,7 +10,9 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, FrozenSet, Optional, Tuple
+
+import overlay_style
 
 ENV_PATH = "LIVEINTERPRETER_SUBTITLE_APPEARANCE"
 FILENAME = "subtitle-appearance.json"
@@ -72,12 +74,23 @@ def normalize(data: Optional[Dict[str, object]]) -> Dict[str, object]:
     outline = _hex(source.get("outline_color"))
     if outline:
         result["outline_color"] = outline
-    overlay_color = _hex(source.get("overlay_color"))
-    if overlay_color:
-        result["overlay_color"] = overlay_color
-    overlay_style = str(source.get("overlay_style") or "")
-    if overlay_style in {"solid", "gradient"}:
-        result["overlay_style"] = overlay_style
+    raw_color = str(source.get("overlay_color") or "").strip()
+    if raw_color == overlay_style.GRADIENT_LABEL:
+        result["overlay_color"] = "#FFFFFF"
+        result["overlay_style"] = "gradient"
+    elif raw_color:
+        hex_color = _hex(raw_color)
+        if hex_color:
+            result["overlay_color"] = hex_color
+        elif (
+            raw_color in overlay_style.COLOR_BY_LABEL
+            or raw_color in overlay_style.LEGACY_COLOR_BY_LABEL
+            or raw_color.lower() in overlay_style.KEY_TO_COLOR
+        ):
+            result["overlay_color"] = overlay_style.normalize(raw_color)
+    overlay_style_value = str(source.get("overlay_style") or "").strip()
+    if overlay_style_value in {"solid", "gradient"}:
+        result["overlay_style"] = overlay_style_value
     font = str(source.get("overlay_font") or "").strip()
     if font:
         result["overlay_font"] = font
@@ -118,6 +131,8 @@ class LiveAppearance:
         self.path = path
         self._key: Tuple[object, ...] = ()
         self.settings: Dict[str, object] = dict(DEFAULTS)
+        self.explicit_keys: FrozenSet[str] = frozenset()
+        self.loaded: bool = False
         self.revision = 0
 
     def refresh(self) -> Dict[str, object]:
@@ -127,11 +142,34 @@ class LiveAppearance:
             stat = self.path.stat()
             key = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
         except OSError:
+            if self.loaded:
+                self.loaded = False
+                self._key = ()
+                self.explicit_keys = frozenset()
+                defaults = dict(DEFAULTS)
+                if defaults != self.settings:
+                    self.settings = defaults
+                    self.revision += 1
             return self.settings
         if key != self._key:
             self._key = key
-            loaded = load(self.path)
-            if loaded != self.settings:
+            prev_explicit = self.explicit_keys
+            prev_loaded = self.loaded
+            try:
+                raw = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raw = None
+            if isinstance(raw, dict):
+                self.loaded = True
+                self.explicit_keys = frozenset(raw.keys())
+                loaded = normalize(raw)
+            else:
+                self.loaded = False
+                self.explicit_keys = frozenset()
+                loaded = dict(DEFAULTS)
+            if (loaded != self.settings
+                    or self.explicit_keys != prev_explicit
+                    or self.loaded != prev_loaded):
                 self.settings = loaded
                 self.revision += 1
         return self.settings

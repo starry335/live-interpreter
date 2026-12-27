@@ -198,3 +198,36 @@ class DocumentationTests(unittest.TestCase):
         backend = (pathlib.Path(__file__).resolve().parent
                    / "live_interpreter_backend.py").read_text(encoding="utf-8")
         self.assertIn('["--prepare-local-engine"]', backend)
+
+
+class SubtitleColorParityContractTests(unittest.TestCase):
+    """Ensure Windows alpha window, desktop preview, and browser extension stay in sync."""
+
+    def test_windows_alpha_window_consumes_live_resolved_appearance(self):
+        source = (pathlib.Path(__file__).resolve().parent
+                  / "alpha_subtitle_window.py").read_text(encoding="utf-8")
+        self.assertIn("overlay_style.resolve_overlay_appearance(", source)
+        self.assertIn("self.outline_factor =", source)
+        self.assertIn("self.has_accent =", source)
+        # run_alpha_subtitle_window must pass resolved font/size/theme/gradient, not stale args.
+        tail = source[source.index("def run_alpha_subtitle_window"):]
+        self.assertIn('str(resolved["theme"])', tail)
+        self.assertIn('gradient=bool(resolved["gradient"])', tail)
+        self.assertIn('int(resolved["font_size"])', tail)
+
+    def test_desktop_preview_uses_three_layer_stroke_stack(self):
+        source = (pathlib.Path(__file__).resolve().parent
+                  / "desktop/src/components/AppearanceView.tsx").read_text(encoding="utf-8")
+        self.assertIn("OutlinedPreviewLine", source)
+        self.assertIn("2 * (themeW + rimW) * outlineFactor", source)
+        self.assertIn("2 * themeW * outlineFactor", source)
+        self.assertIn("WebkitTextStroke", source)
+        # Must not revert to the pale textShadow-only hack.
+        self.assertNotIn("0 1px 3px ${selectedPreset?.hex", source)
+
+    def test_edge_extension_uses_three_layer_stroke_stack(self):
+        source = (pathlib.Path(__file__).resolve().parent
+                  / "edge_extension/content.js").read_text(encoding="utf-8")
+        self.assertIn('["underpaint", "accent", "foreground"]', source)
+        self.assertIn("2 * (theme + rim) * factor", source)
+        self.assertIn("2 * theme * factor", source)

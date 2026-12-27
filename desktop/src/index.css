@@ -111,6 +111,17 @@ input[type="range"].native-slider::-webkit-slider-thumb:hover {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.mewtype-gradient-text-history {
+  background: linear-gradient(180deg, #9e4a54 0%, #9e4a54 30%, #744d65 50%, #066995 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .mewtype-brand-badge {

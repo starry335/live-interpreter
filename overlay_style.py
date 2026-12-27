@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 import sys
-from typing import Iterable, List, Tuple
+from typing import AbstractSet, Dict, Iterable, List, Mapping, Optional, Tuple
 
 # Order is intentional: default first, then the member order requested in the UI.
 OVERLAY_COLOR_OPTIONS: Tuple[Tuple[str, str], ...] = (
@@ -293,6 +293,143 @@ def hex_to_rgb(colour: str) -> Tuple[int, int, int]:
 def hex_to_argb(colour: str, alpha: int = 255) -> int:
     red, green, blue = hex_to_rgb(colour)
     return ((alpha & 0xFF) << 24) | (red << 16) | (green << 8) | blue
+
+
+def resolve_overlay_appearance(
+    appearance: Optional[Mapping[str, object]] = None,
+    *,
+    explicit_keys: Optional[AbstractSet[str]] = None,
+    fallback_color: object = DEFAULT_COLOR,
+    fallback_style: object = "solid",
+    fallback_font: object = "",
+    fallback_font_size: float = 32,
+    fallback_hold_seconds: float = 8,
+    fallback_show_source: bool = False,
+    default_opacity: Optional[int] = None,
+) -> Dict[str, object]:
+    """Merge live appearance overrides with startup fallbacks into one render payload.
+
+    Every visual surface (/overlay, /events + browser extension, Windows alpha
+    window, macOS native overlay) reads from this resolution so member presets
+    — especially the ``normal`` presets (律 #4477CC, 藤都子 #9977CC, 由乃 #EE5577)
+    whose colour lives in the ``2 * theme`` outline — never drift or fade out.
+    """
+    source: Dict[str, object] = dict(appearance) if isinstance(appearance, Mapping) else {}
+
+    def _has_explicit(key: str) -> bool:
+        return key in source and (explicit_keys is None or key in explicit_keys)
+
+    raw_color = str(source.get("overlay_color") or "").strip()
+    raw_style = str(source.get("overlay_style") or "").strip()
+    if raw_color == GRADIENT_LABEL:
+        theme = DEFAULT_COLOR
+        gradient = True
+    else:
+        theme = normalize(raw_color) if raw_color else normalize(fallback_color)
+        style_key = text_style_value(raw_style) if raw_style else text_style_value(fallback_style)
+        gradient = style_key == "gradient"
+
+    raw_font = str(source.get("overlay_font") or "").strip()
+    font = resolve_font_for_platform(raw_font if raw_font else fallback_font)
+
+    if _has_explicit("overlay_font_size"):
+        font_size_raw = source.get("overlay_font_size")
+    else:
+        font_size_raw = fallback_font_size
+    try:
+        font_size = max(15, min(256, int(round(float(font_size_raw or 32)))))
+    except (TypeError, ValueError):
+        font_size = 32
+
+    if _has_explicit("overlay_hold_seconds"):
+        hold_raw = source.get("overlay_hold_seconds")
+    else:
+        hold_raw = fallback_hold_seconds
+    try:
+        hold_seconds = max(2, min(30, int(round(float(hold_raw or 8)))))
+    except (TypeError, ValueError):
+        hold_seconds = 8
+
+    if _has_explicit("overlay_show_source"):
+        show_source = bool(source.get("overlay_show_source"))
+    else:
+        show_source = bool(fallback_show_source)
+
+    if _has_explicit("caption_opacity"):
+        opacity_raw = source.get("caption_opacity")
+    elif default_opacity is not None:
+        opacity_raw = default_opacity
+    else:
+        opacity_raw = source.get("caption_opacity", 78)
+    try:
+        caption_opacity = max(0, min(100, int(round(float(opacity_raw)))))
+    except (TypeError, ValueError):
+        caption_opacity = 0 if default_opacity == 0 else 78
+
+    try:
+        outline_percent = max(0, min(250, int(round(float(source.get("outline_percent", 100))))))
+    except (TypeError, ValueError):
+        outline_percent = 100
+    outline_factor = outline_percent / 100.0
+
+    custom_outline_hex = _normalise_hex(str(source.get("outline_color") or ""))
+    custom_outline = bool(custom_outline_hex)
+    custom_ink_hex = _normalise_hex(str(source.get("caption_ink") or ""))
+
+    style = color_style(theme)
+    has_accent = style == "normal" and not gradient and not custom_outline
+    outer_rim = custom_outline_hex if custom_outline_hex else DARK_RIM
+    stroke = custom_outline_hex if custom_outline_hex else (theme if has_accent else DARK_RIM)
+    fill = custom_ink_hex if custom_ink_hex else (theme if (style == "light" and not gradient) else "#FFFFFF")
+    if custom_ink_hex:
+        history_fill = "#646070" if custom_ink_hex == "#22212A" else "#D3D3E2"
+    elif gradient:
+        history_fill = dim_color("#FFFFFF", HISTORY_DIM)
+    else:
+        history_fill = fill_color(theme, history=True)
+
+    theme_width, rim_width = outline_widths(font_size)
+    outer_stroke_width = round(2.0 * (theme_width + rim_width) * outline_factor, 2)
+    accent_stroke_width = round(2.0 * theme_width * outline_factor, 2) if has_accent else 0.0
+
+    resolved: Dict[str, object] = {
+        **source,
+        "caption_background": _normalise_hex(str(source.get("caption_background") or "")) or "#1A1A1E",
+        "caption_align": str(source.get("caption_align") or "center"),
+        "caption_opacity": caption_opacity,
+        "caption_spacing": int(source.get("caption_spacing") or 0),
+        "caption_width": int(source.get("caption_width") or 100),
+        "caption_corners": str(source.get("caption_corners") or "round"),
+        "caption_presentation": str(source.get("caption_presentation") or "card"),
+        "caption_ink": custom_ink_hex or "",
+        "outline_color": custom_outline_hex or "",
+        "outline_percent": outline_percent,
+        "overlay_font_size": font_size,
+        "overlay_hold_seconds": hold_seconds,
+        "overlay_show_source": show_source,
+        "overlay_color": theme,
+        "overlay_style": "gradient" if gradient else "solid",
+        "overlay_font": font,
+        # Resolved visual geometry & colour tokens consumed by web/extension/native renderers.
+        "theme": theme,
+        "style": style,
+        "gradient": gradient,
+        "color": fill,
+        "history_color": history_fill,
+        "stroke": stroke,
+        "outer_rim": outer_rim,
+        "custom_outline": custom_outline,
+        "has_accent": has_accent,
+        "font": font,
+        "font_size": font_size,
+        "hold_seconds": hold_seconds,
+        "show_source": show_source,
+        "theme_width": round(theme_width, 3),
+        "rim_width": round(rim_width, 3),
+        "outer_stroke_width": outer_stroke_width,
+        "accent_stroke_width": accent_stroke_width,
+    }
+    return resolved
 
 
 def iter_options() -> Iterable[Tuple[str, str]]:

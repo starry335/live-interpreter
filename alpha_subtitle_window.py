@@ -95,6 +95,12 @@ class AlphaSurface:
         if appearance is None:
             appearance = {**subtitle_appearance.DEFAULTS, "caption_opacity": 0}
         self.appearance = subtitle_appearance.normalize(appearance)
+        outline_percent = max(0, min(250, int(self.appearance.get("outline_percent", 100))))
+        self.outline_factor = outline_percent / 100.0
+        custom_outline_hex = str(self.appearance.get("outline_color") or "").strip().upper()
+        self.custom_outline = bool(custom_outline_hex)
+        self.has_accent = self.mode == "normal" and not self.gradient_mode and not self.custom_outline
+        self.rim_color = custom_outline_hex if self.custom_outline else overlay_style.DARK_RIM
         self.user, self.gdi = native_functions()
         self.gp = C.WinDLL("gdiplus")
         ptr = C.c_void_p
@@ -168,7 +174,7 @@ class AlphaSurface:
                                        overlay_style.hex_to_argb(self.outline_color))
             self.shadow = self.create("GdipCreateSolidFill", "GdipDeleteBrush", 0x55000000)
             self.rim = self.create("GdipCreateSolidFill", "GdipDeleteBrush",
-                                   overlay_style.hex_to_argb(overlay_style.DARK_RIM))
+                                   overlay_style.hex_to_argb(self.rim_color))
             self.theme = self.create("GdipCreateSolidFill", "GdipDeleteBrush",
                                      overlay_style.hex_to_argb(self.theme_color))
             self.history = self.create("GdipCreateSolidFill", "GdipDeleteBrush",
@@ -189,13 +195,15 @@ class AlphaSurface:
             self.caption_background = self.create(
                 "GdipCreateSolidFill", "GdipDeleteBrush", argb)
             self.format = self.create("GdipCreateStringFormat", "GdipDeleteStringFormat", 0, 0)
+            pen_scale = max(0.01, self.outline_factor)
             self.rim_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000,
-                                       (self.theme_width + self.rim_width) * 2, 2)
+                                       max(0.5, (self.theme_width + self.rim_width) * 2.0 * pen_scale), 2)
             self.theme_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000,
-                                         self.theme_width * 2, 2)
-            self.black_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000, 4.0, 2)
+                                         max(0.5, self.theme_width * 2.0 * pen_scale), 2)
+            self.black_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000,
+                                         max(0.5, 4.0 * pen_scale), 2)
             self.shadow_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000,
-                                          (self.theme_width + self.rim_width) * 2, 2)
+                                          max(0.5, (self.theme_width + self.rim_width) * 2.0 * pen_scale), 2)
             for pen in (self.rim_pen, self.theme_pen, self.black_pen, self.shadow_pen):
                 self.call("GdipSetPenLineJoin", pen, 2)
                 self.call("GdipSetPenStartCap", pen, 2)
@@ -418,8 +426,9 @@ class AlphaSurface:
                 self._fill_rect(20, content_top - 6, width,
                                 text_height + source_height + gap + 12)
         for line in source_lines:
-            self._fill_widened(line, y, width, source_unit, 0, self.source_size,
-                               self.black_pen, self.black)
+            if self.outline_factor > 0:
+                self._fill_widened(line, y, width, source_unit, 0, self.source_size,
+                                   self.black_pen, self.black)
             self._fill_path(line, y, width, source_unit, 0, self.source_size, self.gray)
             y += source_unit
         if source_lines:
@@ -470,24 +479,24 @@ class AlphaSurface:
                         text_unit: float, current: bool, size: float) -> None:
         style = 1 if current else 0
         x = self._line_x(line, font, width)
-        self._fill_widened(line, y, width, text_unit, style, size,
-                           self.shadow_pen, self.shadow, dx=2, dy=3, x=x)
-        if self.mode in {"light", "default"}:
+        if self.outline_factor > 0:
+            self._fill_widened(line, y, width, text_unit, style, size,
+                               self.shadow_pen, self.shadow, dx=2, dy=3, x=x)
             self._fill_widened(line, y, width, text_unit, style, size,
                                self.rim_pen, self.rim, x=x)
-            # Past lines use a darker shade of the same fill (white turns grey,
-            # a member colour turns into its darker version); the newest line
-            # gets the full colour and bold weight.
-            fill = (self.theme if self.mode == "light" else self.white) if current else self.history
+            if self.has_accent:
+                self._fill_widened(line, y, width, text_unit, style, size,
+                                   self.theme_pen, self.outline, x=x)
         else:
-            self._fill_widened(line, y, width, text_unit, style, size,
-                               self.rim_pen, self.rim, x=x)
-            self._fill_widened(line, y, width, text_unit, style, size,
-                               self.theme_pen, self.outline, x=x)
+            self._fill_path(line, y + 3, width, text_unit, style, size,
+                            self.shadow, x=x + 2)
+        if self.mode == "light":
+            fill = self.theme if current else self.history
+        else:
             fill = self.white if current else self.history
         if self.caption_ink is not None:
             fill = self.caption_ink
-        if self.gradient_mode:
+        if self.gradient_mode and self.caption_ink is None:
             self._fill_gradient(line, y, width, text_unit, style, size, x=x)
         else:
             self._fill_path(line, y, width, text_unit, style, size, fill, x=x)
@@ -685,10 +694,18 @@ def _run_macos_alpha_subtitle_window(args, state, stop_event):
             elif hold_state["key"] and now >= hold_state["until"]:
                 hold_state["key"] = ""
 
-            settings = dict(live_appearance.refresh())
-            if not appearance_path.exists():
-                settings["caption_opacity"] = default_opacity
-                settings["overlay_show_source"] = bool(getattr(args, "overlay_show_source", False)) and is_desktop
+            raw_settings = live_appearance.refresh()
+            settings = overlay_style.resolve_overlay_appearance(
+                raw_settings,
+                explicit_keys=live_appearance.explicit_keys,
+                fallback_color=color,
+                fallback_style=style,
+                fallback_font=font_family,
+                fallback_font_size=font_size,
+                fallback_hold_seconds=args.overlay_hold_seconds,
+                fallback_show_source=bool(getattr(args, "overlay_show_source", False)) and is_desktop,
+                default_opacity=default_opacity,
+            )
 
             active_font_size = max(15, int(settings.get("overlay_font_size") or font_size))
             width_scale = max(0.5, min(1.8, float(settings.get("caption_width", 100)) / 100.0))
@@ -827,8 +844,20 @@ def run_alpha_subtitle_window(args, state, stop_event):
         snapshot = state.snapshot()
         now = float(snapshot["monotonic_now"])
         events = snapshot["events"]
+        raw_settings = live_appearance.refresh()
+        resolved = overlay_style.resolve_overlay_appearance(
+            raw_settings,
+            explicit_keys=live_appearance.explicit_keys,
+            fallback_color=getattr(args, "overlay_color", "#FFFFFF"),
+            fallback_style=getattr(args, "overlay_style", "solid"),
+            fallback_font=getattr(args, "overlay_font", ""),
+            fallback_font_size=max(15, getattr(args, "overlay_font_size", 32)),
+            fallback_hold_seconds=getattr(args, "overlay_hold_seconds", 8),
+            fallback_show_source=bool(getattr(args, "overlay_show_source", False)),
+            default_opacity=0,
+        )
         units = compose_live_units(
-            events, rows, args.overlay_hold_seconds, args.overlay_live_max_chars,
+            events, rows, int(resolved["hold_seconds"]), args.overlay_live_max_chars,
             now=now,
             merge_short_chars=int(getattr(args, "overlay_merge_short_chars", 4)),
             allow_source=source_fallback_enabled(args),
@@ -859,7 +888,6 @@ def run_alpha_subtitle_window(args, state, stop_event):
         # confusing than a Japanese line that later refreshes into Chinese.
         source = ""
         size = (max(1, root.winfo_width()), max(1, root.winfo_height()))
-        settings = live_appearance.refresh()
         key = (subtitle_view.unit_signature(units), source, size,
                live_appearance.revision)
         if key != rendered:
@@ -868,12 +896,12 @@ def run_alpha_subtitle_window(args, state, stop_event):
                 if surface:
                     surface.close()
                 surface_revision = live_appearance.revision
-                surface = AlphaSurface(*size, args.overlay_font, max(15, args.overlay_font_size),
-                                       overlay_style.normalize(getattr(args, "overlay_color", "#FFFFFF")),
-                                       gradient=getattr(args, "overlay_style", "solid") == "gradient",
+                surface = AlphaSurface(*size, str(resolved["font"]), max(15, int(resolved["font_size"])),
+                                       str(resolved["theme"]),
+                                       gradient=bool(resolved["gradient"]),
                                        rows=rows,
                                        min_font_size=int(getattr(args, "overlay_min_font_size", 28)),
-                                       appearance=settings)
+                                       appearance=resolved)
             surface.draw("", source, units=units)
             surface.present(hwnd, root.winfo_x(), root.winfo_y())
             rendered = key

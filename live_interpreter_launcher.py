@@ -684,7 +684,7 @@ class Launcher:
                 "overlay_font_size": self.overlay_font_size.get(),
                 "overlay_hold_seconds": self.overlay_hold_seconds.get(),
                 "overlay_show_source": self.overlay_show_source.get(),
-                "overlay_color": self.overlay_color.get(),
+                "overlay_color": "#FFFFFF" if self.overlay_color.get() == overlay_style.GRADIENT_LABEL else overlay_style.normalize(self.overlay_color.get()),
                 "overlay_style": "gradient" if self.overlay_color.get() == overlay_style.GRADIENT_LABEL else "solid",
                 "overlay_font": overlay_style.normalize_font(self.overlay_font.get()),
             })
@@ -752,7 +752,7 @@ class Launcher:
                 "overlay_font_size": self.overlay_font_size.get(),
                 "overlay_hold_seconds": self.overlay_hold_seconds.get(),
                 "overlay_show_source": self.overlay_show_source.get(),
-                "overlay_color": self.overlay_color.get(),
+                "overlay_color": "#FFFFFF" if self.overlay_color.get() == overlay_style.GRADIENT_LABEL else overlay_style.normalize(self.overlay_color.get()),
                 "overlay_style": "gradient" if self.overlay_color.get() == overlay_style.GRADIENT_LABEL else "solid",
                 "overlay_font": overlay_style.normalize_font(self.overlay_font.get()),
             })

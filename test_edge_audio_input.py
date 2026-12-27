@@ -1,3 +1,4 @@
+import argparse
 import json
 import threading
 import tempfile
@@ -8,6 +9,8 @@ from http.server import ThreadingHTTPServer
 
 from pathlib import Path
 
+import overlay_style
+import subtitle_appearance
 from live_interpreter import BrowserAudioInput, BrowserVisualInput, State, make_handler
 
 
@@ -65,6 +68,14 @@ class EdgeAudioInputTest(unittest.TestCase):
         self.assertNotIn("<header>", page)
         self.assertNotIn("等待识别结果", page)
         self.assertIn("translation.textContent", page)
+        # Regression: /overlay must render the 3-layer outline stack (outer dark rim +
+        # 2*theme member accent + un-stroked fill) and never clobber caption background.
+        self.assertIn("rim-layer", page)
+        self.assertIn("accent-layer", page)
+        self.assertIn("fill-layer", page)
+        self.assertIn("2 * (themeW + rimW)", page)
+        self.assertIn("2 * themeW", page)
+        self.assertNotIn("translation.style.background=''", page)
         with urllib.request.urlopen(self.base_url + "/overlay-state") as response:
             data = json.load(response)
         self.assertEqual(data["text"], "你好")
@@ -79,6 +90,77 @@ class EdgeAudioInputTest(unittest.TestCase):
         self.state.clear_events()
         with urllib.request.urlopen(self.base_url + "/overlay-state") as response:
             self.assertEqual(json.load(response)["text"], "")
+
+    def test_overlay_state_and_events_track_live_member_color_changes(self) -> None:
+        """Regression: 律/藤都子/由乃 live switches must update /overlay-state and /events."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app_path = Path(tmp) / subtitle_appearance.FILENAME
+            overlay_args = argparse.Namespace(
+                work_dir=Path(tmp),
+                appearance_file=str(app_path),
+                overlay_color="#FFFFFF",
+                overlay_style="solid",
+                overlay_font="PingFang SC",
+                overlay_font_size=32,
+                overlay_hold_seconds=8,
+                overlay_show_source=False,
+                overlay_live_events=3,
+                overlay_live_max_events=6,
+                overlay_live_max_chars=360,
+                audio_device="",
+            )
+            state = State()
+            state.upsert_event("s1", source="テスト", translated="测试字幕", final=True)
+            server = ThreadingHTTPServer(
+                ("127.0.0.1", 0),
+                make_handler(state, BrowserAudioInput(), threading.Event(), None, overlay_args),
+            )
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+            try:
+                for label, hex_color in (("律", "#4477CC"), ("藤都子", "#9977CC"), ("由乃", "#EE5577")):
+                    with self.subTest(member=label):
+                        subtitle_appearance.save(app_path, {
+                            "overlay_color": hex_color,
+                            "overlay_style": "solid",
+                            "overlay_font_size": 38,
+                            "outline_percent": 100,
+                            "caption_opacity": 0,
+                        })
+                        with urllib.request.urlopen(base + "/overlay-state") as resp:
+                            ov = json.load(resp)
+                        with urllib.request.urlopen(base + "/events") as resp:
+                            ev = json.load(resp)
+                        theme_w, rim_w = overlay_style.outline_widths(38)
+                        for payload in (ov, ev["appearance"]):
+                            self.assertEqual(payload["style"], "normal")
+                            self.assertEqual(payload["color"], "#FFFFFF")
+                            self.assertEqual(payload["stroke"], hex_color)
+                            self.assertEqual(payload["outer_rim"], "#08080C")
+                            self.assertTrue(payload["has_accent"])
+                            self.assertFalse(payload["gradient"])
+                            self.assertEqual(payload["font_size"], 38)
+                            self.assertAlmostEqual(payload["accent_stroke_width"], round(2 * theme_w, 2), places=2)
+                            self.assertAlmostEqual(payload["outer_stroke_width"], round(2 * (theme_w + rim_w), 2), places=2)
+
+                # Switch live to gradient and verify accent turns off.
+                subtitle_appearance.save(app_path, {
+                    "overlay_color": "#EE5577",
+                    "overlay_style": "gradient",
+                    "overlay_font_size": 42,
+                    "caption_opacity": 0,
+                })
+                with urllib.request.urlopen(base + "/overlay-state") as resp:
+                    ov_grad = json.load(resp)
+                self.assertTrue(ov_grad["gradient"])
+                self.assertFalse(ov_grad["has_accent"])
+                self.assertEqual(ov_grad["stroke"], "#08080C")
+                self.assertEqual(ov_grad["accent_stroke_width"], 0.0)
+                self.assertEqual(ov_grad["font_size"], 42)
+            finally:
+                server.shutdown()
+                server.server_close()
 
     def test_visual_frame_is_written_after_capture_starts(self) -> None:
         frame = b"\xff\xd8visual-jpeg\xff\xd9"

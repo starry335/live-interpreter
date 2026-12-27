@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { Palette, RotateCcw, Type } from "lucide-react";
 import type { AppMeta, AppSettings, SubtitleAppearance } from "../types";
 
@@ -8,6 +9,130 @@ interface AppearanceViewProps {
   onPatchSettings: (patch: Partial<AppSettings>) => void;
   onPatchAppearance: (patch: Partial<SubtitleAppearance>) => void;
   onResetAppearance: () => void;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = (hex || "#1A1A1E").replace("#", "");
+  if (clean.length !== 6) return `rgba(26, 26, 30, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function dimHex(hex: string, factor = 0.62): string {
+  const clean = (hex || "#FFFFFF").replace("#", "");
+  if (clean.length !== 6) return "#9E9E9E";
+  const r = Math.floor(parseInt(clean.slice(0, 2), 16) * factor);
+  const g = Math.floor(parseInt(clean.slice(2, 4), 16) * factor);
+  const b = Math.floor(parseInt(clean.slice(4, 6), 16) * factor);
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+}
+
+interface OutlinedPreviewLineProps {
+  text: string;
+  fontSize: number;
+  isCurrent: boolean;
+  fillColor: string;
+  outerRimColor: string;
+  accentColor: string;
+  hasAccent: boolean;
+  isGradient: boolean;
+  outlineFactor: number;
+  lineBgColor: string;
+  lineRadius: number;
+}
+
+function OutlinedPreviewLine({
+  text,
+  fontSize,
+  isCurrent,
+  fillColor,
+  outerRimColor,
+  accentColor,
+  hasAccent,
+  isGradient,
+  outlineFactor,
+  lineBgColor,
+  lineRadius,
+}: OutlinedPreviewLineProps) {
+  const themeW = Math.max(1.0, fontSize * 0.0526);
+  const rimW = Math.max(0.5, fontSize * 0.0263);
+  const outerStrokePx = 2 * (themeW + rimW) * outlineFactor;
+  const accentStrokePx = hasAccent ? 2 * themeW * outlineFactor : 0;
+  const showAccent = hasAccent && accentStrokePx > 0;
+  const hasLineBg = lineBgColor !== "transparent";
+
+  const sharedInkStyle: CSSProperties = hasLineBg
+    ? {
+        borderRadius: `${lineRadius}px`,
+        padding: "1px 8px",
+        WebkitBoxDecorationBreak: "clone",
+        boxDecorationBreak: "clone",
+      }
+    : {};
+
+  return (
+    <div
+      className={`grid leading-snug ${isCurrent ? "font-bold" : "font-normal"}`}
+      style={{ fontSize: `${fontSize}px` }}
+    >
+      {/* Layer 1: Outer dark rim + drop shadow (and per-line pill background in 'lines' mode) */}
+      <div aria-hidden="true" style={{ gridArea: "1 / 1", minWidth: 0 }}>
+        <span
+          style={{
+            ...sharedInkStyle,
+            backgroundColor: lineBgColor,
+            color: "transparent",
+            WebkitTextStroke:
+              outerStrokePx > 0
+                ? `${outerStrokePx.toFixed(2)}px ${outerRimColor}`
+                : "0px transparent",
+            textShadow: "2px 3px 0 rgba(0, 0, 0, 0.33)",
+          }}
+        >
+          {text}
+        </span>
+      </div>
+
+      {/* Layer 2: Member colour outline for normal presets (律 / 藤都子 / 由乃) */}
+      {showAccent && (
+        <div aria-hidden="true" style={{ gridArea: "1 / 1", minWidth: 0 }}>
+          <span
+            style={{
+              ...sharedInkStyle,
+              backgroundColor: "transparent",
+              color: "transparent",
+              WebkitTextStroke: `${accentStrokePx.toFixed(2)}px ${accentColor}`,
+            }}
+          >
+            {text}
+          </span>
+        </div>
+      )}
+
+      {/* Layer 3: Crisp glyph fill (white, light member colour, custom ink, or 4-stop gradient) */}
+      <div style={{ gridArea: "1 / 1", minWidth: 0 }}>
+        <span style={{ ...sharedInkStyle, backgroundColor: "transparent" }}>
+          <span
+            className={
+              isGradient
+                ? isCurrent
+                  ? "mewtype-gradient-text"
+                  : "mewtype-gradient-text-history"
+                : undefined
+            }
+            style={{
+              WebkitTextStroke: "0px transparent",
+              color: isGradient ? "transparent" : fillColor,
+            }}
+          >
+            {text}
+          </span>
+        </span>
+      </div>
+    </div>
+  );
 }
 
 export function AppearanceView({
@@ -28,6 +153,7 @@ export function AppearanceView({
   );
   const bgOpacity = Math.max(0, Math.min(100, appearance.caption_opacity)) / 100;
   const radius = appearance.caption_corners === "square" ? 0 : 12;
+  const lineRadius = appearance.caption_corners === "square" ? 0 : 6;
   const widthScale = Math.max(0.5, Math.min(1.8, (appearance.caption_width || 100) / 100));
 
   const alignClass =
@@ -37,25 +163,44 @@ export function AppearanceView({
         ? "items-end text-right"
         : "items-center text-center";
 
-  const isLightPreset =
-    selectedPreset &&
-    (selectedPreset.hex === "#FFEE55" || selectedPreset.hex === "#FFBBCC");
+  const presetHex = (selectedPreset?.hex || "#FFFFFF").toUpperCase();
+  const presetStyle =
+    presetHex === "#FFFFFF"
+      ? "default"
+      : presetHex === "#FFEE55" || presetHex === "#FFBBCC"
+        ? "light"
+        : "normal";
+  const customInk = /^#[0-9A-F]{6}$/i.test(appearance.caption_ink || "")
+    ? appearance.caption_ink.toUpperCase()
+    : "";
+  const customOutline = /^#[0-9A-F]{6}$/i.test(appearance.outline_color || "")
+    ? appearance.outline_color.toUpperCase()
+    : "";
+  const isGradient = Boolean(selectedPreset?.gradient) && !customInk;
+  const hasAccent = presetStyle === "normal" && !isGradient && !customOutline;
+  const outerRimColor = customOutline || "#08080C";
+  const outlineFactor = Math.max(
+    0,
+    Math.min(2.5, (appearance.outline_percent ?? 100) / 100)
+  );
+  const currentFill =
+    customInk || (presetStyle === "light" && !isGradient ? presetHex : "#FFFFFF");
+  const historyFill = customInk
+    ? customInk === "#22212A"
+      ? "#646070"
+      : "#D3D3E2"
+    : dimHex(currentFill, 0.62);
 
-  const hexToRgba = (hex: string, alpha: number): string => {
-    const clean = (hex || "#1A1A1E").replace("#", "");
-    if (clean.length !== 6) return `rgba(26, 26, 30, ${alpha})`;
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-  };
-
-  const outlineStrength = appearance.outline_percent > 0 ? 1 : 0;
-  const strokeShadow = outlineStrength
-    ? selectedPreset?.gradient || selectedPreset?.hex === "#FFFFFF"
-      ? "0 1px 3px rgba(0,0,0,0.92), 0 0 2px #08080C"
-      : `0 1px 3px ${selectedPreset?.hex || "#000"}, 0 0 2px #08080C`
-    : "none";
+  const byLine = appearance.caption_presentation === "lines";
+  const bgColor =
+    bgOpacity > 0
+      ? hexToRgba(appearance.caption_background, bgOpacity)
+      : "transparent";
+  const cardBgColor = byLine ? "transparent" : bgColor;
+  const lineBgColor = byLine ? bgColor : "transparent";
+  const previewFontFamily = appearance.overlay_font
+    ? `${JSON.stringify(appearance.overlay_font)}, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif`
+    : undefined;
 
   const selectedFontLabel =
     settings.overlay_font || meta.font_options[0]?.label || "";
@@ -79,12 +224,9 @@ export function AppearanceView({
           <div
             className={`mt-3 flex max-w-full flex-col gap-1.5 px-5 py-3 transition-all ${alignClass}`}
             style={{
-              backgroundColor:
-                bgOpacity > 0
-                  ? hexToRgba(appearance.caption_background, bgOpacity)
-                  : "transparent",
+              backgroundColor: cardBgColor,
               borderRadius: `${radius}px`,
-              fontFamily: appearance.overlay_font || undefined,
+              fontFamily: previewFontFamily,
               letterSpacing: `${appearance.caption_spacing || 0}px`,
               transform: `scaleX(${widthScale})`,
             }}
@@ -94,47 +236,41 @@ export function AppearanceView({
                 className="leading-snug text-white/80"
                 style={{
                   fontSize: `${Math.round(previewFontSize * 0.62)}px`,
-                  textShadow: "0 1px 2px rgba(0,0,0,0.88)",
+                  textShadow:
+                    "-1px -1px 1px #08080C, 1px -1px 1px #08080C, -1px 1px 1px #08080C, 1px 1px 1px #08080C",
                 }}
               >
                 仲町あられ「みんな、今日もゆめみたの配信ありがとう！」
               </div>
             )}
 
-            <div
-              className="leading-snug text-white/60"
-              style={{
-                fontSize: `${Math.round(previewFontSize * 0.9)}px`,
-                textShadow: "0 1px 2px rgba(0,0,0,0.9)",
-              }}
-            >
-              上一句历史字幕会柔和压暗，方便区分最新内容
-            </div>
+            <OutlinedPreviewLine
+              text="上一句历史字幕会柔和压暗，方便区分最新内容"
+              fontSize={Math.max(14, Math.round(previewFontSize * 0.9))}
+              isCurrent={false}
+              fillColor={historyFill}
+              outerRimColor={outerRimColor}
+              accentColor={presetHex}
+              hasAccent={hasAccent}
+              isGradient={isGradient}
+              outlineFactor={outlineFactor}
+              lineBgColor={lineBgColor}
+              lineRadius={lineRadius}
+            />
 
-            {selectedPreset?.gradient ? (
-              <div
-                className="mewtype-gradient-text font-bold leading-snug"
-                style={{
-                  fontSize: `${previewFontSize}px`,
-                  filter: outlineStrength
-                    ? "drop-shadow(0 1px 2px rgba(0,0,0,0.92))"
-                    : "none",
-                }}
-              >
-                仲町阿拉蕾「大家今天也谢谢来看梦限大的直播！」
-              </div>
-            ) : (
-              <div
-                className="font-bold leading-snug"
-                style={{
-                  fontSize: `${previewFontSize}px`,
-                  color: isLightPreset ? selectedPreset?.hex : "#FFFFFF",
-                  textShadow: strokeShadow,
-                }}
-              >
-                仲町阿拉蕾「大家今天也谢谢来看梦限大的直播！」
-              </div>
-            )}
+            <OutlinedPreviewLine
+              text="仲町阿拉蕾「大家今天也谢谢来看梦限大的直播！」"
+              fontSize={previewFontSize}
+              isCurrent={true}
+              fillColor={currentFill}
+              outerRimColor={outerRimColor}
+              accentColor={presetHex}
+              hasAccent={hasAccent}
+              isGradient={isGradient}
+              outlineFactor={outlineFactor}
+              lineBgColor={lineBgColor}
+              lineRadius={lineRadius}
+            />
           </div>
         </div>
 
