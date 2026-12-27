@@ -130,18 +130,67 @@ def make_capturable(root) -> int:
     return hwnd
 
 
+def _format_geometry(value: object) -> str:
+    if isinstance(value, (tuple, list)) and len(value) == 4:
+        w, h, x, y = (int(v) for v in value)
+        return f"{w}x{h}{x:+d}{y:+d}"
+    return str(value or "").strip()
+
+
+def _system_dpi(user) -> int:
+    if hasattr(user, "GetDpiForSystem"):
+        try:
+            user.GetDpiForSystem.argtypes = []
+            user.GetDpiForSystem.restype = W.UINT
+            dpi = int(user.GetDpiForSystem())
+            if 48 <= dpi <= 480:
+                return dpi
+        except Exception:
+            pass
+    return 96
+
+
+def _window_dpi(user, hwnd: int) -> int:
+    if hwnd and hasattr(user, "GetDpiForWindow"):
+        try:
+            user.GetDpiForWindow.argtypes = [W.HWND]
+            user.GetDpiForWindow.restype = W.UINT
+            dpi = int(user.GetDpiForWindow(hwnd))
+            if 48 <= dpi <= 480:
+                return dpi
+        except Exception:
+            pass
+    return _system_dpi(user)
+
+
+def _scale_geometry(rect: tuple[int, int, int, int], scale: float) -> tuple[int, int, int, int]:
+    """Scale logical 96-DPI (w, h, x, y) into physical pixels."""
+    w, h, x, y = rect
+    s = max(0.5, min(4.0, float(scale or 1.0)))
+    return (
+        max(1, int(round(w * s))),
+        max(1, int(round(h * s))),
+        int(round(x * s)),
+        int(round(y * s)),
+    )
+
+
 class AlphaSurface:
     def __init__(self, width: int, height: int, family: str, font_size: int, color: str = "#FFFFFF",
                  gradient: bool = False, rows: int = 4, min_font_size: int = 28,
-                 appearance: dict | None = None):
+                 appearance: dict | None = None, dpi_scale: float = 1.0):
         self.width, self.height = width, height
+        self.dpi_scale = max(0.5, min(4.0, float(dpi_scale or 1.0)))
+        self.margin = 20.0 * self.dpi_scale
         self.gradient_mode = bool(gradient)
         self.rows = max(1, int(rows))
         self.min_font_size = max(15, int(min_font_size))
         self._fonts = {}
-        self.theme_width, self.rim_width = overlay_style.outline_widths(font_size)
-        self.text_size = float(font_size)
-        self.source_size = float(max(13, font_size * 0.65))
+        base_theme_w, base_rim_w = overlay_style.outline_widths(font_size)
+        self.theme_width = base_theme_w * self.dpi_scale
+        self.rim_width = base_rim_w * self.dpi_scale
+        self.text_size = float(font_size) * self.dpi_scale
+        self.source_size = float(max(13.0, font_size * 0.65)) * self.dpi_scale
         if appearance is None:
             appearance = {**subtitle_appearance.DEFAULTS, "caption_opacity": 0}
         self.appearance = subtitle_appearance.normalize(appearance)
@@ -252,9 +301,9 @@ class AlphaSurface:
             if self.gp.GdipCreateFontFamilyFromName(family, None, C.byref(self.family)):
                 self.call("GdipGetGenericFontFamilySansSerif", C.byref(self.family))
             self.resources.append(("GdipDeleteFontFamily", self.family))
-            self.font = self.create("GdipCreateFont", "GdipDeleteFont", self.family, float(font_size), 1, 2)
-            self._fonts[int(font_size)] = self.font
-            self.source_font = self.create("GdipCreateFont", "GdipDeleteFont", self.family, float(max(13, font_size * 0.65)), 0, 2)
+            self.font = self.create("GdipCreateFont", "GdipDeleteFont", self.family, float(self.text_size), 1, 2)
+            self._fonts[int(round(self.text_size))] = self.font
+            self.source_font = self.create("GdipCreateFont", "GdipDeleteFont", self.family, float(self.source_size), 0, 2)
             self.white = self.create("GdipCreateSolidFill", "GdipDeleteBrush", 0xFFFFFFFF)
             self.gray = self.create("GdipCreateSolidFill", "GdipDeleteBrush", 0xFFD0D0D0)
             self.black = self.create("GdipCreateSolidFill", "GdipDeleteBrush", 0xFF000000)
@@ -288,7 +337,7 @@ class AlphaSurface:
             self.theme_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000,
                                          max(0.5, self.theme_width * 2.0 * pen_scale), 2)
             self.black_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000,
-                                         max(0.5, 4.0 * pen_scale), 2)
+                                         max(0.5, 4.0 * self.dpi_scale * pen_scale), 2)
             self.shadow_pen = self.create("GdipCreatePen1", "GdipDeletePen", 0xFF000000,
                                           max(0.5, (self.theme_width + self.rim_width) * 2.0 * pen_scale), 2)
             for pen in (self.rim_pen, self.theme_pen, self.black_pen, self.shadow_pen):
@@ -448,7 +497,9 @@ class AlphaSurface:
 
     def draw(self, text: str = "", source: str = "", units=None):
         self.call("GdipGraphicsClear", self.graphics, 0)
-        width, height = max(1, self.width - 40), max(1, self.height - 40)
+        s = self.dpi_scale
+        margin = self.margin
+        width, height = max(1.0, self.width - margin * 2.0), max(1.0, self.height - margin * 2.0)
         text_unit = max(1.0, self.measure("国", self.font, width))
         source_unit = max(1.0, self.measure("国", self.source_font, width))
 
@@ -461,7 +512,7 @@ class AlphaSurface:
             else:
                 source_lines = source_lines[-limit:]
         source_height = len(source_lines) * source_unit
-        gap = 12.0 if source_lines else 0.0
+        gap = (12.0 * s) if source_lines else 0.0
         room = max(text_unit, height - source_height - gap)
 
         if units is None:
@@ -500,34 +551,42 @@ class AlphaSurface:
                     rows.append({"text": line, "newest": newest,
                                  "truncated": bool(block.get("truncated"))})
         text_height = len(rows) * text_unit
-        y = self.height - 20 - text_height - source_height - gap
+        y = self.height - margin - text_height - source_height - gap
         content_top = y
         opacity = int(self.appearance.get("caption_opacity") or 0)
         presentation = str(self.appearance.get("caption_presentation") or "card")
         row_font = active_font if units is not None else self.font
         if opacity > 0 and (source_lines or rows):
+            pad_edge = 6.0 * s
+            pad_x = 10.0 * s
+            pad_y = 2.0 * s
             boxes = []
             cur_y = content_top
             for line in source_lines:
                 lx = self._line_x(line, self.source_font, width)
                 lw = min(float(width), self.measure_width(line, self.source_font))
-                boxes.append((max(6.0, lx - 10.0), cur_y - 2.0, min(self.width - 12.0, lw + 20.0), source_unit + 4.0))
+                boxes.append((max(pad_edge, lx - pad_x), cur_y - pad_y,
+                              min(self.width - pad_edge * 2.0, lw + pad_x * 2.0), source_unit + pad_y * 2.0))
                 cur_y += source_unit
             if source_lines:
                 cur_y += gap
             for row in rows:
+                if not row["newest"] and self.fade <= 0.0:
+                    cur_y += text_unit
+                    continue
                 lx = self._line_x(row["text"], row_font, width)
                 lw = min(float(width), self.measure_width(row["text"], row_font))
-                boxes.append((max(6.0, lx - 10.0), cur_y - 2.0, min(self.width - 12.0, lw + 20.0), text_unit + 4.0))
+                boxes.append((max(pad_edge, lx - pad_x), cur_y - pad_y,
+                              min(self.width - pad_edge * 2.0, lw + pad_x * 2.0), text_unit + pad_y * 2.0))
                 cur_y += text_unit
             if presentation == "lines":
                 for bx, by, bw, bh in boxes:
                     self._fill_rect(bx, by, bw, bh)
             elif boxes:
-                left = max(6.0, min(b[0] for b in boxes) - 6.0)
-                top = max(6.0, min(b[1] for b in boxes) - 4.0)
-                right = min(self.width - 6.0, max(b[0] + b[2] for b in boxes) + 6.0)
-                bottom = min(self.height - 6.0, max(b[1] + b[3] for b in boxes) + 4.0)
+                left = max(pad_edge, min(b[0] for b in boxes) - pad_edge)
+                top = max(pad_edge, min(b[1] for b in boxes) - 4.0 * s)
+                right = min(self.width - pad_edge, max(b[0] + b[2] for b in boxes) + pad_edge)
+                bottom = min(self.height - pad_edge, max(b[1] + b[3] for b in boxes) + 4.0 * s)
                 self._fill_rect(left, top, max(1.0, right - left), max(1.0, bottom - top))
         for line in source_lines:
             sx = self._line_x(line, self.source_font, width)
@@ -541,18 +600,24 @@ class AlphaSurface:
         use_fade_layer = self.history_graphics is not None and any(not row["newest"] for row in rows)
         if use_fade_layer:
             self.call("GdipGraphicsClear", self.history_graphics, 0)
+        # Draw history rows first and composite fade layer BEFORE current rows so thick
+        # history outlines/shadows never overlap on top of the active newest subtitle.
+        row_positions = []
+        row_y = y
         for row in rows:
-            if not row["newest"] and self.fade <= 0.0:
-                y += text_unit
+            row_positions.append((row, row_y))
+            row_y += text_unit
+        y = row_y
+        for row, ry in row_positions:
+            if row["newest"] or self.fade <= 0.0:
                 continue
-            target = self.history_graphics if (not row["newest"] and use_fade_layer) else self.graphics
+            target = self.history_graphics if use_fade_layer else self.graphics
             if units is not None:
-                self._draw_text_line(row["text"], y, width, active_font,
-                                     text_unit, row["newest"], active_size, graphics=target)
+                self._draw_text_line(row["text"], ry, width, active_font,
+                                     text_unit, False, active_size, graphics=target)
             else:
-                self._draw_text_line(row["text"], y, width, self.font,
-                                     text_unit, row["newest"], self.text_size, graphics=target)
-            y += text_unit
+                self._draw_text_line(row["text"], ry, width, self.font,
+                                     text_unit, False, self.text_size, graphics=target)
         if use_fade_layer:
             self.call("GdipFlush", self.history_graphics, 1)
             self.call("GdipDrawImageRectRectI",
@@ -560,10 +625,19 @@ class AlphaSurface:
                       0, 0, self.width, self.height,
                       0, 0, self.width, self.height,
                       2, self.fade_attributes, None, None)
+        for row, ry in row_positions:
+            if not row["newest"]:
+                continue
+            if units is not None:
+                self._draw_text_line(row["text"], ry, width, active_font,
+                                     text_unit, True, active_size, graphics=self.graphics)
+            else:
+                self._draw_text_line(row["text"], ry, width, self.font,
+                                     text_unit, True, self.text_size, graphics=self.graphics)
         if units is not None:
             heartbeat = int(units[-1].get("heartbeat") or 0) if units else 0
             if heartbeat > 0:
-                last_row_y = (y - text_unit) if rows else (self.height - 20 - text_unit)
+                last_row_y = (y - text_unit) if rows else (self.height - margin - text_unit)
                 self._draw_heartbeat(heartbeat, last_row_y, width, text_unit)
         self.call("GdipFlush", self.graphics, 1)
 
@@ -572,7 +646,7 @@ class AlphaSurface:
         """Draw waiting dots in the right margin, never as a new wrapped row."""
         text = "·" * max(1, min(int(count), 30))
         dot_width = max(1.0, self.measure_width(text, self.source_font))
-        x = max(20.0, self.width - 20.0 - dot_width)
+        x = max(self.margin, self.width - self.margin - dot_width)
         path = self._make_path(text, y, width, text_unit, 0, self.source_size, x)
         try:
             self.call("GdipFillPath", self.graphics, self.dim, path)
@@ -588,7 +662,7 @@ class AlphaSurface:
             self.call("GdipFillRectangle", self.graphics, self.caption_background,
                       float(x), float(y), w, h)
             return
-        diameter = min(24.0, w, h)
+        diameter = min(24.0 * self.dpi_scale, w, h)
         if diameter <= 1.0:
             self.call("GdipFillRectangle", self.graphics, self.caption_background,
                       float(x), float(y), w, h)
@@ -610,11 +684,11 @@ class AlphaSurface:
     def _line_x(self, line: str, font, width: float) -> float:
         align = str(self.appearance.get("caption_align") or "center")
         if align == "left":
-            return 20.0
+            return self.margin
         measured = min(float(width), self.measure_width(line, font))
         if align == "right":
-            return 20.0 + max(0.0, float(width) - measured)
-        return 20.0 + max(0.0, (float(width) - measured) / 2.0)
+            return self.margin + max(0.0, float(width) - measured)
+        return self.margin + max(0.0, (float(width) - measured) / 2.0)
 
     def _draw_text_line(self, line: str, y: float, width: float, font,
                         text_unit: float, current: bool, size: float,
@@ -622,17 +696,19 @@ class AlphaSurface:
         target = graphics or self.graphics
         style = 1 if current else 0
         x = self._line_x(line, font, width)
+        sdx = 2.0 * self.dpi_scale
+        sdy = 3.0 * self.dpi_scale
         if self.outline_factor > 0:
             self._fill_widened(line, y, width, text_unit, style, size,
-                               self.shadow_pen, self.shadow, dx=2, dy=3, x=x, graphics=target)
+                               self.shadow_pen, self.shadow, dx=sdx, dy=sdy, x=x, graphics=target)
             self._fill_widened(line, y, width, text_unit, style, size,
                                self.rim_pen, self.rim, x=x, graphics=target)
             if self.has_accent:
                 self._fill_widened(line, y, width, text_unit, style, size,
                                    self.theme_pen, self.outline, x=x, graphics=target)
         else:
-            self._fill_path(line, y + 3, width, text_unit, style, size,
-                            self.shadow, x=x + 2, graphics=target)
+            self._fill_path(line, y + sdy, width, text_unit, style, size,
+                            self.shadow, x=x + sdx, graphics=target)
         use_gradient = self.gradient_mode if current else self.history_gradient
         if use_gradient:
             self._fill_gradient(line, y, width, text_unit, style, size, dim=not current, x=x, graphics=target)
@@ -948,7 +1024,9 @@ def run_alpha_subtitle_window(args, state, stop_event):
                        or args.work_dir / subtitle_appearance.FILENAME)
     live_appearance = subtitle_appearance.LiveAppearance(appearance_path)
     initial_settings = live_appearance.refresh()
-    configured_geom = str(initial_settings.get("overlay_geometry") or getattr(args, "overlay_geometry", "") or "").strip()
+    configured_geom = _format_geometry(
+        initial_settings.get("overlay_geometry") or getattr(args, "overlay_geometry", "")
+    )
     try:
         old_configured = configured_path.read_text(encoding="utf-8").strip()
     except OSError:
@@ -962,18 +1040,6 @@ def run_alpha_subtitle_window(args, state, stop_event):
         except OSError:
             pass
 
-    if configured_geom and configured_geom != old_configured:
-        try:
-            width, height, x, y = parse_geometry(configured_geom)
-            save_overlay_geometry(path, (width, height, x, y))
-            remember_configured(configured_geom)
-        except (argparse.ArgumentTypeError, ValueError):
-            width, height, x, y = load_overlay_geometry(path, args.overlay_geometry)
-    else:
-        width, height, x, y = load_overlay_geometry(path, args.overlay_geometry)
-        if configured_geom and not old_configured:
-            remember_configured(configured_geom)
-
     user, _ = native_functions()
     if hasattr(user, "SetThreadDpiAwarenessContext"):
         try:
@@ -983,13 +1049,69 @@ def run_alpha_subtitle_window(args, state, stop_event):
         except Exception:
             pass
 
+    initial_dpi = _system_dpi(user)
+    initial_scale = initial_dpi / 96.0
+
+    def save_physical_geometry(pw: int, ph: int, px: int, py: int, dpi_val: int) -> None:
+        scale_val = max(0.5, float(dpi_val or 96) / 96.0)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps({
+                    "width": int(pw),
+                    "height": int(ph),
+                    "x": int(px),
+                    "y": int(py),
+                    "dpi": int(dpi_val),
+                    "physical": True,
+                    "logical_width": max(1, int(round(pw / scale_val))),
+                    "logical_height": max(1, int(round(ph / scale_val))),
+                }, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+    def load_physical_geometry() -> tuple[int, int, int, int]:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                w = int(raw["width"])
+                h = int(raw["height"])
+                x = int(raw["x"])
+                y = int(raw["y"])
+                if w >= 200 and h >= 80:
+                    if raw.get("physical"):
+                        return (w, h, x, y)
+                    # Legacy 96-DPI saved geometry: scale once to physical pixels.
+                    return _scale_geometry((w, h, x, y), initial_scale)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        fallback = load_overlay_geometry(path, args.overlay_geometry)
+        return _scale_geometry(fallback, initial_scale)
+
+    if configured_geom and configured_geom != old_configured:
+        try:
+            lw, lh, lx, ly = parse_geometry(configured_geom)
+            width, height, x, y = _scale_geometry((lw, lh, lx, ly), initial_scale)
+            save_physical_geometry(width, height, x, y, initial_dpi)
+            remember_configured(configured_geom)
+        except (argparse.ArgumentTypeError, ValueError):
+            width, height, x, y = load_physical_geometry()
+    else:
+        width, height, x, y = load_physical_geometry()
+        if configured_geom and not old_configured:
+            remember_configured(configured_geom)
+
+    min_w = max(480, int(round(480 * initial_scale)))
+    min_h = max(180, int(round(180 * initial_scale)))
     root = tk.Tk()
-    x, y, width, height = recover_if_offscreen(user, (x, y, max(480, width), max(180, height)))
+    x, y, width, height = recover_if_offscreen(user, (x, y, max(min_w, width), max(min_h, height)))
     root.title("Live Interpreter Subtitles")
     root.overrideredirect(True)
     root.attributes("-topmost", True)
     root.geometry(f"{width}x{height}+0+0")
-    root.minsize(480, 180)
+    root.minsize(min_w, min_h)
     hwnd = make_capturable(root)
 
     user.GetWindowRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
@@ -1013,6 +1135,7 @@ def run_alpha_subtitle_window(args, state, stop_event):
     move_window(x, y, width, height)
     surface, rendered = None, None
     surface_revision = -1
+    surface_dpi = 0
     applied_configured = configured_geom
     drag: dict = {}
     drag_grace_until = 0.0
@@ -1029,14 +1152,14 @@ def run_alpha_subtitle_window(args, state, stop_event):
         try:
             if not user.IsIconic(hwnd):
                 px, py, pw, ph = position()
-                save_overlay_geometry(path, (pw, ph, px, py))
+                save_physical_geometry(pw, ph, px, py, _window_dpi(user, hwnd))
         except OSError:
             pass
         stop_event.set()
         root.destroy()
 
     def refresh():
-        nonlocal surface, rendered, surface_revision, applied_configured
+        nonlocal surface, rendered, surface_revision, surface_dpi, applied_configured
         if stop_event.is_set():
             close()
             return
@@ -1063,16 +1186,19 @@ def run_alpha_subtitle_window(args, state, stop_event):
             fallback_show_source=bool(getattr(args, "overlay_show_source", False)),
             default_opacity=0,
         )
+        current_dpi = _window_dpi(user, hwnd)
+        current_scale = current_dpi / 96.0
         # Apply live geometry edits from AppearanceView without fighting manual drags.
         new_geom = str(resolved.get("overlay_geometry") or "").strip()
         if new_geom and new_geom != applied_configured and not drag:
             applied_configured = new_geom
             try:
-                gw, gh, gx, gy = parse_geometry(new_geom)
-                if gw >= 480 and gh >= 180 and all(abs(v) < 100000 for v in (gw, gh, gx, gy)):
+                lw, lh, lx, ly = parse_geometry(new_geom)
+                if lw >= 480 and lh >= 180 and all(abs(v) < 100000 for v in (lw, lh, lx, ly)):
+                    gw, gh, gx, gy = _scale_geometry((lw, lh, lx, ly), current_scale)
                     gx, gy, gw, gh = recover_if_offscreen(user, (gx, gy, gw, gh))
                     move_window(gx, gy, gw, gh)
-                    save_overlay_geometry(path, (gw, gh, gx, gy))
+                    save_physical_geometry(gw, gh, gx, gy, current_dpi)
                     remember_configured(new_geom)
                     rendered = None
             except (argparse.ArgumentTypeError, ValueError, OSError):
@@ -1123,19 +1249,22 @@ def run_alpha_subtitle_window(args, state, stop_event):
             return
         size = (max(1, pw), max(1, ph))
         key = (subtitle_view.unit_signature(units), source, size,
-               live_appearance.revision)
+               live_appearance.revision, current_dpi)
         if key != rendered:
             if (surface is None or size != (surface.width, surface.height)
-                    or live_appearance.revision != surface_revision):
+                    or live_appearance.revision != surface_revision
+                    or current_dpi != surface_dpi):
                 if surface:
                     surface.close()
                 surface_revision = live_appearance.revision
+                surface_dpi = current_dpi
                 surface = AlphaSurface(*size, str(resolved["font"]), max(15, int(resolved["font_size"])),
                                        str(resolved["theme"]),
                                        gradient=bool(resolved["gradient"]),
                                        rows=rows,
                                        min_font_size=int(getattr(args, "overlay_min_font_size", 28)),
-                                       appearance=resolved)
+                                       appearance=resolved,
+                                       dpi_scale=current_scale)
             surface.draw("", source, units=units)
             surface.present(hwnd, px, py)
             rendered = key
@@ -1179,14 +1308,15 @@ def run_alpha_subtitle_window(args, state, stop_event):
         drag_grace_until = time.monotonic() + 0.5
         try:
             px, py, pw, ph = position()
-            save_overlay_geometry(path, (pw, ph, px, py))
+            save_physical_geometry(pw, ph, px, py, _window_dpi(user, hwnd))
         except OSError:
             pass
 
     def track_drag():
         if not drag:
             return
-        if not (user.GetAsyncKeyState(1) & 0x8000):
+        primary_vk = 2 if user.GetSystemMetrics(23) else 1  # SM_SWAPBUTTON
+        if not (user.GetAsyncKeyState(primary_vk) & 0x8000):
             release()
             return
         motion()

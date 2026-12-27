@@ -488,6 +488,8 @@ class QwenASRStreamConnection(GummyConnection):
         self.core_decision_cache: Dict[tuple, tuple] = {}
         # Per-sentence judge verdicts that gate the MT glossary: canonicals the
         # judge dropped, and filler-looking surfaces it explicitly confirmed.
+        self._verdict_lock = threading.RLock()
+        self._chunk_lock = threading.RLock()
         self.term_blocked: Dict[str, set] = {}
         self.term_confirmed: Dict[str, set] = {}
         self.entity_memory: set = set()
@@ -953,19 +955,19 @@ class QwenASRStreamConnection(GummyConnection):
             evidence_items = pronunciation_evidence.evidence_list(
                 [span.surface for span in spans], self.core_reading_table)
             self.core_reading_evidence_hits += sum(1 for item in evidence_items if item.best_name)
-            if bool(getattr(self.args, "core_reading_shortcut", True)) and all(
-                    pronunciation_evidence.shortcut_keep(
-                        item, candidate.route,
-                        min_chars=int(getattr(self.args, "core_reading_min_chars", 4)),
-                        min_margin=int(getattr(self.args, "core_reading_min_margin", 2)))
-                    for item, candidate in zip(evidence_items, candidates)):
+            if (bool(getattr(self.args, "core_reading_shortcut", True))
+                    and not any(span.candidate or span.filler_hazard for span in spans)
+                    and all(
+                        pronunciation_evidence.shortcut_keep(
+                            item, candidate.route,
+                            min_chars=int(getattr(self.args, "core_reading_min_chars", 4)),
+                            min_margin=int(getattr(self.args, "core_reading_min_margin", 2)))
+                        for item, candidate in zip(evidence_items, candidates))):
                 self.core_decision_shortcuts += 1
                 shortcut_confirmed: set = set(remembered)
                 for span in spans:
                     if memory_on:
                         self.entity_memory.add(hotword_taxonomy.entity_of(span.canonical))
-                    if span.candidate or span.filler_hazard:
-                        shortcut_confirmed.add(span.canonical)
                 info = {
                     "shortcut": True,
                     "actions": [],
@@ -1021,11 +1023,10 @@ class QwenASRStreamConnection(GummyConnection):
             verdict = str(action.get("action") or "")
             core_span = span.canonical in core_name_decision.CORE_NAMES
             if verdict == "drop":
-                if span.tier > 1 and not core_span:
-                    # Tier 2/3: never rewrite the ASR text.  Only withhold the
-                    # glossary term when the surface itself is ambiguous; a
-                    # long proper noun is kept (measured: vetoing it costs
-                    # recall without buying precision).
+                if span.proper or (span.tier > 1 and not core_span):
+                    # Proper nouns (including Tier-1 band/work names like 梦限大) and
+                    # Tier 2/3 terms: never rewrite the ASR text; withhold the glossary
+                    # term when veto_applies says this surface is ambiguous/ordinary.
                     if core_name_decision.veto_applies(span, action):
                         blocked_canonicals.add(span.canonical)
                     else:
@@ -1106,45 +1107,57 @@ class QwenASRStreamConnection(GummyConnection):
         """
         if not sentence_id:
             return
-        if not hasattr(self, "term_blocked"):
-            self.term_blocked = {}
-            self.term_confirmed = {}
-            self.term_forced = {}
-            self.term_verdict_touched = {}
-        now = time.monotonic()
-        blocked = set(info.get("term_blocked") or ())
-        confirmed = set(info.get("term_confirmed") or ())
-        forced = set(info.get("term_forced_surfaces") or ())
-        if blocked:
-            self.term_blocked.setdefault(sentence_id, set()).update(blocked)
-        if confirmed:
-            self.term_confirmed.setdefault(sentence_id, set()).update(confirmed)
-        if forced:
-            self.term_forced.setdefault(sentence_id, set()).update(forced)
-        self.term_verdict_touched[sentence_id] = now
-        # Hard fallback: aborted/dropped sentences and very long sessions must
-        # not grow these maps forever.
-        cutoff = now - 120.0
-        for sid, touched in list(self.term_verdict_touched.items()):
-            if touched < cutoff:
-                self._clear_term_verdicts(sid)
-        while len(self.term_verdict_touched) > 256:
-            oldest = min(self.term_verdict_touched, key=self.term_verdict_touched.get)
-            self._clear_term_verdicts(oldest)
+        lock = getattr(self, "_verdict_lock", None)
+        if lock is None:
+            lock = self._verdict_lock = threading.RLock()
+        with lock:
+            if not hasattr(self, "term_blocked"):
+                self.term_blocked = {}
+                self.term_confirmed = {}
+                self.term_forced = {}
+                self.term_verdict_touched = {}
+            now = time.monotonic()
+            blocked = set(info.get("term_blocked") or ())
+            confirmed = set(info.get("term_confirmed") or ())
+            forced = set(info.get("term_forced_surfaces") or ())
+            if blocked:
+                self.term_blocked.setdefault(sentence_id, set()).update(blocked)
+            if confirmed:
+                self.term_confirmed.setdefault(sentence_id, set()).update(confirmed)
+            if forced:
+                self.term_forced.setdefault(sentence_id, set()).update(forced)
+            self.term_verdict_touched[sentence_id] = now
+            # Hard fallback: aborted/dropped sentences and very long sessions must
+            # not grow these maps forever.
+            cutoff = now - 120.0
+            for sid, touched in list(self.term_verdict_touched.items()):
+                if touched < cutoff:
+                    self._clear_term_verdicts(sid)
+            while len(self.term_verdict_touched) > 256:
+                oldest = min(self.term_verdict_touched, key=self.term_verdict_touched.get)
+                self._clear_term_verdicts(oldest)
 
     def _term_verdicts(self, sentence_id: str) -> tuple:
         """Return a snapshot; unlike the old code this never consumes it."""
         if not sentence_id:
             return set(), set(), set()
-        return (set(getattr(self, "term_blocked", {}).get(sentence_id) or ()),
-                set(getattr(self, "term_confirmed", {}).get(sentence_id) or ()),
-                set(getattr(self, "term_forced", {}).get(sentence_id) or ()))
+        lock = getattr(self, "_verdict_lock", None)
+        if lock is None:
+            lock = self._verdict_lock = threading.RLock()
+        with lock:
+            return (set(getattr(self, "term_blocked", {}).get(sentence_id) or ()),
+                    set(getattr(self, "term_confirmed", {}).get(sentence_id) or ()),
+                    set(getattr(self, "term_forced", {}).get(sentence_id) or ()))
 
     def _clear_term_verdicts(self, sentence_id: str) -> None:
-        getattr(self, "term_blocked", {}).pop(sentence_id, None)
-        getattr(self, "term_confirmed", {}).pop(sentence_id, None)
-        getattr(self, "term_forced", {}).pop(sentence_id, None)
-        getattr(self, "term_verdict_touched", {}).pop(sentence_id, None)
+        lock = getattr(self, "_verdict_lock", None)
+        if lock is None:
+            lock = self._verdict_lock = threading.RLock()
+        with lock:
+            getattr(self, "term_blocked", {}).pop(sentence_id, None)
+            getattr(self, "term_confirmed", {}).pop(sentence_id, None)
+            getattr(self, "term_forced", {}).pop(sentence_id, None)
+            getattr(self, "term_verdict_touched", {}).pop(sentence_id, None)
 
     def _refresh_decision_synopsis(self) -> None:
         """Give the judge the static background plus a rolling topic digest.
@@ -1244,22 +1257,45 @@ class QwenASRStreamConnection(GummyConnection):
         return state
 
     def _enqueue_chunk(self, job: Dict[str, object], *, drop_old: bool = True) -> None:
-        priority = 0 if job.get("kind") in {"boundary", "flush"} else 1
-        self.chunk_seq += 1
-        item = (priority, self.chunk_seq, job)
+        kind = str(job.get("kind") or "")
+        priority = 0 if kind in {"boundary", "flush"} else 1
+        lock = getattr(self, "_chunk_lock", None)
+        if lock is None:
+            lock = self._chunk_lock = threading.RLock()
+        with lock:
+            self.chunk_seq += 1
+            item = (priority, self.chunk_seq, job)
         try:
             self.chunk_queue.put_nowait(item)
+            return
         except queue.Full:
-            if drop_old:
+            pass
+        # Never evict a priority-0 flush/boundary job to make room for a draft.
+        if priority > 0:
+            return
+        if drop_old:
+            # Drain items, discard low-priority drafts first, keep flushes/boundaries.
+            kept = []
+            dropped_draft = False
+            while True:
                 try:
-                    self.chunk_queue.get_nowait()
+                    existing = self.chunk_queue.get_nowait()
                     self.chunk_queue.task_done()
                 except queue.Empty:
-                    pass
+                    break
+                if not dropped_draft and existing[0] > 0:
+                    dropped_draft = True
+                    continue
+                kept.append(existing)
+            for existing in kept:
                 try:
-                    self.chunk_queue.put_nowait(item)
+                    self.chunk_queue.put_nowait(existing)
                 except queue.Full:
-                    pass
+                    break
+        try:
+            self.chunk_queue.put(item, timeout=2.0 if kind == "flush" else 0.1)
+        except queue.Full:
+            pass
 
     def _handle_chunk_result(self, result: Dict[str, object], final: bool) -> None:
         sentence_id = str(result["sentence_id"])
@@ -1328,8 +1364,23 @@ class QwenASRStreamConnection(GummyConnection):
     def _translate_chunk(self, state: chunk_committer.ChunkCommitter,
                          sentence_id: str, source: str) -> str:
         history = [chunk.source for chunk in state.frozen[-2:]]
-        translated = self.translate(source, sentence_id, history=history,
-                                    stream_override=False)
+        translated = ""
+        for attempt in range(1, MT_ATTEMPTS + 1):
+            try:
+                translated = self.translate(source, sentence_id, history=history,
+                                            stream_override=False)
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code in {400, 401, 403, 404}:
+                    raise
+                if attempt >= MT_ATTEMPTS:
+                    raise
+                time.sleep(0.25 * attempt)
+            except (urllib.error.URLError, TimeoutError, socket.timeout,
+                    http.client.HTTPException, OSError):
+                if attempt >= MT_ATTEMPTS:
+                    raise
+                time.sleep(0.25 * attempt)
         if not bool(getattr(self.args, "chunk_qa", True)):
             return translated
         context = state.context_pairs(int(getattr(self.args, "chunk_context_blocks", 2)))
@@ -1432,8 +1483,6 @@ class QwenASRStreamConnection(GummyConnection):
                 with self.final_lock:
                     self.finalized.add(sentence_id)
                     self.finalizing.discard(sentence_id)
-                self.source_history.append(text)
-                del self.source_history[:-8]
                 if self.last_finalized is None:
                     self.last_finalized = {
                         "sentence_id": sentence_id,
@@ -1444,15 +1493,60 @@ class QwenASRStreamConnection(GummyConnection):
                     }
                 self.chunk_states.pop(sentence_id, None)
                 self._clear_term_verdicts(sentence_id)
-        except Exception as exc:  # chunk failures must not kill ASR
+        except urllib.error.HTTPError as exc:
             self.chunk_errors += 1
-            LOGGER.warning("chunk %s failed sentence=%s: %s", kind, sentence_id,
-                           str(exc).replace(self.api_key, "[redacted]")[:240])
+            detail = ""
             try:
-                if kind == "boundary":
-                    state.resolve(False)
+                detail = exc.read().decode("utf-8", errors="replace").strip()[:300]
             except Exception:
                 pass
+            reason = f"{self.args.mt_model} HTTP {exc.code}: {detail or exc.reason}"
+            if exc.code in {400, 401, 403, 404}:
+                self.mt_failures += 1
+                self.mt_fatal = reason
+                self.error = reason
+                self.failed.set()
+                self.finished.set()
+                emit({"event": "fatal_error", "code": f"mt_http_{exc.code}", "message": reason})
+            else:
+                LOGGER.warning("chunk %s failed sentence=%s: %s", kind, sentence_id,
+                               reason.replace(self.api_key, "[redacted]")[:240])
+            if kind == "flush":
+                self._emit_sentence_state(state, sentence_id, final=True,
+                                          begin_time=job.get("begin_time"),
+                                          end_time=job.get("end_time"))
+                emit({"event": "translation_failed", "sentence_id": sentence_id,
+                      "reason": reason[:200], "fallback": True})
+                with self.final_lock:
+                    self.finalized.add(sentence_id)
+                    self.finalizing.discard(sentence_id)
+                self.chunk_states.pop(sentence_id, None)
+                self._clear_term_verdicts(sentence_id)
+            elif kind == "boundary":
+                try:
+                    state.resolve(False)
+                except Exception:
+                    pass
+        except Exception as exc:  # chunk failures must not kill ASR
+            self.chunk_errors += 1
+            reason = str(exc).replace(self.api_key, "[redacted]")[:240]
+            LOGGER.warning("chunk %s failed sentence=%s: %s", kind, sentence_id, reason)
+            if kind == "flush":
+                self._emit_sentence_state(state, sentence_id, final=True,
+                                          begin_time=job.get("begin_time"),
+                                          end_time=job.get("end_time"))
+                emit({"event": "translation_failed", "sentence_id": sentence_id,
+                      "reason": f"{type(exc).__name__}: {reason}"[:200], "fallback": True})
+                with self.final_lock:
+                    self.finalized.add(sentence_id)
+                    self.finalizing.discard(sentence_id)
+                self.chunk_states.pop(sentence_id, None)
+                self._clear_term_verdicts(sentence_id)
+            elif kind == "boundary":
+                try:
+                    state.resolve(False)
+                except Exception:
+                    pass
 
     def _chunk_loop(self) -> None:
         while not self.chunk_stop.is_set() or not self.chunk_queue.empty():
@@ -1504,7 +1598,9 @@ class QwenASRStreamConnection(GummyConnection):
         text = str(sentence.get("text") or "").strip()
         if not text:
             return
-        self.last_result_monotonic = time.monotonic()
+        now_result = time.monotonic()
+        self.last_result_monotonic = now_result
+        self.last_real_result_monotonic = now_result
         try:
             end_time = float(sentence.get("end_time") or 0)
         except (TypeError, ValueError):
@@ -1589,13 +1685,15 @@ class QwenASRStreamConnection(GummyConnection):
         # User-authorized hard in-domain reading rule: keep the source subtitle
         # as ASR wrote it, but make sure MT sees 夢限大 / 夢限大MewType unless
         # the Decision layer explicitly blocked it for this sentence.
-        if not (blocked & {"梦限大", "梦限大MewType"}):
+        allow_hard_readings = not bool(blocked & {"梦限大", "梦限大MewType"})
+        if allow_hard_readings:
             text = hotwords.rewrite_hard_readings(text)
         terms = (self.hotword_config.select_mt_terms(
                      text, history=recent,
                      honorific=bool(getattr(self.args, "mt_honorific", True)),
                      kana_min=int(getattr(self.args, "mt_kana_min", 4)),
-                     confirmed=confirmed, confirmed_surfaces=forced)
+                     confirmed=confirmed, confirmed_surfaces=forced,
+                     blocked=blocked)
                  if self.hotword_config else [])
         if blocked and terms:
             terms = [term for term in terms if term.target not in blocked]
@@ -1725,7 +1823,8 @@ class QwenASRStreamConnection(GummyConnection):
             if data["choices"][0].get("finish_reason") == "length":
                 raise RuntimeError(f"{self.args.mt_model} output was truncated; showing original text.")
             if self.hotword_config:
-                translated = self.hotword_config.postprocess(translated)
+                translated = self.hotword_config.postprocess(
+                    translated, allow_hard_readings=allow_hard_readings)
             if _skip_guards:
                 return translated
             translated = self._guard_context_bleed(
@@ -1821,7 +1920,8 @@ class QwenASRStreamConnection(GummyConnection):
         if finish_reason == "length":
             raise RuntimeError(f"{self.args.mt_model} output was truncated; showing original text.")
         if self.hotword_config:
-            translated = self.hotword_config.postprocess(translated)
+            translated = self.hotword_config.postprocess(
+                translated, allow_hard_readings=allow_hard_readings)
         if _skip_guards:
             return translated
         translated = self._guard_context_bleed(
@@ -2348,7 +2448,8 @@ class QwenASRStreamConnection(GummyConnection):
         if not translated:
             raise RuntimeError("empty draft translation")
         if self.hotword_config:
-            translated = self.hotword_config.postprocess(translated)
+            translated = self.hotword_config.postprocess(
+                translated, allow_hard_readings=allow_hard_readings)
         if self.precision_hotwords:
             translated = self._precision_name_cleanup(translated)
         return translated

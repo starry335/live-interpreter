@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -114,20 +115,23 @@ class OnlineDecisionPipelineRegressionTests(unittest.TestCase):
         conn = _make_qwen_conn(decider=decider)
         # First confirm 峰月律 into entity_memory so it becomes remembered.
         conn.entity_memory.add("ritsu")
-        # 「あられん」 is a 4-mora [candidates] entry for 阿拉蕾; combined with
-        # remembered 峰月律, shortcut_keep must publish BOTH to term_confirmed.
-        text, info = conn._apply_core_decision("峰月律とあられんが来た", "s-short")
-        self.assertEqual(text, "峰月律とあられんが来た")
+        # Non-candidate exact surface 「ムゲンダイミュータイプ」 (exact long katakana)
+        # combined with remembered 峰月律 takes shortcut_keep and publishes remembered.
+        text, info = conn._apply_core_decision("峰月律とムゲンダイミュータイプが来た", "s-short")
+        self.assertEqual(text, "峰月律とムゲンダイミュータイプが来た")
         self.assertTrue(info.get("shortcut"))
         self.assertEqual(decider.calls, [])
-        self.assertIn("阿拉蕾", info.get("term_confirmed") or [])
         self.assertIn("峰月律", info.get("term_confirmed") or [])
         _, confirmed, _ = conn._term_verdicts("s-short")
-        self.assertIn("阿拉蕾", confirmed)
         self.assertIn("峰月律", confirmed)
-        selected = conn.hotword_config.select_mt_terms(
-            "あられんが来た", confirmed=confirmed)
-        self.assertIn("阿拉蕾", [t.target for t in selected])
+
+        # Ambiguous [candidates] / weak surfaces like 「ゆめみた」 ("had a dream")
+        # and 「あられん」 must NOT shortcut past the Decision judge.
+        decider2 = RecordingDecider()
+        conn2 = _make_qwen_conn(decider=decider2)
+        _, info_weak = conn2._apply_core_decision("昨日ゆめみたよ", "s-weak")
+        self.assertFalse(info_weak.get("shortcut"))
+        self.assertEqual(len(decider2.calls), 1)
 
     def test_decision_error_is_not_cached_and_increments_counter(self):
         decider = RecordingDecider(error="HTTPError: HTTP Error 500")
@@ -177,7 +181,8 @@ class OnlineDecisionPipelineRegressionTests(unittest.TestCase):
             "--hotwords", str(hotwords.builtin_path()),
             "--core-name-decision", "--no-translation",
         ])
-        pipe = haas_local_worker.build_pipeline(args)
+        with mock.patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test-key"}):
+            pipe = haas_local_worker.build_pipeline(args)
         self.assertIsNotNone(pipe.decision.gate)
         self.assertFalse(pipe.decision.gate.decider.asr_biased)
         state = pipe.decision.gate.decider.build_state(
@@ -187,6 +192,12 @@ class OnlineDecisionPipelineRegressionTests(unittest.TestCase):
         questions = pipe.decision.gate.decider.build_questions(
             [core.CoreSpan("ゆの", "由乃")])
         self.assertNotIn("带热词偏置", questions["Q1_error"]["instructions"])
+
+        # Offline local-asr without API key must skip DecisionGate instead of
+        # stalling 3 sentences on unauthenticated HTTP requests.
+        with mock.patch.dict(os.environ, {"DASHSCOPE_API_KEY": ""}):
+            offline_pipe = haas_local_worker.build_pipeline(args)
+        self.assertIsNone(offline_pipe.decision.gate)
 
     def test_q_reading_parsed_and_toggleable(self):
         class FakeClient:
@@ -239,8 +250,20 @@ class OnlineDecisionPipelineRegressionTests(unittest.TestCase):
         self.assertIn("须贺", info["term_blocked"])
 
     def test_decision_veto_blocks_mugendai_hard_rewrite(self):
-        conn = _make_qwen_conn()
-        conn._publish_term_verdicts("s-block", {"term_blocked": ["梦限大"]})
+        # End-to-end: Tier-1 proper noun 無限大 dropped as ordinary by Decision
+        # must populate term_blocked AND skip both pre-MT and postprocess rewrite.
+        decider = RecordingDecider(
+            actions_fn=lambda spans: [
+                {"surface": s.surface, "canonical": s.canonical,
+                 "action": "drop", "kind_choice": "ordinary",
+                 "kind_confidence": 0.98, "error_prob": 0.0}
+                for s in spans
+            ]
+        )
+        conn = _make_qwen_conn(decider=decider)
+        text, info = conn._apply_core_decision("無限大の宇宙", "s-block")
+        self.assertEqual(text, "無限大の宇宙")
+        self.assertIn("梦限大", info.get("term_blocked") or [])
         captured = {}
 
         def fake_urlopen(request, **kwargs):
@@ -249,9 +272,39 @@ class OnlineDecisionPipelineRegressionTests(unittest.TestCase):
             return _mock_mt_response("无限大的宇宙")
 
         with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
-            conn.translate("無限大の宇宙", "s-block", stream_override=False)
+            translated = conn.translate("無限大の宇宙", "s-block", stream_override=False)
         self.assertIn("無限大の宇宙", captured["user_msg"])
         self.assertNotIn("夢限大", captured["user_msg"])
+        self.assertEqual(translated, "无限大的宇宙")
+
+    def test_blocked_target_also_blocks_dynamic_honorific_expansion(self):
+        config = hotwords.load(hotwords.builtin_path())
+        terms = config.select_mt_terms("ゆのさんですね", blocked={"由乃"})
+        self.assertNotIn("由乃桑", [t.target for t in terms])
+        self.assertNotIn("由乃", [t.target for t in terms])
+
+    def test_decision_gate_remembers_drops_and_deduplicates_history(self):
+        decider = RecordingDecider(
+            actions_fn=lambda spans: [
+                {"surface": s.surface, "canonical": s.canonical,
+                 "action": "drop", "error_prob": 0.92,
+                 "kind_choice": "ordinary", "kind_confidence": 0.92}
+                for s in spans
+            ]
+        )
+        config = hotwords.load(hotwords.builtin_path())
+        gate = decision_gate.DecisionGate(
+            name_decision.NameDecisionClient("k", "https://example.invalid"),
+            config, emit=lambda _ev: None,
+        )
+        gate.decider = decider
+        info = gate.gate("ゆのが来た", "s1")
+        self.assertIn("由乃", info.get("term_blocked") or [])
+        self.assertTrue(any(v[1] == "drop" for v in gate.prior_verdicts))
+        gate.remember("最初の文")
+        gate.remember("最初の文", "第一句")
+        self.assertEqual(gate.history, ["最初の文"])
+        self.assertEqual(gate.history_pairs, [["最初の文", "第一句"]])
 
 
 class LexicalAndTaxonomyRegressionTests(unittest.TestCase):

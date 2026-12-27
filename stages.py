@@ -125,7 +125,8 @@ class GlossaryStage:
             return []
         terms = self.config.select_mt_terms(
             text, history=list(history),
-            confirmed=verdict.confirmed, confirmed_surfaces=verdict.forced_surfaces)
+            confirmed=verdict.confirmed, confirmed_surfaces=verdict.forced_surfaces,
+            blocked=verdict.blocked)
         if verdict.blocked:
             terms = [term for term in terms if term.target not in verdict.blocked]
         if terms and self.drop_aliases:
@@ -137,10 +138,10 @@ class GlossaryStage:
             terms = [term for term in terms if term.source not in self.precision_drop]
         return terms
 
-    def postprocess(self, text: str) -> str:
+    def postprocess(self, text: str, *, allow_hard_readings: bool = True) -> str:
         if self.config is None:
             return text
-        return self.config.postprocess(text)
+        return self.config.postprocess(text, allow_hard_readings=allow_hard_readings)
 
 
 # -- translation -------------------------------------------------------------

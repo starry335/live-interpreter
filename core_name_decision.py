@@ -215,9 +215,14 @@ class CoreNameDecider:
             tier_label = taxonomy.TIER_LABELS.get(tier, str(tier))
             lines.append(f"{index}. 「{span.surface}」=（{descriptor}；{tier_label}）")
         if reading_evidence:
-            lines.append("【读音证据（文本假名距离，不是音频）】")
-            for index, item in enumerate(reading_evidence, 1):
-                lines.append(f"{index}. " + item.as_state_line())
+            evidence_lines = [
+                f"{index}. " + item.as_state_line()
+                for index, (span, item) in enumerate(zip(spans, reading_evidence), 1)
+                if span.canonical in CORE_NAMES and not span.proper and getattr(item, "best_name", None)
+            ]
+            if evidence_lines:
+                lines.append("【读音证据（文本假名距离，不是音频）】")
+                lines.extend(evidence_lines)
         return "\n".join(lines)
 
     def build_questions(self, spans: Sequence[CoreSpan],
@@ -301,7 +306,7 @@ class CoreNameDecider:
                         UNCERTAIN: "无法判断",
                     },
                 }
-            elif span.canonical in CORE_NAMES:
+            elif span.canonical in CORE_NAMES or (span.tier <= 1 and not span.proper):
                 questions[f"Q{index}_identity"] = {
                     "type": "choice",
                     "instructions": (
@@ -503,7 +508,12 @@ class CoreNameDecider:
             return CoreNameDecider._fuse_proper(
                 span, kind_choice, kind_conf, role, context_prob,
                 error_prob, meta, quote)
-        if identity in CORE_NAMES or identity == span.canonical:
+        span_entity = taxonomy.entity_of(span.canonical)
+        identity_matches = (
+            identity == span.canonical
+            or (identity in CORE_NAMES and taxonomy.entity_of(identity) == span_entity)
+        )
+        if identity_matches:
             if explain >= 0.6:
                 return "keep", f"speaker explains the name (explain={explain:.2f})"
             if confidence >= 0.55 and error_prob <= 0.45:
@@ -512,6 +522,10 @@ class CoreNameDecider:
                     and error_prob <= 0.5:
                 return "keep", "weak identity but strong role/context"
             return "uncertain", "low identity confidence"
+        if identity in CORE_NAMES and taxonomy.entity_of(identity) != span_entity:
+            if confidence >= 0.6:
+                return "drop", f"different core member ({identity}), not {span.canonical}"
+            return "uncertain", "different core member hypothesis weak"
         if identity == ORDINARY:
             if confidence >= 0.6 or error_prob >= 0.65:
                 return "drop", f"ordinary/asr-error conf={confidence:.2f}"

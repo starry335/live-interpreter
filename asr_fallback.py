@@ -240,7 +240,10 @@ class ParaformerBackup:
             # The backup has no independent fallback and must not exit just
             # because a music segment produced no text.
             env["LIVE_INTERPRETER_ASR_WATCHDOG"] = "0"
-            env.setdefault("PYTHONIOENCODING", "utf-8")
+            env["PYTHONIOENCODING"] = "utf-8"
+            env["PYTHONUTF8"] = "1"
+            if getattr(sys, "frozen", False):
+                env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
             try:
                 self.proc = subprocess.Popen(
                     command,
@@ -249,6 +252,7 @@ class ParaformerBackup:
                     stderr=subprocess.PIPE,
                     bufsize=0,
                     env=env,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
                 )
             except OSError as exc:
                 self._error = f"{type(exc).__name__}: {exc}"
@@ -344,7 +348,7 @@ class ParaformerBackup:
                 proc.stdin.write(data[start:start + FRAME_BYTES])
             proc.stdin.flush()
             return True
-        except (BrokenPipeError, OSError) as exc:
+        except (BrokenPipeError, OSError, ValueError) as exc:
             self._error = f"{type(exc).__name__}: {exc}"
             self.active = False
             self.emit({"event": "warning", "fallback": True,

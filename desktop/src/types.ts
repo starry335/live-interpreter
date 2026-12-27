@@ -188,6 +188,8 @@ export interface SupervisorStatus {
   last_error: string;
   engine: string;
   backup_engine: string;
+  mt_model?: string;
+  audio_device?: string;
   preview_running: boolean;
   api_key_configured: boolean;
 }

@@ -254,7 +254,9 @@ class ParaformerMTConnection(GummyConnection):
         text = str(sentence.get("text") or "").strip()
         if sentence.get("heartbeat") or not text:
             return
-        self.last_result_monotonic = time.monotonic()
+        now_result = time.monotonic()
+        self.last_result_monotonic = now_result
+        self.last_real_result_monotonic = now_result
         try:
             end_time = float(sentence.get("end_time") or 0)
         except (TypeError, ValueError):
@@ -392,6 +394,13 @@ class ParaformerMTConnection(GummyConnection):
         self.mt_stop.set()
         if self.mt_thread:
             self.mt_thread.join(timeout=10)
+        pipeline_obj = getattr(self, "pipeline", None)
+        if pipeline_obj is not None:
+            pipeline_obj.stop_after_drain(10.0)
+        translated = getattr(pipeline_obj, "translated", 0) if pipeline_obj is not None else 0
+        failed = getattr(pipeline_obj, "failed", 0) if pipeline_obj is not None else 0
+        dropped = getattr(pipeline_obj, "dropped", 0) if pipeline_obj is not None else 0
+        pending_q = (pipeline_obj.queue.qsize() if pipeline_obj is not None and hasattr(pipeline_obj, "queue") else 0)
         emit({
             "event": "usage_summary", "task_id": self.task_id,
             "asr_model": ASR_MODEL, "translation_model": self.args.mt_model,
@@ -399,11 +408,12 @@ class ParaformerMTConnection(GummyConnection):
             "fallback_audio_seconds": round(self.fallback_bytes / 32000, 3),
             "fallback_active": bool(self.fallback and self.fallback.active),
             "asr_billed_seconds": self.asr_duration,
-            "translation_requests": self.mt_requests, "translation_failures": self.mt_failures,
-            "translation_queued": self.translation_queued,
-            "translation_fallbacks": self.translation_fallbacks,
+            "translation_requests": self.mt_requests or (translated + failed),
+            "translation_failures": self.mt_failures or failed,
+            "translation_queued": self.translation_queued or (translated + failed + dropped),
+            "translation_fallbacks": self.translation_fallbacks or failed,
             "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
-            "translation_pending": self.pending.qsize() + (1 if self.mt_thread and self.mt_thread.is_alive() else 0),
+            "translation_pending": self.pending.qsize() + pending_q + (1 if self.mt_thread and self.mt_thread.is_alive() else 0),
             "hotwords": self.hotword_config.summary() if self.hotword_config else None,
             "vocabulary_id": self.vocabulary_id,
         })

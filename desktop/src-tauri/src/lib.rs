@@ -21,15 +21,22 @@ fn get_supervisor_info(state: State<'_, AppState>) -> Result<SupervisorConnectio
     if let Some(ref handle) = *guard {
         return Ok(handle.connection.clone());
     }
-    if let Ok(err_guard) = state.startup_error.lock() {
-        if let Some(ref err) = *err_guard {
-            return Err(err.clone());
+    match SupervisorHandle::spawn() {
+        Ok(handle) => {
+            if let Ok(mut err_guard) = state.startup_error.lock() {
+                *err_guard = None;
+            }
+            let conn = handle.connection.clone();
+            *guard = Some(handle);
+            Ok(conn)
+        }
+        Err(err) => {
+            if let Ok(mut err_guard) = state.startup_error.lock() {
+                *err_guard = Some(err.clone());
+            }
+            Err(err)
         }
     }
-    let handle = SupervisorHandle::spawn()?;
-    let conn = handle.connection.clone();
-    *guard = Some(handle);
-    Ok(conn)
 }
 
 #[tauri::command]

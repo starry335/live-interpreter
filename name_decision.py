@@ -11,6 +11,7 @@ may appear in the Chinese translation.
 from __future__ import annotations
 
 import http.client
+import io
 import json
 import ssl
 import threading
@@ -110,10 +111,28 @@ class NameDecisionClient:
 
     def _post(self, body: dict) -> dict:
         split = urlsplit(self.url)
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        # Respect Windows/env HTTP(S) proxies via urllib when a proxy is configured
+        # for this scheme (and host is not bypassed by NO_PROXY).
+        proxies = urllib.request.getproxies()
+        host = (split.hostname or "").lower()
+        if proxies.get(split.scheme) and not urllib.request.proxy_bypass(host):
+            req = urllib.request.Request(
+                self.url,
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {self.api_key}",
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(
+                req, timeout=self.timeout, context=self._get_ssl_context()
+            ) as response:
+                return json.loads(response.read())
         path = split.path or "/"
         if split.query:
             path = f"{path}?{split.query}"
-        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
@@ -129,11 +148,14 @@ class NameDecisionClient:
                 if response.status >= 400:
                     raise urllib.error.HTTPError(
                         self.url, response.status, response.reason,
-                        response.headers, None,
+                        response.headers, io.BytesIO(raw),
                     )
                 return json.loads(raw)
             except (http.client.RemoteDisconnected, http.client.BadStatusLine,
-                    http.client.CannotSendRequest, BrokenPipeError, ConnectionResetError) as exc:
+                    http.client.CannotSendRequest, http.client.ResponseNotReady,
+                    http.client.IncompleteRead, BrokenPipeError,
+                    ConnectionResetError, ConnectionAbortedError,
+                    ssl.SSLEOFError) as exc:
                 self._reset_connection()
                 last_exc = exc
                 if attempt == 0:

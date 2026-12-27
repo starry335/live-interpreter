@@ -1155,13 +1155,26 @@ def make_handler(
                 )
                 allow_source = str(getattr(overlay_args, "translation_engine", "qwen") or "qwen") == "none"
                 unit_rows = max(1, int(getattr(overlay_args, "overlay_rows", 4)))
+                hold_secs = int(resolved["hold_seconds"])
                 unit_objs = compose_live_units(
-                    snapshot["events"], unit_rows, int(resolved["hold_seconds"]),
+                    snapshot["events"], unit_rows, hold_secs,
                     getattr(overlay_args, "overlay_live_max_chars", 360), now=now,
                     merge_short_chars=int(getattr(overlay_args, "overlay_merge_short_chars", 4)),
                     pending_dots=False, allow_source=allow_source,
                 )
-                units = [str(u.get("text") or "") for u in unit_objs if str(u.get("text") or "").strip()]
+                # Cap /overlay units to recent rows and drop expired finals so
+                # OBS Browser Sources never accumulate up to 20 stale sentences.
+                active_units = [
+                    u for u in unit_objs
+                    if str(u.get("text") or "").strip()
+                    and (not bool(u.get("final")) or hold_secs <= 0
+                         or u.get("finalized_at") is None
+                         or (now - float(u.get("finalized_at"))) <= hold_secs)
+                ]
+                if not active_units and not text:
+                    units = []
+                else:
+                    units = [str(u.get("text") or "") for u in active_units[-unit_rows:]]
                 body = json.dumps({
                     "text": text,
                     "units": units,
@@ -1415,7 +1428,8 @@ async function refresh() {
     subtitles.style.setProperty('--li-radius', corners==='square'?'0':'12px');
     subtitles.style.setProperty('--li-line-radius', corners==='square'?'0':'8px');
     subtitles.style.setProperty('--li-layout-width', (100/scale)+'%');
-    subtitles.style.setProperty('--li-layout-left', ((100 - 100/scale)/2)+'%');
+    const layoutLeft = align === 'left' ? '0%' : (align === 'right' ? (100 - 100/scale)+'%' : ((100 - 100/scale)/2)+'%');
+    subtitles.style.setProperty('--li-layout-left', layoutLeft);
     subtitles.style.setProperty('--li-scale', String(scale));
     subtitles.style.setProperty('--li-spacing', spacing.toFixed(2)+'px');
     subtitles.style.setProperty('--li-color', fillColor);
@@ -3357,8 +3371,8 @@ def cloud_stream_loop(
         # The decision model is not engine-specific: every worker that can call
         # it gets the same flags, and the capability matrix keeps the UI honest
         # about which engines implement it.
-        if bool(getattr(args, "core_name_decision", False)):
-            command.append("--core-name-decision")
+        command.append("--core-name-decision" if bool(getattr(args, "core_name_decision", False))
+                       else "--no-core-name-decision")
         command.extend(["--term-decision-tier",
                         str(max(1, int(getattr(args, "term_decision_tier", 2) or 2)))])
     if is_qwen_asr:
@@ -3848,7 +3862,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--overlay-hide-source", dest="overlay_show_source", action="store_false")
     args = parser.parse_args(argv)
     args.translation_enabled = bool(args.translation_engine != "none")
-    args.work_dir = Path(args.work_dir)
+    raw_work_dir = str(args.work_dir or "").strip() or os.environ.get("LIVE_INTERPRETER_WORK_DIR", "").strip()
+    args.work_dir = Path(raw_work_dir) if raw_work_dir else (ROOT / "runtime")
     args.chunks_dir = args.work_dir / "chunks"
     args.recordings_dir = args.work_dir / "recordings"
     return args
@@ -3879,10 +3894,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.preview_overlay:
         args.overlay_hold_seconds = 86400
         state = State()
-        state.add_event("これは字幕キャプチャのテストです。", "这是字幕捕获测试：中文、English、123。", "preview")
-        state.update_event("preview", "这是字幕捕获测试：中文、English、123。")
+        state.add_event("これは前の字幕のプレビューです。", "这是字幕捕获测试（上一句历史预览，拖动可调整位置）。", "preview-history")
+        state.update_event("preview-history", "这是字幕捕获测试（上一句历史预览，拖动可调整位置）。")
+        state.add_event("これは字幕キャプチャのテストです。", "这是当前最新字幕：中文、English、123。", "preview")
+        state.update_event("preview", "这是当前最新字幕：中文、English、123。")
         state.set_status("listening: local preview")
-        run_overlay_window(args, state, threading.Event())
+        preview_stop = threading.Event()
+        threading.Thread(
+            target=runtime_safety.watch_parent,
+            args=(preview_stop, preview_stop.set),
+            daemon=True,
+        ).start()
+        run_overlay_window(args, state, preview_stop)
         return 0
     if args.loopback_capture:
         if not args.loopback_chunks_dir:

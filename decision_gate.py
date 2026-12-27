@@ -98,6 +98,7 @@ class DecisionGate:
         self.prior_verdicts: List[List[str]] = []
         self.calls = 0
         self.errors = 0
+        self.consecutive_errors = 0
         self.disabled = False
 
     # -- construction --------------------------------------------------------
@@ -108,6 +109,8 @@ class DecisionGate:
         if not bool(getattr(args, "core_name_decision", False)):
             return None
         if hotword_config is None:
+            return None
+        if not str(api_key or "").strip():
             return None
         try:
             client = name_decision.NameDecisionClient(
@@ -172,6 +175,7 @@ class DecisionGate:
                                     if self.term_memory else ()))
         except Exception as exc:  # noqa: BLE001 - best effort, keep subtitling
             self.errors += 1
+            self.consecutive_errors += 1
             self.emit({"event": "warning",
                        "message": f"core name decision failed: {type(exc).__name__}: {exc}"})
             return {}
@@ -181,16 +185,18 @@ class DecisionGate:
             # usual cause is a model that only exists on the workspace endpoint
             # (public dashscope answers 404 for decision-model).
             self.errors += 1
+            self.consecutive_errors += 1
             message = str(decision.error)[:200]
             self.emit({"event": "warning", "code": "decision_unavailable",
                        "message": ("专名判定层不可用，已跳过判定：" + message
                                    + "（decision-model 需要填 Workspace ID 使用工作区域名）")})
-            if self.errors >= 3:
+            if self.consecutive_errors >= 3:
                 self.disabled = True
                 self.emit({"event": "warning", "code": "decision_disabled",
                            "message": "专名判定层连续失败，本场已停用。"})
             return {}
 
+        self.consecutive_errors = 0
         blocked: Set[str] = set()
         confirmed: Set[str] = set()
         forced: Set[str] = set()
@@ -198,9 +204,9 @@ class DecisionGate:
             verdict = str(action.get("action") or "")
             core_span = span.canonical in core_name_decision.CORE_NAMES
             if verdict == "drop":
-                if span.tier > 1 and not core_span:
-                    # Tier 2/3 never rewrites text; only an ambiguous surface
-                    # loses its glossary term.
+                if span.proper or (span.tier > 1 and not core_span):
+                    # Proper nouns and Tier 2/3 never rewrite text; only an ambiguous
+                    # surface loses its glossary term.
                     if core_name_decision.veto_applies(span, action):
                         blocked.add(span.canonical)
                     continue
@@ -222,12 +228,14 @@ class DecisionGate:
                     self.entity_memory.add(hotword_taxonomy.entity_of(span.canonical))
                 if span.candidate or span.filler_hazard:
                     confirmed.add(span.canonical)
-            if not action.get("error"):
-                self.prior_verdicts.append([
-                    str(action.get("surface") or ""),
-                    verdict,
-                    str(action.get("identity") or action.get("kind_choice") or ""),
-                ])
+        for action in decision.actions:
+            if action.get("error"):
+                continue
+            self.prior_verdicts.append([
+                str(action.get("surface") or ""),
+                str(action.get("action") or ""),
+                str(action.get("identity") or action.get("kind_choice") or ""),
+            ])
         self.prior_verdicts = self.prior_verdicts[-8:]
 
         info = {
@@ -254,11 +262,14 @@ class DecisionGate:
     def remember(self, sentence: str, translation: str = "") -> None:
         """Keep a small window of previous sentences for the judge's context."""
         src = str(sentence)[:200]
-        self.history.append(src)
-        self.history = self.history[-4:]
         zh = str(translation or "")[:200]
         if self.history_pairs and self.history_pairs[-1][0] == src and zh:
             self.history_pairs[-1][1] = zh
+            if not self.history or self.history[-1] != src:
+                self.history.append(src)
+                self.history = self.history[-4:]
         else:
+            self.history.append(src)
+            self.history = self.history[-4:]
             self.history_pairs.append([src, zh])
             self.history_pairs = self.history_pairs[-4:]

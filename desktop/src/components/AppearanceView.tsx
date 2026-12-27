@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Palette, RotateCcw, Type } from "lucide-react";
 import type { AppMeta, AppSettings, PresetColorBank, SubtitleAppearance } from "../types";
 
@@ -166,6 +166,47 @@ function OutlinedPreviewLine({
   );
 }
 
+function HexColorInput({
+  ariaLabel,
+  value,
+  placeholder,
+  onCommit,
+}: {
+  ariaLabel: string;
+  value: string;
+  placeholder: string;
+  onCommit: (hex: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+  return (
+    <input
+      aria-label={ariaLabel}
+      value={draft}
+      placeholder={placeholder}
+      maxLength={7}
+      spellCheck={false}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        const hex = next.replace(/^#/, "");
+        if (/^[0-9a-f]{6}$/i.test(hex)) {
+          onCommit(`#${hex.toUpperCase()}`);
+        }
+      }}
+      onBlur={() => setDraft(value)}
+      className="font-mono-code w-[76px] rounded-md border px-1.5 py-1 text-[11.5px] outline-none focus:border-blue-500"
+      style={{
+        backgroundColor: "var(--bg-input)",
+        borderColor: "var(--border-strong)",
+        color: "var(--text-primary)",
+      }}
+    />
+  );
+}
+
 export function AppearanceView({
   meta,
   settings,
@@ -174,6 +215,18 @@ export function AppearanceView({
   onPatchAppearance,
   onResetAppearance,
 }: AppearanceViewProps) {
+  const [portDraft, setPortDraft] = useState(settings.port);
+  useEffect(() => {
+    setPortDraft(settings.port);
+  }, [settings.port]);
+  const commitPort = () => {
+    const parsed = Number.parseInt(portDraft.trim(), 10);
+    const valid = Number.isFinite(parsed) && parsed >= 1024 && parsed <= 65535 ? String(parsed) : "8765";
+    setPortDraft(valid);
+    if (valid !== settings.port) {
+      onPatchSettings({ port: valid });
+    }
+  };
   const presets = meta.color_presets;
   const selectedPreset =
     presets.find((p) => p.id === appearance.active_preset) ||
@@ -470,28 +523,11 @@ export function AppearanceView({
                   />
                   <span style={{ color: "var(--text-secondary)" }}>{row.label}</span>
                 </label>
-                <input
-                  key={`${selectedPreset.id}-${row.field}-${row.resolved}-${row.isGradientPlaceholder}`}
-                  aria-label={`${row.label}色值`}
-                  defaultValue={row.isGradientPlaceholder ? "" : row.resolved}
-                  placeholder="渐变"
-                  maxLength={7}
-                  spellCheck={false}
-                  onChange={(e) => {
-                    const hex = e.target.value.replace(/^#/, "");
-                    if (/^[0-9a-f]{6}$/i.test(hex)) {
-                      patchPresetColor(row.field, `#${hex.toUpperCase()}`);
-                    }
-                  }}
-                  onBlur={(e) => {
-                    e.target.value = row.isGradientPlaceholder ? "" : row.resolved;
-                  }}
-                  className="font-mono-code w-[76px] rounded-md border px-1.5 py-1 text-[11.5px] outline-none focus:border-blue-500"
-                  style={{
-                    backgroundColor: "var(--bg-input)",
-                    borderColor: "var(--border-strong)",
-                    color: "var(--text-primary)",
-                  }}
+                <HexColorInput
+                  ariaLabel={`${row.label}色值`}
+                  value={row.isGradientPlaceholder ? "" : row.resolved}
+                  placeholder={row.isGradientPlaceholder ? "渐变" : row.resolved}
+                  onCommit={(hex) => patchPresetColor(row.field, hex)}
                 />
                 <button
                   type="button"
@@ -832,8 +868,12 @@ export function AppearanceView({
                 </span>
                 <input
                   type="text"
-                  value={settings.port}
-                  onChange={(e) => onPatchSettings({ port: e.target.value })}
+                  value={portDraft}
+                  onChange={(e) => setPortDraft(e.target.value)}
+                  onBlur={commitPort}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitPort();
+                  }}
                   placeholder="8765"
                   className="font-mono-code w-[120px] rounded-lg border px-2.5 py-1.5 text-[12px] outline-none focus:border-blue-500"
                   style={{

@@ -61,6 +61,7 @@
       .paint-layer { grid-area: 1 / 1; min-width: 0; }
       .subtitles.by-line .line-bg .ink { background: var(--li-bg); color: transparent; border-radius: 5px;
         padding: 0 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+      .subtitles.by-line.square .line-bg .ink { border-radius: 0; }
       .underpaint .ink { color: transparent; -webkit-text-stroke: var(--li-rim); text-shadow: 2px 3px 0 #0005; }
       .accent .ink { color: transparent; -webkit-text-stroke: var(--li-stroke); }
       .subtitles.by-line .underpaint .ink,

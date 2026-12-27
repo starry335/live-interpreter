@@ -637,7 +637,8 @@ class HotwordConfig:
                         kana_min: int = 4,
                         confirmed: Iterable[str] = (),
                         confirmed_surfaces: Iterable[str] = (),
-                        established: Iterable[str] = ()) -> List[Term]:
+                        established: Iterable[str] = (),
+                        blocked: Iterable[str] = ()) -> List[Term]:
         """Terms actually present in ``text``, longest source first.
 
         Qwen-MT degrades when dozens of unrelated terms are sent at once (and
@@ -651,6 +652,8 @@ class HotwordConfig:
         haystack = (text or "").casefold()
         if not haystack:
             return []
+        blocked_targets: Set[str] = {str(item).strip() for item in (blocked or ()) if str(item).strip()}
+        blocked_entities: Set[str] = {hotword_taxonomy.entity_of(t) for t in blocked_targets}
         confirmed_targets: Set[str] = {str(item) for item in (confirmed or ())}
         confirmed_stems: Set[str] = set()
         confirmed_entities: Set[str] = set()
@@ -663,6 +666,11 @@ class HotwordConfig:
             if len(term.source.strip()) < MIN_SURFACE_CHARS:
                 continue
             if term.source.casefold() not in haystack:
+                continue
+            if blocked_targets and (
+                term.target in blocked_targets
+                or hotword_taxonomy.entity_of(term.target) in blocked_entities
+            ):
                 continue
             if (is_filler_homophone(term.source)
                     and term.source not in confirmed_targets
@@ -703,6 +711,11 @@ class HotwordConfig:
                     target = term.target.strip()
                     if (len(source) < 2 or not target
                             or target.endswith(("桑", "酱", "亲"))):
+                        continue
+                    if blocked_targets and (
+                        target in blocked_targets
+                        or hotword_taxonomy.entity_of(target) in blocked_entities
+                    ):
                         continue
                     if hotword_taxonomy.kind_of(target) != hotword_taxonomy.KIND_PERSON:
                         # さん/ちゃん are person honorifics; band/work names
@@ -873,9 +886,9 @@ class HotwordConfig:
                 out = out.replace(run, best)
         return out
 
-    def postprocess(self, text: str) -> str:
+    def postprocess(self, text: str, *, allow_hard_readings: bool = True) -> str:
         """Rewrite forbidden output forms to their canonical replacement."""
-        out = rewrite_hard_readings(text)
+        out = rewrite_hard_readings(text) if allow_hard_readings else text
         # Known names + a gendered honorific must not become 先生/小姐.
         # さん is neutral: use 桑 for every established target.
         targets = sorted({term.target for term in (*self.pairs, *self.aliases)

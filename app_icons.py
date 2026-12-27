@@ -15,6 +15,8 @@ import zlib
 SIZE = 32
 _MAC_ICON_CACHE: Dict[Tuple[str, str], str] = {}
 _MAC_ICON_CACHE_MAX = 160
+_WIN_WINDOW_ICON_CACHE: Dict[Tuple[int, str], str] = {}
+_WIN_WINDOW_ICON_CACHE_MAX = 160
 
 
 def _chunk(kind: bytes, data: bytes) -> bytes:
@@ -86,7 +88,23 @@ def _bindings():
     user.DrawIconEx.restype = W.BOOL
     user.DestroyIcon.argtypes = [W.HICON]
     user.DestroyIcon.restype = W.BOOL
-    return user, gdi, kernel, shell
+    gdi.GdiFlush.argtypes = []
+    gdi.GdiFlush.restype = W.BOOL
+
+    callback_type = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    user.EnumWindows.argtypes = [callback_type, W.LPARAM]
+    user.EnumWindows.restype = W.BOOL
+    user.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
+    user.GetWindowThreadProcessId.restype = W.DWORD
+    user.IsWindowVisible.argtypes = [W.HWND]
+    user.IsWindowVisible.restype = W.BOOL
+    user.GetClassLongPtrW.argtypes = [W.HWND, C.c_int]
+    user.GetClassLongPtrW.restype = C.c_size_t
+    user.SendMessageTimeoutW.argtypes = [
+        W.HWND, W.UINT, W.WPARAM, W.LPARAM, W.UINT, W.UINT, C.POINTER(C.c_size_t),
+    ]
+    user.SendMessageTimeoutW.restype = C.c_size_t
+    return user, gdi, kernel, shell, callback_type
 
 
 def _render(icon) -> str:
@@ -94,7 +112,7 @@ def _render(icon) -> str:
         return ""
     from alpha_subtitle_window import BitmapHeader
 
-    user, gdi, _, _ = _bindings()
+    user, gdi, _, _, _ = _bindings()
     dc = gdi.CreateCompatibleDC(None)
     if not dc:
         return ""
@@ -112,7 +130,8 @@ def _render(icon) -> str:
         mattes: List[bytes] = []
         for matte in (0, 255):
             C.memset(bits, matte, size)
-            user.DrawIconEx(dc, 0, 0, icon, SIZE, SIZE, 0, None, 3)
+            if not user.DrawIconEx(dc, 0, 0, icon, SIZE, SIZE, 0, None, 3):
+                return ""
             gdi.GdiFlush()
             mattes.append(C.string_at(bits, size))
         return _png(mattes[0], mattes[1])
@@ -130,7 +149,7 @@ def _render(icon) -> str:
 def _from_exe(path: str, modified: int) -> str:
     from ctypes import wintypes as W
 
-    user, _, _, shell = _bindings()
+    user, _, _, shell, _ = _bindings()
     icon = W.HICON()
     count = shell.ExtractIconExW(path, 0, C.byref(icon), None, 1)
     if not count or not icon.value:
@@ -148,7 +167,7 @@ def process_icon(pid: int) -> str:
     from ctypes import wintypes as W
 
     try:
-        _, _, kernel, _ = _bindings()
+        _, _, kernel, _, _ = _bindings()
         # PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         handle = kernel.OpenProcess(0x1000, False, int(pid))
         if not handle:
@@ -174,32 +193,28 @@ def fill_window_icons(apps: List[Dict[str, object]]) -> None:
     if os.name != "nt":
         return
     missing = {}
+    cache_keys: Dict[int, Tuple[int, str]] = {}
     for app in apps:
         if app.get("icon"):
             continue
         try:
-            missing[int(app["pid"])] = app
+            pid = int(app["pid"])
         except (KeyError, TypeError, ValueError):
             continue
+        ck = (pid, str(app.get("created") or "").strip())
+        if ck in _WIN_WINDOW_ICON_CACHE:
+            cached = _WIN_WINDOW_ICON_CACHE[ck]
+            if cached:
+                app["icon"] = cached
+            continue
+        missing[pid] = app
+        cache_keys[pid] = ck
     if not missing:
         return
     from ctypes import wintypes as W
 
     try:
-        user, _, _, _ = _bindings()
-        callback_type = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
-        user.EnumWindows.argtypes = [callback_type, W.LPARAM]
-        user.EnumWindows.restype = W.BOOL
-        user.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
-        user.GetWindowThreadProcessId.restype = W.DWORD
-        user.IsWindowVisible.argtypes = [W.HWND]
-        user.IsWindowVisible.restype = W.BOOL
-        user.GetClassLongPtrW.argtypes = [W.HWND, C.c_int]
-        user.GetClassLongPtrW.restype = C.c_size_t
-        user.SendMessageTimeoutW.argtypes = [
-            W.HWND, W.UINT, W.WPARAM, W.LPARAM, W.UINT, W.UINT, C.POINTER(C.c_size_t),
-        ]
-        user.SendMessageTimeoutW.restype = C.c_size_t
+        user, _, _, _, callback_type = _bindings()
 
         handles: Dict[int, List[int]] = {}
 
@@ -215,11 +230,9 @@ def fill_window_icons(apps: List[Dict[str, object]]) -> None:
         cb = callback_type(visit)
         user.EnumWindows(cb, 0)
 
-        for pid, hwnds in handles.items():
-            app = missing.get(pid)
-            if not app:
-                continue
-            for hwnd in hwnds:
+        for pid, app in missing.items():
+            found_icon = ""
+            for hwnd in handles.get(pid, ()):
                 icon_handle = 0
                 # WM_GETICON (0x7F = 127): ICON_BIG=1, ICON_SMALL2=2, ICON_SMALL=0
                 for kind in (1, 2, 0):
@@ -238,8 +251,12 @@ def fill_window_icons(apps: List[Dict[str, object]]) -> None:
                 if icon_handle:
                     rendered = _render(icon_handle)
                     if rendered:
+                        found_icon = rendered
                         app["icon"] = rendered
                         break
+            if len(_WIN_WINDOW_ICON_CACHE) >= _WIN_WINDOW_ICON_CACHE_MAX:
+                _WIN_WINDOW_ICON_CACHE.clear()
+            _WIN_WINDOW_ICON_CACHE[cache_keys[pid]] = found_icon
     except (OSError, ValueError, AttributeError):
         return
 

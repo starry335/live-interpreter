@@ -124,16 +124,33 @@ def build_reading_table(entries: Optional[Iterable[object]] = None,
     return {name: tuple(values) for name, values in table.items() if values}
 
 
+def _has_kanji(text: str) -> bool:
+    return any("\u4e00" <= ch <= "\u9fff" for ch in text or "")
+
+
+def _has_kana(text: str) -> bool:
+    return any(("\u3040" <= ch <= "\u30ff") for ch in text or "")
+
+
 def evidence_for(surface: str, table: Dict[str, Tuple[str, ...]],
                  max_distance: int = 3) -> ReadingEvidence:
     """Compare one surface with every name's readings and keep the best two."""
     key = _normalise(surface)
+    if not key:
+        return ReadingEvidence(surface, key, None, None, None, None, None, False)
+    pure_kanji = _has_kanji(surface) and not _has_kana(surface)
     scored: List[Tuple[int, str]] = []
-    if key:
-        for name, readings in table.items():
-            distance = min((_levenshtein(key, reading) for reading in readings), default=None)
-            if distance is not None:
-                scored.append((distance, name))
+    for name, readings in table.items():
+        if pure_kanji:
+            # Pure kanji surfaces (e.g. 由乃, 無限大) must not fuzzy-match short
+            # hiragana readings by Unicode codepoint distance; only exact table
+            # hits count.
+            if key in readings:
+                scored.append((0, name))
+            continue
+        distance = min((_levenshtein(key, reading) for reading in readings), default=None)
+        if distance is not None:
+            scored.append((distance, name))
     scored.sort()
     if not scored or scored[0][0] > max(0, max_distance):
         # A reading that is further than a few edits is not evidence of anything.

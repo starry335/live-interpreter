@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Dict, FrozenSet, Optional, Tuple
@@ -178,6 +179,7 @@ class LiveAppearance:
 
     def __init__(self, path: Optional[Path]):
         self.path = path
+        self._lock = threading.RLock()
         self._key: Tuple[object, ...] = ()
         self.settings: Dict[str, object] = dict(DEFAULTS)
         self.explicit_keys: FrozenSet[str] = frozenset()
@@ -187,45 +189,78 @@ class LiveAppearance:
     def refresh(self) -> Dict[str, object]:
         if self.path is None:
             return self.settings
-        try:
-            stat = self.path.stat()
-            key = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
-        except OSError:
-            if self.loaded:
-                self.loaded = False
-                self._key = ()
-                self.explicit_keys = frozenset()
-                defaults = dict(DEFAULTS)
-                if defaults != self.settings:
-                    self.settings = defaults
+        with self._lock:
+            try:
+                stat = self.path.stat()
+                key = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+            except FileNotFoundError:
+                if self.loaded:
+                    self.loaded = False
+                    self._key = ()
+                    self.explicit_keys = frozenset()
+                    defaults = dict(DEFAULTS)
+                    if defaults != self.settings:
+                        self.settings = defaults
+                        self.revision += 1
+                return self.settings
+            except OSError:
+                # Transient sharing/permission error on Windows: keep last good settings
+                # and retry on the next poll tick without committing a stale key.
+                return self.settings
+            if key != self._key:
+                prev_explicit = self.explicit_keys
+                prev_loaded = self.loaded
+                try:
+                    raw = json.loads(self.path.read_text(encoding="utf-8"))
+                except OSError:
+                    # Windows os.replace sharing violation: retry next tick.
+                    return self.settings
+                except ValueError:
+                    if self.loaded:
+                        return self.settings
+                    raw = None
+                self._key = key
+                if isinstance(raw, dict):
+                    self.loaded = True
+                    self.explicit_keys = frozenset(raw.keys())
+                    loaded = normalize(raw)
+                else:
+                    self.loaded = False
+                    self.explicit_keys = frozenset()
+                    loaded = dict(DEFAULTS)
+                if (loaded != self.settings
+                        or self.explicit_keys != prev_explicit
+                        or self.loaded != prev_loaded):
+                    self.settings = loaded
                     self.revision += 1
             return self.settings
-        if key != self._key:
-            self._key = key
-            prev_explicit = self.explicit_keys
-            prev_loaded = self.loaded
-            try:
-                raw = json.loads(self.path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                raw = None
-            if isinstance(raw, dict):
-                self.loaded = True
-                self.explicit_keys = frozenset(raw.keys())
-                loaded = normalize(raw)
-            else:
-                self.loaded = False
-                self.explicit_keys = frozenset()
-                loaded = dict(DEFAULTS)
-            if (loaded != self.settings
-                    or self.explicit_keys != prev_explicit
-                    or self.loaded != prev_loaded):
-                self.settings = loaded
-                self.revision += 1
-        return self.settings
 
 
 def save(path: Path, data: Dict[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{int(time.time() * 1000)}.tmp")
-    temporary.write_text(json.dumps(normalize(data), ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(temporary, path)
+    payload = json.dumps(normalize(data), ensure_ascii=False, indent=2)
+    temporary = path.with_name(
+        f".{path.name}.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp"
+    )
+    try:
+        temporary.write_text(payload, encoding="utf-8")
+        last_error: Optional[OSError] = None
+        for attempt in range(6):
+            try:
+                os.replace(temporary, path)
+                last_error = None
+                break
+            except PermissionError as exc:
+                last_error = exc
+                time.sleep(0.015 * (attempt + 1))
+            except OSError as exc:
+                last_error = exc
+                time.sleep(0.015 * (attempt + 1))
+        if last_error is not None:
+            raise last_error
+    finally:
+        try:
+            if temporary.exists():
+                temporary.unlink()
+        except OSError:
+            pass

@@ -108,6 +108,8 @@ export default function App() {
   const appearanceTimerRef = useRef<number | null>(null);
   const pendingSettingsRef = useRef<Partial<AppSettings>>({});
   const pendingAppearanceRef = useRef<Partial<SubtitleAppearance>>({});
+  const settingsSeqRef = useRef<number>(0);
+  const appearanceSeqRef = useRef<number>(0);
 
   const showToast = useCallback((text: string, kind: "info" | "error" = "info") => {
     const id = Date.now();
@@ -178,14 +180,13 @@ export default function App() {
       for (let attempt = 0; attempt < 25; attempt++) {
         if (cancelled) return;
         try {
-          const [m, sc, st, app, keySt, supSt, src, hw] = await Promise.all([
+          const [m, sc, st, app, keySt, supSt, hw] = await Promise.all([
             supervisorApi.meta(),
             supervisorApi.schema(),
             supervisorApi.settings(),
             supervisorApi.appearance(),
             supervisorApi.apiKeyStatus(),
             supervisorApi.status(),
-            supervisorApi.audioSources(),
             supervisorApi.hotwords(),
           ]);
           if (cancelled) return;
@@ -195,13 +196,21 @@ export default function App() {
           setAppearance(app);
           setApiKeyStatus(keySt);
           setStatus(supSt);
-          setAudioSources(src);
           setHotwordSource(hw.source);
           setHotwordSections(hw.sections);
           if (sc.capabilities.local_engine) {
             setLocalInstall((prev) => ({ ...prev, isReady: true }));
           }
           setBootError("");
+          // Load audio devices/icons asynchronously so slow drivers never stall first paint.
+          void supervisorApi
+            .audioSources()
+            .then((src) => {
+              if (!cancelled) setAudioSources(src);
+            })
+            .catch(() => {
+              // ignore transient startup probe error
+            });
           return;
         } catch (err) {
           lastErr = String((err as Error).message || err);
@@ -278,6 +287,97 @@ export default function App() {
     };
   }, [status.state]);
 
+  const flushPendingSettings = useCallback(async () => {
+    if (settingsTimerRef.current !== null) {
+      window.clearTimeout(settingsTimerRef.current);
+      settingsTimerRef.current = null;
+    }
+    const toSend = pendingSettingsRef.current;
+    pendingSettingsRef.current = {};
+    if (Object.keys(toSend).length === 0) return;
+    const reqSeq = ++settingsSeqRef.current;
+    try {
+      const res = await supervisorApi.updateSettings(toSend);
+      if (
+        reqSeq === settingsSeqRef.current &&
+        Object.keys(pendingSettingsRef.current).length === 0
+      ) {
+        setSettings(res.settings);
+      }
+      if (
+        res.appearance &&
+        Object.keys(pendingAppearanceRef.current).length === 0 &&
+        appearanceTimerRef.current === null
+      ) {
+        setAppearance(res.appearance);
+      }
+      if (res.notes && res.notes.length > 0) {
+        showToast(res.notes[0], "info");
+      }
+      // Show concise notice when switching main engine to local-asr,
+      // or offer install if local runtime/weights are missing.
+      const switchedMainToLocal =
+        "asr_engine" in toSend && res.settings.asr_engine === "local-asr";
+      const wantsLocal =
+        res.settings.asr_engine === "local-asr" ||
+        (res.settings.asr_backup &&
+          res.settings.asr_backup_engine === "local-asr");
+      if (switchedMainToLocal && schema) {
+        if (!schema.capabilities.local_engine && !localInstall.isDownloading) {
+          setLocalModalMode("install");
+        } else {
+          setLocalModalMode("notice");
+        }
+      } else if (
+        wantsLocal &&
+        schema &&
+        !schema.capabilities.local_engine &&
+        !localInstall.isDownloading &&
+        ("asr_backup_engine" in toSend || "asr_backup" in toSend)
+      ) {
+        setLocalModalMode("install");
+      }
+    } catch (err) {
+      showToast(String((err as Error).message || err), "error");
+      try {
+        const fresh = await supervisorApi.settings();
+        if (reqSeq === settingsSeqRef.current) {
+          setSettings(fresh.settings);
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, [schema, localInstall.isDownloading, showToast]);
+
+  const flushPendingAppearance = useCallback(async () => {
+    if (appearanceTimerRef.current !== null) {
+      window.clearTimeout(appearanceTimerRef.current);
+      appearanceTimerRef.current = null;
+    }
+    const toSend = pendingAppearanceRef.current;
+    pendingAppearanceRef.current = {};
+    if (Object.keys(toSend).length === 0) return;
+    const reqSeq = ++appearanceSeqRef.current;
+    try {
+      const res = await supervisorApi.updateAppearance(toSend);
+      if (
+        reqSeq === appearanceSeqRef.current &&
+        Object.keys(pendingAppearanceRef.current).length === 0
+      ) {
+        setAppearance(res.appearance);
+      }
+      if (
+        Object.keys(pendingSettingsRef.current).length === 0 &&
+        settingsTimerRef.current === null
+      ) {
+        setSettings(res.settings);
+      }
+    } catch (err) {
+      showToast(String((err as Error).message || err), "error");
+    }
+  }, [showToast]);
+
   // Debounced settings save
   const patchSettings = useCallback(
     (patch: Partial<AppSettings>, immediate = false) => {
@@ -285,59 +385,18 @@ export default function App() {
       pendingSettingsRef.current = { ...pendingSettingsRef.current, ...patch };
       if (settingsTimerRef.current !== null) {
         window.clearTimeout(settingsTimerRef.current);
+        settingsTimerRef.current = null;
       }
-      const flush = async () => {
-        const toSend = pendingSettingsRef.current;
-        pendingSettingsRef.current = {};
-        if (Object.keys(toSend).length === 0) return;
-        try {
-          const res = await supervisorApi.updateSettings(toSend);
-          setSettings(res.settings);
-          if (res.appearance) setAppearance(res.appearance);
-          if (res.notes && res.notes.length > 0) {
-            showToast(res.notes[0], "info");
-          }
-          // Show concise notice when switching main engine to local-asr,
-          // or offer install if local runtime/weights are missing.
-          const switchedMainToLocal =
-            "asr_engine" in toSend && res.settings.asr_engine === "local-asr";
-          const wantsLocal =
-            res.settings.asr_engine === "local-asr" ||
-            (res.settings.asr_backup &&
-              res.settings.asr_backup_engine === "local-asr");
-          if (switchedMainToLocal && schema) {
-            if (!schema.capabilities.local_engine && !localInstall.isDownloading) {
-              setLocalModalMode("install");
-            } else {
-              setLocalModalMode("notice");
-            }
-          } else if (
-            wantsLocal &&
-            schema &&
-            !schema.capabilities.local_engine &&
-            !localInstall.isDownloading &&
-            ("asr_backup_engine" in toSend || "asr_backup" in toSend)
-          ) {
-            setLocalModalMode("install");
-          }
-        } catch (err) {
-          showToast(String((err as Error).message || err), "error");
-          // Resync settings on validation error (e.g. edge tab + local-asr)
-          try {
-            const fresh = await supervisorApi.settings();
-            setSettings(fresh.settings);
-          } catch {
-            // ignore
-          }
-        }
-      };
       if (immediate) {
-        void flush();
-      } else {
-        settingsTimerRef.current = window.setTimeout(() => void flush(), 160);
+        return flushPendingSettings();
       }
+      settingsTimerRef.current = window.setTimeout(() => {
+        settingsTimerRef.current = null;
+        void flushPendingSettings();
+      }, 160);
+      return Promise.resolve();
     },
-    [schema, localInstall.isDownloading, showToast]
+    [flushPendingSettings]
   );
 
   // Debounced appearance live update
@@ -348,27 +407,31 @@ export default function App() {
       if (appearanceTimerRef.current !== null) {
         window.clearTimeout(appearanceTimerRef.current);
       }
-      appearanceTimerRef.current = window.setTimeout(async () => {
-        const toSend = pendingAppearanceRef.current;
-        pendingAppearanceRef.current = {};
-        if (Object.keys(toSend).length === 0) return;
-        try {
-          const res = await supervisorApi.updateAppearance(toSend);
-          setAppearance(res.appearance);
-          setSettings(res.settings);
-        } catch (err) {
-          showToast(String((err as Error).message || err), "error");
-        }
+      appearanceTimerRef.current = window.setTimeout(() => {
+        appearanceTimerRef.current = null;
+        void flushPendingAppearance();
       }, 110);
     },
-    [showToast]
+    [flushPendingAppearance]
   );
 
   const handleResetAppearance = async () => {
+    if (appearanceTimerRef.current !== null) {
+      window.clearTimeout(appearanceTimerRef.current);
+      appearanceTimerRef.current = null;
+    }
+    if (settingsTimerRef.current !== null) {
+      window.clearTimeout(settingsTimerRef.current);
+      settingsTimerRef.current = null;
+    }
+    pendingAppearanceRef.current = {};
+    pendingSettingsRef.current = {};
+    const appSeq = ++appearanceSeqRef.current;
+    const setSeq = ++settingsSeqRef.current;
     try {
       const res = await supervisorApi.resetAppearance();
-      setAppearance(res.appearance);
-      setSettings(res.settings);
+      if (appSeq === appearanceSeqRef.current) setAppearance(res.appearance);
+      if (setSeq === settingsSeqRef.current) setSettings(res.settings);
       showToast("已恢复默认字幕外观");
     } catch (err) {
       showToast(String((err as Error).message || err), "error");
@@ -395,6 +458,7 @@ export default function App() {
         setBackendStatusText("已停止");
         showToast("同传已停止");
       } else {
+        await Promise.all([flushPendingSettings(), flushPendingAppearance()]);
         const wantsLocal =
           settings.asr_engine === "local-asr" ||
           (settings.asr_backup && settings.asr_backup_engine === "local-asr");
@@ -406,7 +470,7 @@ export default function App() {
         setBackendStatusText("启动中…");
         const st = await supervisorApi.start();
         setStatus(st);
-        showToast(`已启动同传（${settings.asr_engine} / ${settings.mt_model}）`);
+        showToast(`已启动同传（${st.engine || settings.asr_engine} / ${st.mt_model || settings.mt_model}）`);
       }
     } catch (err) {
       showToast(String((err as Error).message || err), "error");
@@ -418,6 +482,7 @@ export default function App() {
 
   const handleTogglePreview = async () => {
     try {
+      await Promise.all([flushPendingSettings(), flushPendingAppearance()]);
       const res = await supervisorApi.previewOverlay("toggle");
       setStatus((prev) => ({ ...prev, preview_running: res.running }));
       showToast(res.running ? "已打开透明字幕预览窗" : "已关闭字幕预览窗");
@@ -443,6 +508,7 @@ export default function App() {
       summary: "正在采样 3 秒音频…",
     });
     try {
+      await flushPendingSettings();
       const res = await supervisorApi.testAudio(settings.audio_device);
       setAudioTestResult(res);
     } catch (err) {
@@ -467,6 +533,7 @@ export default function App() {
       error: false,
     });
     let sawError = false;
+    let sawDone = false;
     try {
       await supervisorApi.streamPrepareLocalEngine((ev) => {
         const type = String(ev.event || "");
@@ -495,6 +562,7 @@ export default function App() {
             error: true,
           });
         } else if (type === "done") {
+          sawDone = true;
           setLocalInstall({
             isDownloading: false,
             progress: 1,
@@ -505,7 +573,7 @@ export default function App() {
         }
       });
       await refreshCapabilities();
-      if (!sawError) {
+      if (sawDone && !sawError) {
         setLocalInstall((prev) => ({
           ...prev,
           isDownloading: false,
@@ -514,6 +582,14 @@ export default function App() {
           message: "本地识别引擎已就绪。",
         }));
         showToast("本地识别引擎已安装完成");
+      } else if (!sawError) {
+        setLocalInstall({
+          isDownloading: false,
+          progress: 0,
+          message: "安装流提前中断，请重试（支持断点续传）。",
+          isReady: false,
+          error: true,
+        });
       }
     } catch (err) {
       setLocalInstall({
@@ -527,15 +603,15 @@ export default function App() {
   };
 
   const handleSelectApp = (app: RunningAudioApp) => {
-    patchSettings({ audio_device: app.label }, true);
+    void patchSettings({ audio_device: app.label }, true);
     showToast(`已选择单应用音频：${app.name} (PID ${app.pid})`);
   };
 
   const handleChooseExternalHotwords = async () => {
     const picked = await nativeBridge.pickHotwordsFile(meta?.app_data_dir);
     if (picked) {
-      patchSettings({ hotwords: picked }, true);
-      window.setTimeout(() => void refreshHotwords(), 250);
+      await patchSettings({ hotwords: picked }, true);
+      await refreshHotwords();
       showToast(`已选择外部热词表`);
     }
   };
@@ -621,8 +697,10 @@ export default function App() {
   }
 
   const isRunning = status.state === "running";
-  const currentEngineLabel =
-    schema.engines.labels[settings.asr_engine] || settings.asr_engine;
+  const activeEngine = (isRunning && status.engine) || settings.asr_engine;
+  const activeMtModel = (isRunning && status.mt_model) || settings.mt_model;
+  const activeAudioDevice = (isRunning && status.audio_device) || settings.audio_device;
+  const currentEngineLabel = schema.engines.labels[activeEngine] || activeEngine;
 
   return (
     <div className="flex h-full w-full overflow-hidden">
@@ -641,9 +719,9 @@ export default function App() {
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopStatusBar
           selectedTab={selectedTab}
-          audioDevice={settings.audio_device}
-          asrEngine={settings.asr_engine}
-          mtModel={settings.mt_model}
+          audioDevice={activeAudioDevice}
+          asrEngine={activeEngine}
+          mtModel={activeMtModel}
           isRunning={isRunning}
           isBusy={isBusy}
           isPreviewRunning={status.preview_running}

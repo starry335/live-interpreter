@@ -618,7 +618,7 @@ def per_word(dump: Sequence[dict]) -> List[dict]:
                 row["hit"] += 1
         elif item["label"] == "neg":
             row["neg"] += 1
-            if joined & set(item["forbidden"]):
+            if any(same_entity(x, item["forbidden"]) for x in joined):
                 row["false"] += 1
     table = []
     for target, row in rows.items():

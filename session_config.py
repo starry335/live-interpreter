@@ -331,6 +331,8 @@ def normalize(raw: Dict[str, object], platform: Optional[str] = None) -> Normali
                                        _as_int(settings["gummy_max_end_silence"], 500)))
     hold = min(MAX_HOLD, max(MIN_HOLD, _as_float(settings["overlay_hold_seconds"], 8.0)))
     chunk_seconds = _as_float(settings["chunk_seconds"], 1.0)
+    raw_port = _as_int(settings.get("port"), 8765)
+    port_str = str(raw_port if 1024 <= raw_port <= 65535 else 8765)
 
     stored_backup = str(settings["asr_backup_engine"] or "")
     backup_requested = bool(settings["asr_backup"])
@@ -353,6 +355,7 @@ def normalize(raw: Dict[str, object], platform: Optional[str] = None) -> Normali
         "asr_backup_engine": backup_engine,
         "asr_backup": bool(backup_engine) and backup_requested,
         "mt_model": mt_model,
+        "port": port_str,
         "gummy_max_end_silence": str(silence),
         "overlay_hold_seconds": f"{hold:g}",
         "chunk_seconds": f"{chunk_seconds:g}",

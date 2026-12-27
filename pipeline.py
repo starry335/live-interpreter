@@ -129,7 +129,8 @@ class SentencePipeline:
             return None
 
         if self.glossary is not None:
-            translated = self.glossary.postprocess(translated) or translated
+            allow_hard = not bool(verdict.blocked & {"梦限大", "梦限大MewType"})
+            translated = self.glossary.postprocess(translated, allow_hard_readings=allow_hard) or translated
         if not translated:
             translated = sentence.source
         self.translated += 1

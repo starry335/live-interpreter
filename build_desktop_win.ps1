@@ -62,7 +62,7 @@ if (-not (Test-Path $TauriExe)) {
 Set-Location $Root
 if (-not $SkipBackendBuild) {
     Write-Host "==> 3. Freezing LiveInterpreterBackend.exe via PyInstaller..."
-    & $PyInstallerExe --noconfirm --clean LiveInterpreterBackend.spec
+    & $PythonExe -m PyInstaller --noconfirm --clean LiveInterpreterBackend.spec
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller backend build failed" }
 }
 
@@ -79,11 +79,16 @@ New-Item -ItemType Directory -Force -Path $PkgDir, "$PkgDir\backend", "$PkgDir\t
 Copy-Item $TauriExe (Join-Path $PkgDir "LiveInterpreter.exe") -Force
 
 # If built with x86_64-pc-windows-gnu, ship WebView2Loader.dll alongside the exe.
-$wv2Dll = Get-ChildItem (Join-Path $Root "desktop\src-tauri\target\release") -Recurse -Filter "WebView2Loader.dll" -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -match "x64" -or $_.DirectoryName -eq (Join-Path $Root "desktop\src-tauri\target\release") } |
-    Select-Object -First 1
-if ($wv2Dll) {
-    Copy-Item $wv2Dll.FullName (Join-Path $PkgDir "WebView2Loader.dll") -Force
+$directWv2 = Join-Path $Root "desktop\src-tauri\target\release\WebView2Loader.dll"
+if (Test-Path $directWv2) {
+    Copy-Item $directWv2 (Join-Path $PkgDir "WebView2Loader.dll") -Force
+} else {
+    $wv2Dll = Get-ChildItem (Join-Path $Root "desktop\src-tauri\target\release") -Recurse -Filter "WebView2Loader.dll" -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match "x64" } |
+        Select-Object -First 1
+    if ($wv2Dll) {
+        Copy-Item $wv2Dll.FullName (Join-Path $PkgDir "WebView2Loader.dll") -Force
+    }
 }
 
 Copy-Item (Join-Path $Root "dist\LiveInterpreterBackend\*") (Join-Path $PkgDir "backend") -Recurse -Force
@@ -96,7 +101,24 @@ Copy-Item (Join-Path $Root "hotwords\yumemita_bangdream.txt") (Join-Path $PkgDir
 Copy-Item (Join-Path $Root "hotwords\yumemita_background.md") (Join-Path $PkgDir "hotwords") -Force
 Copy-Item (Join-Path $Root "README.md") $PkgDir -Force
 
-Compress-Archive -Path "$PkgDir\*" -DestinationPath $PkgZip -CompressionLevel Optimal
+& $PythonExe -c "
+import os, time, zipfile
+from pathlib import Path
+src = Path(r'$PkgDir')
+dst = Path(r'$PkgZip')
+for attempt in range(5):
+    try:
+        if dst.exists(): dst.unlink()
+        with zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            for item in sorted(src.rglob('*')):
+                if item.is_file():
+                    zf.write(item, item.relative_to(src))
+        break
+    except PermissionError:
+        if attempt == 4: raise
+        time.sleep(1.5)
+"
+if ($LASTEXITCODE -ne 0) { throw "Portable zip creation failed" }
 $hash = (Get-FileHash $PkgZip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $PkgName.zip" | Set-Content -Path $ShaFile -Encoding ascii
 

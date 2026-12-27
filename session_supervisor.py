@@ -256,7 +256,16 @@ def _preset_by_id(preset_id: str) -> Optional[Dict[str, object]]:
 
 
 def _preset_by_label(label: str) -> Dict[str, object]:
-    return next((p for p in MEMBER_COLOR_PRESETS if p["label"] == label), MEMBER_COLOR_PRESETS[0])
+    text = str(label or "").strip()
+    exact = next((p for p in MEMBER_COLOR_PRESETS if p["label"] == text), None)
+    if exact is not None:
+        return exact
+    if text:
+        canonical = text if text == overlay_style.GRADIENT_LABEL else overlay_style.color_label(text)
+        matched = next((p for p in MEMBER_COLOR_PRESETS if p["label"] == canonical), None)
+        if matched is not None:
+            return matched
+    return MEMBER_COLOR_PRESETS[0]
 
 
 def _has_custom_colors(data: Dict[str, object]) -> bool:
@@ -516,6 +525,9 @@ def _close_windows_job(job_handle: Optional[int], terminate: bool = False) -> No
         pass
 
 
+_LOOPBACK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 @dataclass
 class Session:
     """One child ``live_interpreter`` run."""
@@ -524,6 +536,10 @@ class Session:
     argv: List[str]
     started_at: float = field(default_factory=time.monotonic)
     port: str = ""
+    engine: str = ""
+    backup_engine: str = ""
+    mt_model: str = ""
+    audio_device: str = ""
     error: str = ""
     _job_handle: Optional[int] = field(default=None, repr=False)
     _pgid: Optional[int] = field(default=None, repr=False)
@@ -541,6 +557,19 @@ class Session:
     def running(self) -> bool:
         return self.process.poll() is None
 
+    def cleanup(self) -> None:
+        """Release OS handles once the child process has already exited."""
+        job_handle = getattr(self, "_job_handle", None)
+        self._job_handle = None
+        if job_handle:
+            _close_windows_job(job_handle, terminate=False)
+        for stream in (getattr(self.process, "stdin", None), getattr(self.process, "stdout", None)):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+
     def _request_graceful_shutdown(self) -> None:
         if not self.port:
             return
@@ -554,12 +583,12 @@ class Session:
             f"http://{LOOPBACK}:{port_num}/shutdown",
             method="POST",
             data=b"",
-            headers={"X-Live-Interpreter": "edge-extension"},
+            headers={"X-Live-Interpreter": "session-supervisor"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=1.0):
+            with _LOOPBACK_OPENER.open(req, timeout=1.0):
                 pass
-            self.process.wait(timeout=1.5)
+            self.process.wait(timeout=4.0)
         except Exception:
             pass
 
@@ -591,6 +620,7 @@ class Session:
                         self.process.wait(timeout=2.0)
                     except subprocess.TimeoutExpired:
                         pass
+                self.cleanup()
                 return
             self.process.terminate()
             try:
@@ -604,6 +634,7 @@ class Session:
         if job_handle:
             _close_windows_job(job_handle, terminate=True)
         self._reap_group()
+        self.cleanup()
 
     def _reap_group(self) -> None:
         """Take the capture helpers down with the session."""
@@ -688,26 +719,16 @@ def _list_ffmpeg_audio_devices(platform: str) -> List[str]:
     return []
 
 
-def audio_sources(platform: Optional[str]) -> Dict[str, object]:
-    """Audio inputs a frontend may offer, in one platform-neutral shape."""
-    resolved_platform = platform or sys.platform
-    out: Dict[str, object] = {
-        "loopback": {"label": session_config.loopback_label(resolved_platform),
-                     "value": session_config.LOOPBACK_DEVICE},
-        "devices": _list_ffmpeg_audio_devices(resolved_platform),
-        "apps": [],
-    }
+def _list_audio_apps(resolved_platform: str, *, include_icons: bool = True) -> Tuple[List[Dict[str, object]], Optional[str]]:
     if resolved_platform not in ("darwin", "win32"):
-        return out
+        return [], None
     try:
         import live_interpreter  # local import: the path is platform specific
         helper = live_interpreter._process_audio_helper()
     except Exception as exc:  # noqa: BLE001 - report, never crash the endpoint
-        out["error"] = f"{type(exc).__name__}: {exc}"[:200]
-        return out
+        return [], f"{type(exc).__name__}: {exc}"[:200]
     if not helper.exists():
-        out["error"] = f"找不到 {helper.name}，无法枚举应用音频。"
-        return out
+        return [], f"找不到 {helper.name}，无法枚举应用音频。"
     try:
         completed = subprocess.run(
             [str(helper), "--list"],
@@ -716,13 +737,11 @@ def audio_sources(platform: Optional[str]) -> Dict[str, object]:
             timeout=5,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        out["error"] = f"{type(exc).__name__}: {exc}"[:200]
-        return out
+        return [], f"{type(exc).__name__}: {exc}"[:200]
     if completed.returncode != 0:
-        out["error"] = (completed.stderr or "").strip()[:200] or "应用列表命令失败"
-        return out
+        return [], (completed.stderr or "").strip()[:200] or "应用列表命令失败"
     self_pid = str(os.getpid())
-    apps = []
+    apps: List[Dict[str, object]] = []
     for line in (completed.stdout or "").splitlines():
         parts = line.split("\t")
         if len(parts) < 4:
@@ -744,11 +763,27 @@ def audio_sources(platform: Optional[str]) -> Dict[str, object]:
             "playing": ("🔊" in title) or ("正在播放" in title),
         })
     apps.sort(key=lambda item: (not bool(item["playing"]), str(item["name"]).lower()))
-    try:
-        app_icons.populate_app_icons(apps, helper_path=helper)
-    except Exception:
-        pass
+    if include_icons:
+        try:
+            app_icons.populate_app_icons(apps, helper_path=helper)
+        except Exception:
+            pass
+    return apps, None
+
+
+def audio_sources(platform: Optional[str]) -> Dict[str, object]:
+    """Audio inputs a frontend may offer, in one platform-neutral shape."""
+    resolved_platform = platform or sys.platform
+    out: Dict[str, object] = {
+        "loopback": {"label": session_config.loopback_label(resolved_platform),
+                     "value": session_config.LOOPBACK_DEVICE},
+        "devices": _list_ffmpeg_audio_devices(resolved_platform),
+        "apps": [],
+    }
+    apps, err = _list_audio_apps(resolved_platform, include_icons=True)
     out["apps"] = apps
+    if err:
+        out["error"] = err
     return out
 
 
@@ -765,8 +800,8 @@ def resolve_audio_argument(device: str, platform: Optional[str] = None) -> Tuple
     if text.startswith("应用音频") and "PID " in text:
         match = re.search(r"PID\s+(\d+)", text)
         pid = match.group(1) if match else ""
-        sources = audio_sources(platform)
-        for app in sources.get("apps", []):  # type: ignore[union-attr]
+        apps, _ = _list_audio_apps(platform or sys.platform, include_icons=False)
+        for app in apps:
             if app.get("label") == text or (pid and str(app.get("pid")) == pid):
                 return str(app["value"]), None
         return (
@@ -777,10 +812,24 @@ def resolve_audio_argument(device: str, platform: Optional[str] = None) -> Tuple
 
 
 def _classify_log_level(line: str) -> str:
+    # Structured telemetry & normal transcript output should never trigger error highlighting.
+    if (
+        " usage: {" in line
+        or '"event": "usage_summary"' in line
+        or '"event": "translation_usage"' in line
+        or " final " in line
+        or " partial " in line
+        or " chunk " in line
+    ):
+        return "info"
     upper = line.upper()
-    if "ERROR" in upper or "TRACEBACK" in upper or " 401" in line or "失败" in line:
+    if (
+        re.search(r"\b(?:ERROR|TRACEBACK|FATAL)\b", upper)
+        or re.search(r"(?:HTTP|CODE|STATUS)\s*[:=]?\s*401\b", upper)
+        or "失败" in line
+    ):
         return "error"
-    if "WARN" in upper or "重试" in line or "重连" in line or "回退" in line:
+    if re.search(r"\bWARN(?:ING)?\b", upper) or "重试" in line or "重连" in line or "回退" in line:
         return "warning"
     return "info"
 
@@ -902,9 +951,14 @@ class Supervisor:
         with self._lock:
             session = self.session
             running = bool(session and session.running)
+            if session is not None and not running:
+                session.cleanup()
+                self.session = None
+                session = None
             preview = self.preview_session
             preview_running = bool(preview and preview.running)
             if preview is not None and not preview_running:
+                preview.cleanup()
                 self.preview_session = None
             return {
                 "service": "live-interpreter-supervisor",
@@ -915,8 +969,14 @@ class Supervisor:
                 "port": session.port if running and session else "",
                 "uptime_s": round(time.monotonic() - session.started_at, 1) if running and session else 0,
                 "last_error": self.last_error,
-                "engine": self.settings.get("asr_engine", ""),
-                "backup_engine": self.settings.get("asr_backup_engine", ""),
+                "engine": (session.engine if running and session and session.engine
+                           else self.settings.get("asr_engine", "")),
+                "backup_engine": (session.backup_engine if running and session
+                                  else self.settings.get("asr_backup_engine", "")),
+                "mt_model": (session.mt_model if running and session and session.mt_model
+                             else self.settings.get("mt_model", "")),
+                "audio_device": (session.audio_device if running and session and session.audio_device
+                                 else self.settings.get("audio_device", "")),
                 "preview_running": preview_running,
                 "api_key_configured": bool(self._api_key_status().get("configured")),
             }
@@ -1108,7 +1168,8 @@ class Supervisor:
     def preview_status(self) -> Dict[str, object]:
         with self._lock:
             running = bool(self.preview_session and self.preview_session.running)
-            if not running:
+            if not running and self.preview_session is not None:
+                self.preview_session.cleanup()
                 self.preview_session = None
             return {"running": running}
 
@@ -1127,6 +1188,8 @@ class Supervisor:
                 raise SupervisorError("同传已在运行，请直接捕获实际字幕窗口；如需预览，请先停止同传。")
         self.stop_preview()
         with self._lock:
+            if self.session is not None and self.session.running:
+                raise SupervisorError("同传已在运行，请直接捕获实际字幕窗口；如需预览，请先停止同传。")
             self.appearance = save_appearance(
                 _appearance_from_settings(self.settings, self.appearance),
                 self._appearance_file,
@@ -1134,7 +1197,15 @@ class Supervisor:
             normalized = session_config.normalize(self.settings, self.platform)
             if not normalized.ok:
                 raise SupervisorError("；".join(normalized.errors))
-            argv = [arg for arg in self._build_command(normalized) if arg != "--no-overlay"]
+            if self._custom_command_builder:
+                argv = [arg for arg in self._build_command(normalized) if arg != "--no-overlay"]
+            else:
+                argv = [
+                    arg for arg in build_child_command(
+                        normalized, include_hotwords=False, work_dir=self.active_work_dir()
+                    )
+                    if arg != "--no-overlay"
+                ]
             if "--preview-overlay" not in argv:
                 argv.append("--preview-overlay")
             env = child_environment(
@@ -1144,8 +1215,8 @@ class Supervisor:
             )
             try:
                 process = subprocess.Popen(
-                    argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.STDOUT, env=env,
+                    argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, bufsize=0, env=env,
                     creationflags=_child_creation_flags(),
                     start_new_session=(os.name != "nt"),
                 )
@@ -1153,6 +1224,7 @@ class Supervisor:
                 raise SupervisorError(f"无法打开字幕预览窗：{exc}") from exc
             job_handle = _attach_windows_job(process.pid) if os.name == "nt" else None
             self.preview_session = Session(process=process, argv=argv, _job_handle=job_handle)
+            self._start_reader(process)
         self.append_log("已打开独立透明字幕预览窗（不采集音频、不调用模型，拖动可调整位置）。", level="info")
         return {"running": True}
 
@@ -1185,7 +1257,9 @@ class Supervisor:
             audio_arg, note = resolve_audio_argument(device, resolved_platform)
             if note:
                 self.append_log(note, level="warning")
-            argv = build_child_command(normalized, audio_arg=audio_arg, include_hotwords=False)
+            argv = build_child_command(
+                normalized, audio_arg=audio_arg, include_hotwords=False, work_dir=self.active_work_dir()
+            )
         if "--test-audio" not in argv:
             argv.append("--test-audio")
         env = child_environment(
@@ -1260,7 +1334,9 @@ class Supervisor:
                 )
                 if fallback_note:
                     self.append_log(fallback_note, level="warning")
-                argv = build_child_command(normalized, audio_arg=audio_arg, include_hotwords=True)
+                argv = build_child_command(
+                    normalized, audio_arg=audio_arg, include_hotwords=True, work_dir=self.active_work_dir()
+                )
 
             self.settings = normalized.settings
             workspace_id = str(normalized.settings.get("aliyun_workspace_id") or "").strip()
@@ -1281,9 +1357,15 @@ class Supervisor:
             except OSError as exc:
                 raise SupervisorError(f"无法启动后端：{exc}") from exc
             job_handle = _attach_windows_job(process.pid) if os.name == "nt" else None
+            default_subtitle_port = str(session_config.SETTINGS["port"].default)
             session = Session(
                 process=process, argv=argv,
-                port=str(normalized.settings.get("port") or DEFAULT_PORT),
+                port=str(normalized.settings.get("port") or default_subtitle_port),
+                engine=str(normalized.settings.get("asr_engine") or ""),
+                backup_engine=(str(normalized.settings.get("asr_backup_engine") or "")
+                               if bool(normalized.settings.get("asr_backup")) else ""),
+                mt_model=str(normalized.settings.get("mt_model") or ""),
+                audio_device=str(normalized.settings.get("audio_device") or ""),
                 _job_handle=job_handle,
             )
             self.session = session
@@ -1304,19 +1386,27 @@ class Supervisor:
     def _start_reader(self, process: subprocess.Popen) -> None:
         def pump() -> None:
             assert process.stdout is not None
-            for raw in iter(process.stdout.readline, b""):
-                line = raw.decode("utf-8", errors="replace").rstrip()
-                if not line:
-                    continue
-                self.append_log(line)
-            with self._lock:
-                if self.session is not None and self.session.process is process:
-                    code = process.poll()
-                    if code not in (0, None):
-                        self.last_error = f"后端退出（code {code}）"
+            try:
+                for raw in iter(process.stdout.readline, b""):
+                    line = raw.decode("utf-8", errors="replace").rstrip()
+                    if not line:
+                        continue
+                    self.append_log(line)
+            finally:
+                try:
+                    process.wait(timeout=1.0)
+                except subprocess.TimeoutExpired:
+                    pass
+                with self._lock:
+                    if self.session is not None and self.session.process is process:
+                        code = process.poll()
+                        if code not in (0, None):
+                            self.last_error = f"后端退出（code {code}）"
         thread = threading.Thread(target=pump, name="supervisor-log", daemon=True)
         thread.start()
-        self._readers.append(thread)
+        with self._lock:
+            self._readers = [t for t in self._readers if t.is_alive()]
+            self._readers.append(thread)
 
     def events(self) -> Dict[str, object]:
         """Subtitle events from the running session, or an idle snapshot."""
@@ -1327,7 +1417,7 @@ class Supervisor:
         if not running or not port:
             return {"status": "idle", "events": []}
         try:
-            with urllib.request.urlopen(
+            with _LOOPBACK_OPENER.open(
                     f"http://{LOOPBACK}:{port}/events", timeout=2.0) as response:
                 payload = json.loads(response.read() or b"{}")
         except (urllib.error.URLError, OSError, ValueError) as exc:
@@ -1352,11 +1442,26 @@ class Supervisor:
             creationflags=_child_creation_flags(),
         )
         assert process.stdout is not None
-        for line in process.stdout:
-            line = line.strip()
-            if line:
-                yield line
-        process.wait()
+        try:
+            for line in process.stdout:
+                line = line.strip()
+                if line:
+                    yield line
+            process.wait()
+        finally:
+            if process.poll() is None:
+                try:
+                    process.terminate()
+                    process.wait(timeout=3.0)
+                except Exception:
+                    try:
+                        process.kill()
+                    except Exception:
+                        pass
+            try:
+                process.stdout.close()
+            except OSError:
+                pass
 
     def logs_since(self, since: int = 0) -> Tuple[List[str], int]:
         with self._lock:
@@ -1415,13 +1520,19 @@ def child_environment(*, work_dir: Optional[Path] = None,
 
 def build_child_command(normalized: session_config.Normalized, *,
                         audio_arg: Optional[str] = None,
-                        include_hotwords: bool = True) -> List[str]:
+                        include_hotwords: bool = True,
+                        work_dir: Optional[Path] = None) -> List[str]:
     """The backend command for a normalised session."""
-    settings = normalized.settings
+    settings = dict(normalized.settings)
+    if not str(settings.get("work_dir") or "").strip():
+        settings["work_dir"] = str(work_dir or default_work_dir())
+    effective = session_config.Normalized(
+        settings=settings, notes=normalized.notes, errors=normalized.errors
+    )
     resolved_audio = audio_arg if audio_arg is not None else session_config.audio_device_argument(
         str(settings["audio_device"]))
     argv = session_config.build_backend_argv(
-        normalized,
+        effective,
         audio_arg=resolved_audio,
         hotwords_argv=resolve_hotwords_arguments(settings) if include_hotwords else (),
     )
@@ -1712,11 +1823,24 @@ def main(argv: Optional[List[str]] = None) -> int:
             signal.signal(signal.SIGTERM, _handle_sigterm)
         except (ValueError, OSError):
             pass
+    stop_watch = threading.Event()
+    try:
+        import runtime_safety
+        threading.Thread(
+            target=runtime_safety.watch_parent,
+            args=(stop_watch, lambda: threading.Thread(target=server.shutdown, daemon=True).start()),
+            kwargs={"interval": 2.0},
+            name="supervisor-parent-watch",
+            daemon=True,
+        ).start()
+    except Exception:
+        pass
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stop_watch.set()
         supervisor = getattr(server, "supervisor", None)
         if supervisor is not None:
             supervisor.stop()

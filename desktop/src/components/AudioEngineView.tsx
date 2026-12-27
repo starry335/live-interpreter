@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   AudioWaveform,
@@ -59,6 +59,19 @@ export function AudioEngineView({
 }: AudioEngineViewProps) {
   const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [savingKey, setSavingKey] = useState(false);
+  const [silenceDraft, setSilenceDraft] = useState(settings.gummy_max_end_silence);
+  useEffect(() => {
+    setSilenceDraft(settings.gummy_max_end_silence);
+  }, [settings.gummy_max_end_silence]);
+  const commitSilence = () => {
+    const parsed = Number.parseInt(silenceDraft.trim(), 10);
+    const clamped = Number.isFinite(parsed) ? Math.min(6000, Math.max(200, parsed)) : 500;
+    const next = String(clamped);
+    setSilenceDraft(next);
+    if (next !== settings.gummy_max_end_silence) {
+      onPatchSettings({ gummy_max_end_silence: next });
+    }
+  };
 
   const isMac = meta.platform === "darwin";
   const engines = schema.engines.main;
@@ -362,10 +375,12 @@ export function AudioEngineView({
                 </span>
                 <input
                   type="text"
-                  value={settings.gummy_max_end_silence}
-                  onChange={(e) =>
-                    onPatchSettings({ gummy_max_end_silence: e.target.value })
-                  }
+                  value={silenceDraft}
+                  onChange={(e) => setSilenceDraft(e.target.value)}
+                  onBlur={commitSilence}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitSilence();
+                  }}
                   placeholder="500"
                   className="w-[130px] rounded-lg border px-2.5 py-1.5 text-[12.5px] tabular-nums outline-none focus:border-blue-500"
                   style={{
