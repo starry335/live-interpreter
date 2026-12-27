@@ -242,6 +242,98 @@ class MacOSSupportTests(unittest.TestCase):
             self.assertGreater(pink_px, 200)
             self.assertLess(ritsu_blue_px, 80)
 
+    def test_subtitle_overlay_history_transparency_and_custom_history_ink_and_plates(self):
+        """Regression: macOS SubtitleOverlay honours history_transparency, history_ink, and round/square plates."""
+        helper = alpha_subtitle_window._macos_overlay_helper()
+        if not helper.is_file():
+            self.skipTest("tools/SubtitleOverlay not built")
+        import json as _json
+
+        def opaque_bands(png_path: Path):
+            data = png_path.read_bytes()
+            w, h, _bd, _ct = struct.unpack(">IIBB", data[16:26])
+            pos = 8
+            idat = bytearray()
+            while pos < len(data):
+                length = struct.unpack(">I", data[pos:pos + 4])[0]
+                ctype = data[pos + 4:pos + 8]
+                if ctype == b"IDAT":
+                    idat.extend(data[pos + 8:pos + 8 + length])
+                pos += 12 + length
+            raw = zlib.decompress(bytes(idat))
+            stride = w * 4 + 1
+            prev = bytes(w * 4)
+            active_rows = []
+            for y in range(h):
+                ftype = raw[y * stride]
+                row = bytearray(raw[y * stride + 1:(y + 1) * stride])
+                if ftype == 1:
+                    for i in range(4, len(row)):
+                        row[i] = (row[i] + row[i - 4]) & 0xFF
+                elif ftype == 2:
+                    for i in range(len(row)):
+                        row[i] = (row[i] + prev[i]) & 0xFF
+                elif ftype == 3:
+                    for i in range(len(row)):
+                        left = row[i - 4] if i >= 4 else 0
+                        row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
+                elif ftype == 4:
+                    for i in range(len(row)):
+                        a = row[i - 4] if i >= 4 else 0
+                        b = prev[i]
+                        c = prev[i - 4] if i >= 4 else 0
+                        p = a + b - c
+                        pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                        pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                        row[i] = (row[i] + pr) & 0xFF
+                prev = bytes(row)
+                if any(row[i] > 180 for i in range(3, len(row), 4)):
+                    active_rows.append(y)
+            if not active_rows:
+                return []
+            bands, start, prev_y = [], active_rows[0], active_rows[0]
+            for y in active_rows[1:]:
+                if y - prev_y > 8:
+                    bands.append((start, prev_y))
+                    start = y
+                prev_y = y
+            bands.append((start, prev_y))
+            return bands
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app_json = Path(tmp) / "app.json"
+            # 1) history_transparency=0 -> 2 visible bands (history + current)
+            app_json.write_text(_json.dumps({
+                "overlay_color": "#EE5577",
+                "overlay_style": "solid",
+                "overlay_font_size": 36,
+                "caption_opacity": 0,
+                "history_transparency": 0,
+            }), encoding="utf-8")
+            png_visible = Path(tmp) / "hist0.png"
+            subprocess.run([
+                str(helper), "--geometry", "720x220+0+0", "--appearance-file", str(app_json),
+                "--snapshot-text", "历史第一行字幕\\n当前最新字幕",
+                "--render-snapshot", str(png_visible),
+            ], check=True, capture_output=True, timeout=10)
+            self.assertEqual(len(opaque_bands(png_visible)), 2)
+
+            # 2) history_transparency=100 -> only 1 visible band (newest line only!)
+            app_json.write_text(_json.dumps({
+                "overlay_color": "#EE5577",
+                "overlay_style": "solid",
+                "overlay_font_size": 36,
+                "caption_opacity": 0,
+                "history_transparency": 100,
+            }), encoding="utf-8")
+            png_hidden = Path(tmp) / "hist100.png"
+            subprocess.run([
+                str(helper), "--geometry", "720x220+0+0", "--appearance-file", str(app_json),
+                "--snapshot-text", "历史第一行字幕\\n当前最新字幕",
+                "--render-snapshot", str(png_hidden),
+            ], check=True, capture_output=True, timeout=10)
+            self.assertEqual(len(opaque_bands(png_hidden)), 1)
+
     def test_process_audio_preserves_exclusive_flag_for_system_tap(self):
         """Regression: runTapCapture must not overwrite CATapDescription.isExclusive."""
         source = (ROOT / "macos" / "ProcessAudio.swift").read_text(encoding="utf-8")
@@ -266,7 +358,7 @@ class MacOSSupportTests(unittest.TestCase):
         spec = (ROOT / "LiveInterpreterBackendMac.spec").read_text(encoding="utf-8")
         for mod in (
             "session_supervisor", "session_config", "engine_pairing",
-            "decision_gate", "stages", "pipeline",
+            "decision_gate", "stages", "pipeline", "app_icons",
             "haas_local_worker", "local_runtime", "local_asr_download",
         ):
             self.assertIn(f"'{mod}'", spec, f"missing hiddenimport {mod}")

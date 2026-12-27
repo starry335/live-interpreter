@@ -21,6 +21,8 @@ struct AppearancePayload: Codable {
     var caption_corners: String?
     var caption_presentation: String?
     var caption_ink: String?
+    var history_ink: String?
+    var history_transparency: Int?
     var outline_color: String?
     var outline_percent: Int?
     var overlay_font_size: Int?
@@ -29,6 +31,7 @@ struct AppearancePayload: Codable {
     var overlay_color: String?
     var overlay_style: String?
     var overlay_font: String?
+    var overlay_geometry: String?
 }
 
 struct FramePayload: Codable {
@@ -64,6 +67,8 @@ struct OverlayRenderState {
     var captionCorners: String = "round"
     var captionPresentation: String = "card"
     var captionInk: String = ""
+    var historyInk: String = ""
+    var historyTransparency: Int = 0
     var outlineColor: String = ""
     var outlinePercent: CGFloat = 100
     var showSource: Bool = false
@@ -73,6 +78,8 @@ struct OverlayRenderState {
 
 private let darkRimHex = "#08080C"
 private let historyDim: CGFloat = 0.62
+private let lightHistoryDim: CGFloat = 0.82
+private let araleHistoryHex = "#B8AA2E"
 private let gradientStops: [(CGFloat, String)] = [
     (0.00, "#FF7788"),
     (0.30, "#FF7788"),
@@ -375,6 +382,8 @@ private final class SubtitleRenderer {
         let mode = colorStyle(state.colorHex)
         let customOutline = parseHexRGB(state.outlineColor) != nil ? state.outlineColor : nil
         let customInk = parseHexRGB(state.captionInk) != nil ? state.captionInk : nil
+        let customHistoryInk = parseHexRGB(state.historyInk) != nil ? state.historyInk : nil
+        let historyAlpha = max(0.0, min(1.0, 1.0 - CGFloat(max(0, min(100, state.historyTransparency))) / 100.0))
 
         for row in laidOut {
             let scale = row.isSource ? 1.0 : widthScale
@@ -396,6 +405,16 @@ private final class SubtitleRenderer {
                 ctx.fillPath()
                 ctx.restoreGState()
                 continue
+            }
+
+            if !row.newest && historyAlpha <= 0.001 {
+                continue
+            }
+            let useHistoryLayer = !row.newest && historyAlpha < 0.999
+            if useHistoryLayer {
+                ctx.saveGState()
+                ctx.setAlpha(historyAlpha)
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
             }
 
             // Drop shadow (dx=+2, dy=-3 in CG bottom-up coordinates)
@@ -431,7 +450,8 @@ private final class SubtitleRenderer {
 
             // Glyph fill (4-stop vertical band gradient or solid)
             ctx.saveGState()
-            if state.style == "gradient" && customInk == nil {
+            let useGradient = state.style == "gradient" && (row.newest ? (customInk == nil) : (customHistoryInk == nil))
+            if useGradient {
                 let bounds = path.boundingBoxOfPath
                 let dim = row.newest ? 1.0 : historyDim
                 let colors = gradientStops.map { cgColor($0.1, alpha: 1.0, dim: dim) } as CFArray
@@ -452,20 +472,31 @@ private final class SubtitleRenderer {
                     )
                 }
             } else {
-                let baseHex: String
-                if let ink = customInk {
-                    baseHex = ink
+                let fillCG: CGColor
+                if row.newest {
+                    let baseHex = customInk ?? (mode == "light" ? state.colorHex : "#FFFFFF")
+                    fillCG = cgColor(baseHex, alpha: 1.0, dim: 1.0)
+                } else if let histHex = customHistoryInk {
+                    fillCG = cgColor(histHex, alpha: 1.0, dim: 1.0)
+                } else if let inkHex = customInk {
+                    fillCG = cgColor(inkHex, alpha: 1.0, dim: historyDim)
+                } else if state.colorHex.uppercased() == "#FFEE55" {
+                    fillCG = cgColor(araleHistoryHex, alpha: 1.0, dim: 1.0)
                 } else if mode == "light" {
-                    baseHex = state.colorHex
+                    fillCG = cgColor(state.colorHex, alpha: 1.0, dim: lightHistoryDim)
                 } else {
-                    baseHex = "#FFFFFF"
+                    fillCG = cgColor("#FFFFFF", alpha: 1.0, dim: historyDim)
                 }
-                let dim = row.newest ? 1.0 : historyDim
                 ctx.addPath(path)
-                ctx.setFillColor(cgColor(baseHex, alpha: 1.0, dim: dim))
+                ctx.setFillColor(fillCG)
                 ctx.fillPath()
             }
             ctx.restoreGState()
+
+            if useHistoryLayer {
+                ctx.endTransparencyLayer()
+                ctx.restoreGState()
+            }
 
             // Optional heartbeat dots
             if row.heartbeat > 0 {
@@ -637,6 +668,19 @@ private final class OverlayController: NSObject, NSApplicationDelegate {
     private var canvas: SubtitleCanvasView!
     private var appearanceTimer: Timer?
     private var lastAppearanceSignature: String?
+    private var lastConfiguredGeometry: String = ""
+
+    private func recoverIfCompletelyOffscreen(_ rect: NSRect) -> NSRect {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return rect }
+        if screens.contains(where: { $0.frame.intersects(rect) }) {
+            return rect
+        }
+        let target = NSScreen.main?.visibleFrame ?? screens[0].visibleFrame
+        let x = max(target.minX, min(rect.origin.x, max(target.minX, target.maxX - rect.width)))
+        let y = max(target.minY, min(rect.origin.y, max(target.minY, target.maxY - rect.height)))
+        return NSRect(x: x, y: y, width: rect.width, height: rect.height)
+    }
 
     func applyAppearance(_ app: AppearancePayload) {
         if let v = app.caption_background, !v.isEmpty { state.captionBackground = v }
@@ -647,6 +691,8 @@ private final class OverlayController: NSObject, NSApplicationDelegate {
         if let v = app.caption_corners, !v.isEmpty { state.captionCorners = v }
         if let v = app.caption_presentation, !v.isEmpty { state.captionPresentation = v }
         if let v = app.caption_ink { state.captionInk = v }
+        if let v = app.history_ink { state.historyInk = v }
+        if let v = app.history_transparency { state.historyTransparency = max(0, min(100, v)) }
         if let v = app.outline_color { state.outlineColor = v }
         if let v = app.outline_percent { state.outlinePercent = CGFloat(max(0, min(250, v))) }
         if let v = app.overlay_font_size, v >= 15 { state.fontSize = CGFloat(v) }
@@ -654,6 +700,16 @@ private final class OverlayController: NSObject, NSApplicationDelegate {
         if let v = app.overlay_color, !v.isEmpty { state.colorHex = v }
         if let v = app.overlay_style, !v.isEmpty { state.style = v }
         if let v = app.overlay_font, !v.isEmpty { state.fontFamily = v }
+        if let rawGeom = app.overlay_geometry?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawGeom.isEmpty, rawGeom != lastConfiguredGeometry {
+            lastConfiguredGeometry = rawGeom
+            if let win = window {
+                let parsed = parseGeometry(rawGeom)
+                let frame = recoverIfCompletelyOffscreen(appKitRect(fromTopLeft: parsed))
+                win.setFrame(frame, display: true)
+                saveGeometry()
+            }
+        }
     }
 
     private func reloadAppearanceFileIfChanged() {
@@ -699,7 +755,7 @@ private final class OverlayController: NSObject, NSApplicationDelegate {
         }
         reloadAppearanceFileIfChanged()
 
-        let frame = appKitRect(fromTopLeft: geometry)
+        let frame = recoverIfCompletelyOffscreen(appKitRect(fromTopLeft: geometry))
         window = SubtitleOverlayWindow(
             contentRect: frame,
             styleMask: [.borderless],

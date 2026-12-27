@@ -3,7 +3,6 @@ import {
   AudioLines,
   Captions,
   ExternalLink,
-  FolderOpen,
   KeyRound,
   MessageSquareText,
   PauseCircle,
@@ -21,7 +20,6 @@ interface LiveDashboardViewProps {
   apiKeyConfigured: boolean;
   onOpenAppPicker: () => void;
   onOpenWebSubtitles: () => void;
-  onOpenExtensionDir: () => void;
   onGoToAudioTab: () => void;
 }
 
@@ -34,7 +32,6 @@ export function LiveDashboardView({
   apiKeyConfigured,
   onOpenAppPicker,
   onOpenWebSubtitles,
-  onOpenExtensionDir,
   onGoToAudioTab,
 }: LiveDashboardViewProps) {
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -46,8 +43,8 @@ export function LiveDashboardView({
 
   const storageHint = isMac ? "macOS 钥匙串" : "Windows DPAPI 加密存储";
   const captureHint = isMac
-    ? "支持 macOS 系统声音直采（免虚拟声卡）、单应用音频（Chrome/Safari 等）与浏览器扩展标签页音频。"
-    : "支持 Windows 系统声音直采（WASAPI Loopback，免虚拟声卡）、单应用音频（Chrome/Edge/B站等）与浏览器扩展标签页音频。";
+    ? "支持 macOS 系统声音直采（免虚拟声卡）与单应用音频（Chrome/Safari 等），直播透明字幕窗随同传启动。"
+    : "支持 Windows 系统声音直采（WASAPI Loopback，免虚拟声卡）与单应用音频（Chrome/Edge/B站等），直播透明字幕窗随同传启动。";
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-hidden p-5">
@@ -152,15 +149,6 @@ export function LiveDashboardView({
             >
               <ExternalLink className="h-3.5 w-3.5" />
               打开网页字幕
-            </button>
-            <button
-              type="button"
-              onClick={onOpenExtensionDir}
-              className="inline-flex cursor-pointer items-center gap-1 hover:underline"
-              style={{ color: "var(--accent)" }}
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              浏览器扩展目录
             </button>
           </div>
         </div>

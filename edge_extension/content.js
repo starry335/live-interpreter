@@ -55,16 +55,22 @@
       .line { display: grid; color: var(--li-history, #9e9e9e); font-size: var(--li-font-size); font-weight: 400;
         line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
       .line.current { color: var(--li-color, #fff); font-weight: 700; }
+      .line-bg, .line-stack { grid-area: 1 / 1; min-width: 0; }
+      .line-stack { display: grid; }
+      .line:not(.current) .line-stack { opacity: var(--li-history-opacity, 1); }
       .paint-layer { grid-area: 1 / 1; min-width: 0; }
+      .subtitles.by-line .line-bg .ink { background: var(--li-bg); color: transparent; border-radius: 5px;
+        padding: 0 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
       .underpaint .ink { color: transparent; -webkit-text-stroke: var(--li-rim); text-shadow: 2px 3px 0 #0005; }
       .accent .ink { color: transparent; -webkit-text-stroke: var(--li-stroke); }
+      .subtitles.by-line .underpaint .ink,
       .subtitles.by-line .accent .ink,
       .subtitles.by-line .foreground .ink { background: transparent; }
       .glyph { -webkit-text-stroke: 0 transparent; }
-      .gradient .line.current .glyph { background: linear-gradient(to bottom, #ff7788 0%, #ff7788 30%, #bb7da3 50%, #0aaaf0 100%);
+      .line.current.use-gradient .glyph { background: linear-gradient(to bottom, #ff7788 0%, #ff7788 30%, #bb7da3 50%, #0aaaf0 100%);
         background-clip: text; -webkit-background-clip: text; color: transparent;
         box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-      .gradient .line:not(.current) .glyph { background: linear-gradient(to bottom, #9e4a54 0%, #9e4a54 30%, #744d65 50%, #066995 100%);
+      .line:not(.current).use-gradient .glyph { background: linear-gradient(to bottom, #9e4a54 0%, #9e4a54 30%, #744d65 50%, #066995 100%);
         background-clip: text; -webkit-background-clip: text; color: transparent;
         box-decoration-break: clone; -webkit-box-decoration-break: clone; }
       .empty { color: rgba(220,224,230,.62); font-size: 14px; text-shadow: 0 1px 3px #000; }
@@ -133,13 +139,20 @@
     const subtitles = shadow.querySelector(".subtitles");
     subtitles.classList.toggle("square", appearance.caption_corners === "square");
     subtitles.classList.toggle("by-line", appearance.caption_presentation === "lines");
-    subtitles.classList.toggle("gradient", Boolean(appearance.gradient) && !appearance.caption_ink);
+    const gradientCurrent = Boolean(appearance.gradient) && !appearance.caption_ink;
+    const gradientHistory = typeof appearance.history_gradient === "boolean"
+      ? appearance.history_gradient
+      : (Boolean(appearance.gradient) && !appearance.history_ink);
+    subtitles.classList.toggle("gradient", gradientCurrent);
     // The backend resolves the face and the accent independently for each preset.
     const ink = appearance.caption_ink || appearance.color || "#ffffff";
     panel.style.setProperty("--li-color", ink);
     const dim = ink.slice(1).match(/../g).map(hex => Math.floor(parseInt(hex, 16) * 0.62));
     const secondary = appearance.caption_ink?.toUpperCase() === "#22212A" ? "#646070" : "#D3D3E2";
-    panel.style.setProperty("--li-history", appearance.caption_ink ? secondary : `rgb(${dim.join(",")})`);
+    const historyColor = appearance.history_ink || appearance.history_color || (appearance.caption_ink ? secondary : `rgb(${dim.join(",")})`);
+    panel.style.setProperty("--li-history", historyColor);
+    const historyOpacity = Math.max(0, Math.min(1, 1 - Number(appearance.history_transparency ?? 0) / 100));
+    panel.style.setProperty("--li-history-opacity", historyOpacity.toFixed(3));
     panel.style.setProperty("--li-source", appearance.caption_ink ? secondary : "#D0D0D0");
     panel.style.setProperty("--li-font", JSON.stringify(appearance.font || "Microsoft YaHei UI") + ", sans-serif");
     const scale = Math.max(0.5, Math.min(1.8, (appearance.caption_width || 100) / 100));
@@ -179,9 +192,24 @@
       empty.textContent = events.length ? "正在翻译" : "等待声音";
       translations.appendChild(empty);
     } else {
+      const separateBg = appearance.caption_presentation === "lines";
       translated.forEach((item, index) => {
+        const isCurrent = index === translated.length - 1;
+        const useGrad = isCurrent ? gradientCurrent : gradientHistory;
         const line = document.createElement("div");
-        line.className = `line${index === translated.length - 1 ? " current" : ""}`;
+        line.className = `line${isCurrent ? " current" : ""}${useGrad ? " use-gradient" : ""}`;
+        if (separateBg) {
+          const bg = document.createElement("div");
+          bg.className = "line-bg";
+          bg.setAttribute("aria-hidden", "true");
+          const bgInk = document.createElement("span");
+          bgInk.className = "ink";
+          bgInk.textContent = item.translated;
+          bg.appendChild(bgInk);
+          line.appendChild(bg);
+        }
+        const stack = document.createElement("div");
+        stack.className = "line-stack";
         const glyph = document.createElement("span");
         glyph.className = "glyph";
         glyph.textContent = item.translated;
@@ -199,8 +227,9 @@
             ink.appendChild(glyph);
           }
           layer.appendChild(ink);
-          line.appendChild(layer);
+          stack.appendChild(layer);
         }
+        line.appendChild(stack);
         translations.appendChild(line);
       });
     }

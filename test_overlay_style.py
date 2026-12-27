@@ -44,11 +44,12 @@ class OverlayStyleTests(unittest.TestCase):
         self.assertEqual(overlay_style.fill_color("#FFFFFF"), "#FFFFFF")
         self.assertEqual(overlay_style.fill_color("#FFEE55"), "#FFEE55")
         self.assertEqual(overlay_style.fill_color("#9977CC"), "#FFFFFF")
-        # Past lines are the same hue in a darker shade: white turns grey and a
-        # member colour turns into its darker version.
+        # Past lines keep the same hue in a darker shade: Arale uses the tuned
+        # warm gold #B8AA2E, Nonoka dims gently at 0.82, white dims at 0.62.
         self.assertEqual(overlay_style.fill_color("#FFFFFF", history=True), "#9E9E9E")
         self.assertEqual(overlay_style.fill_color("#9977CC", history=True), "#9E9E9E")
-        self.assertEqual(overlay_style.fill_color("#FFEE55", history=True), "#9E9334")
+        self.assertEqual(overlay_style.fill_color("#FFEE55", history=True), "#B8AA2E")
+        self.assertEqual(overlay_style.fill_color("#FFBBCC", history=True), "#D199A7")
         self.assertEqual(overlay_style.GRADIENT_LABEL, "梦限大（渐变）")
 
     def test_gradient_uses_the_official_band_colours(self):
@@ -151,6 +152,23 @@ class OverlayStyleTests(unittest.TestCase):
         self.assertEqual(custom["color"], "#F0F0F0")
         self.assertEqual(custom["font_size"], 40)
         self.assertEqual(custom["caption_opacity"], 0)
+
+        # Independent history_ink and history_transparency work with gradient & solid modes.
+        grad_custom = overlay_style.resolve_overlay_appearance(
+            {"overlay_color": "#FFFFFF", "overlay_style": "gradient",
+             "caption_ink": "#12AB34", "history_ink": "", "history_transparency": 45},
+        )
+        self.assertFalse(grad_custom["gradient"])
+        self.assertTrue(grad_custom["history_gradient"])
+        self.assertEqual(grad_custom["color"], "#12AB34")
+        self.assertEqual(grad_custom["history_transparency"], 45)
+
+        hist_override = overlay_style.resolve_overlay_appearance(
+            {"overlay_color": "#FFEE55", "overlay_style": "solid",
+             "history_ink": "#AA8800", "history_transparency": 180},
+        )
+        self.assertEqual(hist_override["history_color"], "#AA8800")
+        self.assertEqual(hist_override["history_transparency"], 100)
 
 
 if __name__ == "__main__":

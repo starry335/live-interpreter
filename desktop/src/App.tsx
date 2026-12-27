@@ -53,7 +53,6 @@ export default function App() {
   });
   const [audioSources, setAudioSources] = useState<AudioSources>({
     loopback: { label: "默认电脑声音", value: "__wasapi_loopback__" },
-    browser: { label: "浏览器当前标签页", value: "__edge_tab_audio__" },
     devices: [],
     apps: [],
   });
@@ -669,13 +668,6 @@ export default function App() {
               onOpenWebSubtitles={() => {
                 const port = Number(settings.port) || 8765;
                 void nativeBridge.openUrl(`http://127.0.0.1:${port}`);
-              }}
-              onOpenExtensionDir={() => {
-                if (meta.extension_dir) {
-                  void nativeBridge.openPath(meta.extension_dir);
-                } else {
-                  showToast("未找到浏览器扩展目录", "error");
-                }
               }}
               onGoToAudioTab={() => setSelectedTab("audio")}
             />

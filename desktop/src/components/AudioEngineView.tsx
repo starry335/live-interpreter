@@ -90,7 +90,6 @@ export function AudioEngineView({
     if (v && !deviceOptions.includes(v)) deviceOptions.push(v);
   };
   addUnique(audioSources.loopback.label);
-  addUnique(audioSources.browser.label);
   for (const d of audioSources.devices || []) addUnique(d);
   addUnique(settings.audio_device);
 
@@ -134,8 +133,8 @@ export function AudioEngineView({
           <div className="mb-3 flex items-center gap-2 text-[14px] font-semibold">
             <AudioWaveform className="h-4 w-4" style={{ color: "var(--accent)" }} />
             {isMac
-              ? "音频采集（macOS CoreAudio / AVFoundation / 浏览器扩展）"
-              : "音频采集（Windows WASAPI Loopback / 单应用直采 / 浏览器扩展）"}
+              ? "音频采集（macOS CoreAudio 系统音频 / 单应用直采）"
+              : "音频采集（Windows WASAPI Loopback / 单应用直采）"}
           </div>
 
           <div className="space-y-3">

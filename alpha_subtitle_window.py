@@ -1,6 +1,7 @@
 """Per-pixel alpha subtitle surface (Windows GDI+ / macOS native AppKit+CoreText)."""
 from __future__ import annotations
 
+import argparse
 import ctypes as C
 from ctypes import wintypes as W
 import json
@@ -38,6 +39,58 @@ class StartupInput(C.Structure):
 
 class Blend(C.Structure):
     _fields_ = [("operation", W.BYTE), ("flags", W.BYTE), ("opacity", W.BYTE), ("alpha", W.BYTE)]
+
+
+class MonitorInfo(C.Structure):
+    _fields_ = [("size", W.DWORD), ("monitor", W.RECT), ("work", W.RECT), ("flags", W.DWORD)]
+
+
+def fit_monitor(rect: tuple[int, int, int, int],
+                area: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """Clamp a window rect into a monitor work area when completely off-screen."""
+    x, y, w, h = rect
+    left, top, right, bottom = area
+    x = max(left, min(x, max(left, right - w)))
+    y = max(top, min(y, max(top, bottom - h)))
+    return (x, y, w, h)
+
+
+def monitor_area(user, monitor_handle) -> tuple[int, int, int, int]:
+    info = MonitorInfo()
+    info.size = C.sizeof(MonitorInfo)
+    user.GetMonitorInfoW.argtypes = [W.HANDLE, C.POINTER(MonitorInfo)]
+    user.GetMonitorInfoW.restype = W.BOOL
+    if monitor_handle and user.GetMonitorInfoW(monitor_handle, C.byref(info)):
+        return (info.work.left, info.work.top, info.work.right, info.work.bottom)
+    return (0, 0, max(640, int(user.GetSystemMetrics(0))), max(480, int(user.GetSystemMetrics(1))))
+
+
+def recover_if_offscreen(user, rect: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """Allow multi-monitor and partial off-screen placement; only recover if totally detached."""
+    x, y, w, h = rect
+    user.MonitorFromRect.argtypes = [C.POINTER(W.RECT), W.DWORD]
+    user.MonitorFromRect.restype = W.HANDLE
+    bounds = W.RECT(x, y, x + w, y + h)
+    # MONITOR_DEFAULTTONULL = 0: returns NULL only if rect intersects no display at all.
+    if user.MonitorFromRect(C.byref(bounds), 0):
+        return rect
+    # MONITOR_DEFAULTTONEAREST = 2: pull back onto nearest display work area.
+    nearest = user.MonitorFromRect(C.byref(bounds), 2)
+    return fit_monitor(rect, monitor_area(user, nearest))
+
+
+def cursor_position(user) -> tuple[int, int]:
+    point = W.POINT()
+    user.GetCursorPos.argtypes = [C.POINTER(W.POINT)]
+    user.GetCursorPos.restype = W.BOOL
+    if not user.GetCursorPos(C.byref(point)):
+        raise C.WinError(C.get_last_error())
+    return (int(point.x), int(point.y))
+
+
+def drag_target(cursor: tuple[int, int], offset: tuple[int, int],
+                size: tuple[int, int]) -> tuple[int, int, int, int]:
+    return (cursor[0] - offset[0], cursor[1] - offset[1], size[0], size[1])
 
 
 def native_functions():
@@ -87,20 +140,32 @@ class AlphaSurface:
         self.min_font_size = max(15, int(min_font_size))
         self._fonts = {}
         self.theme_width, self.rim_width = overlay_style.outline_widths(font_size)
-        self.theme_color = overlay_style.normalize(color)
-        self.mode = overlay_style.color_style(self.theme_color)
-        self.outline_color = overlay_style.outline_color(self.theme_color)
         self.text_size = float(font_size)
         self.source_size = float(max(13, font_size * 0.65))
         if appearance is None:
             appearance = {**subtitle_appearance.DEFAULTS, "caption_opacity": 0}
         self.appearance = subtitle_appearance.normalize(appearance)
-        outline_percent = max(0, min(250, int(self.appearance.get("outline_percent", 100))))
-        self.outline_factor = outline_percent / 100.0
-        custom_outline_hex = str(self.appearance.get("outline_color") or "").strip().upper()
-        self.custom_outline = bool(custom_outline_hex)
-        self.has_accent = self.mode == "normal" and not self.gradient_mode and not self.custom_outline
-        self.rim_color = custom_outline_hex if self.custom_outline else overlay_style.DARK_RIM
+        palette = overlay_style.resolve_overlay_appearance(
+            self.appearance,
+            fallback_color=color,
+            fallback_style="gradient" if gradient else "solid",
+            fallback_font_size=font_size,
+            default_opacity=int(self.appearance.get("caption_opacity", 0)),
+        )
+        self.theme_color = str(palette["theme"])
+        self.mode = str(palette["style"])
+        self.gradient_mode = bool(palette["gradient"])
+        self.history_gradient = bool(palette["history_gradient"])
+        self.outline_color = overlay_style.outline_color(self.theme_color)
+        self.outline_factor = max(0.0, min(2.5, int(palette["outline_percent"]) / 100.0))
+        self.custom_outline = bool(palette["custom_outline"])
+        self.has_accent = bool(palette["has_accent"])
+        self.rim_color = str(palette["outer_rim"])
+        self.history_color = str(palette["history_color"])
+        self.fade = max(0.0, min(1.0, 1.0 - int(palette["history_transparency"]) / 100.0))
+        self.history_image = None
+        self.history_graphics = None
+        self.fade_attributes = None
         self.user, self.gdi = native_functions()
         self.gp = C.WinDLL("gdiplus")
         ptr = C.c_void_p
@@ -109,6 +174,10 @@ class AlphaSurface:
             "GdiplusStartup": [C.POINTER(C.c_size_t), C.POINTER(StartupInput), ptr],
             "GdipCreateBitmapFromScan0": [C.c_int, C.c_int, C.c_int, C.c_int, ptr, output],
             "GdipGetImageGraphicsContext": [ptr, output],
+            "GdipCreateImageAttributes": [output],
+            "GdipSetImageAttributesColorMatrix": [ptr, C.c_int, W.BOOL, C.POINTER(C.c_float), ptr, C.c_int],
+            "GdipDrawImageRectRectI": [ptr, ptr, C.c_int, C.c_int, C.c_int, C.c_int,
+                                       C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, ptr, ptr, ptr],
             "GdipCreateFontFamilyFromName": [W.LPCWSTR, ptr, output],
             "GdipGetGenericFontFamilySansSerif": [output],
             "GdipCreateFont": [ptr, C.c_float, C.c_int, C.c_int, output],
@@ -127,6 +196,8 @@ class AlphaSurface:
                                   C.POINTER(RectF), C.POINTER(C.c_int), C.POINTER(C.c_int)],
             "GdipCreatePath": [C.c_int, output],
             "GdipDeletePath": [ptr],
+            "GdipAddPathArc": [ptr, C.c_float, C.c_float, C.c_float, C.c_float, C.c_float, C.c_float],
+            "GdipClosePathFigure": [ptr],
             "GdipAddPathString": [ptr, W.LPCWSTR, C.c_int, ptr, C.c_int, C.c_float,
                                   C.POINTER(RectF), ptr],
             "GdipWidenPath": [ptr, ptr, ptr, C.c_float],
@@ -160,6 +231,23 @@ class AlphaSurface:
             self.graphics = self.create("GdipGetImageGraphicsContext", "GdipDeleteGraphics", self.image)
             self.call("GdipSetTextRenderingHint", self.graphics, 4)  # Grayscale antialias; ClearType is unsuitable for alpha.
             self.call("GdipSetSmoothingMode", self.graphics, 4)  # Smooth path outlines.
+            if 0.0 < self.fade < 1.0:
+                self.history_image = self.create(
+                    "GdipCreateBitmapFromScan0", "GdipDisposeImage", width, height, 0, 0xE200B, None)
+                self.history_graphics = self.create(
+                    "GdipGetImageGraphicsContext", "GdipDeleteGraphics", self.history_image)
+                self.call("GdipSetTextRenderingHint", self.history_graphics, 4)
+                self.call("GdipSetSmoothingMode", self.history_graphics, 4)
+                self.fade_attributes = self.create("GdipCreateImageAttributes", "GdipDisposeImageAttributes")
+                matrix = (C.c_float * 25)(
+                    1.0, 0.0, 0.0, 0.0, 0.0,
+                    0.0, 1.0, 0.0, 0.0, 0.0,
+                    0.0, 0.0, 1.0, 0.0, 0.0,
+                    0.0, 0.0, 0.0, float(self.fade), 0.0,
+                    0.0, 0.0, 0.0, 0.0, 1.0,
+                )
+                self.call("GdipSetImageAttributesColorMatrix",
+                          self.fade_attributes, 1, True, matrix, None, 0)
             self.family = ptr()
             if self.gp.GdipCreateFontFamilyFromName(family, None, C.byref(self.family)):
                 self.call("GdipGetGenericFontFamilySansSerif", C.byref(self.family))
@@ -178,8 +266,7 @@ class AlphaSurface:
             self.theme = self.create("GdipCreateSolidFill", "GdipDeleteBrush",
                                      overlay_style.hex_to_argb(self.theme_color))
             self.history = self.create("GdipCreateSolidFill", "GdipDeleteBrush",
-                                       overlay_style.hex_to_argb(
-                                           overlay_style.fill_color(self.theme_color, history=True)))
+                                       overlay_style.hex_to_argb(self.history_color))
             self.dim = self.create("GdipCreateSolidFill", "GdipDeleteBrush",
                                    overlay_style.hex_to_argb(overlay_style.dim_color(self.theme_color)))
             ink = str(self.appearance.get("caption_ink") or "")
@@ -298,13 +385,15 @@ class AlphaSurface:
         return brush
 
     def _fill_gradient(self, value: str, y: float, width: float, block_height: float,
-                       style: int, size: float, dim: bool = False, x: float = 20.0) -> None:
+                       style: int, size: float, dim: bool = False, x: float = 20.0,
+                       graphics=None) -> None:
         """Fill one line with the band ramp, pinned to that line's glyph box.
 
         The box comes from the very path that gets filled, so the ramp always
         covers every pixel of the line and can never repeat.  No font metrics,
         no per-font constants, nothing to drift when the text changes.
         """
+        target = graphics or self.graphics
         path = self._make_path(value, y, width, block_height, style, size, x)
         brush = None
         try:
@@ -319,7 +408,7 @@ class AlphaSurface:
                 top, height = y + block_height * 0.12, max(1.0, block_height * 0.76)
             margin = max(0.75, height * 0.02)
             brush = self._line_gradient(top - margin, height + margin * 2, dim=dim)
-            self.call("GdipFillPath", self.graphics, brush, path)
+            self.call("GdipFillPath", target, brush, path)
         finally:
             if brush is not None:
                 self.call("GdipDeleteBrush", brush)
@@ -339,19 +428,21 @@ class AlphaSurface:
 
     def _fill_widened(self, value: str, y: float, width: float, block_height: float,
                       style: int, size: float, pen, brush, dx: float = 0.0,
-                      dy: float = 0.0, x: float = 20.0) -> None:
+                      dy: float = 0.0, x: float = 20.0, graphics=None) -> None:
+        target = graphics or self.graphics
         path = self._make_path(value, y + dy, width, block_height, style, size, x + dx)
         try:
             self.call("GdipWidenPath", path, pen, None, 0.25)
-            self.call("GdipFillPath", self.graphics, brush, path)
+            self.call("GdipFillPath", target, brush, path)
         finally:
             self.call("GdipDeletePath", path)
 
     def _fill_path(self, value: str, y: float, width: float, block_height: float,
-                   style: int, size: float, brush, x: float = 20.0) -> None:
+                   style: int, size: float, brush, x: float = 20.0, graphics=None) -> None:
+        target = graphics or self.graphics
         path = self._make_path(value, y, width, block_height, style, size, x)
         try:
-            self.call("GdipFillPath", self.graphics, brush, path)
+            self.call("GdipFillPath", target, brush, path)
         finally:
             self.call("GdipDeletePath", path)
 
@@ -413,34 +504,62 @@ class AlphaSurface:
         content_top = y
         opacity = int(self.appearance.get("caption_opacity") or 0)
         presentation = str(self.appearance.get("caption_presentation") or "card")
-        if opacity > 0:
+        row_font = active_font if units is not None else self.font
+        if opacity > 0 and (source_lines or rows):
+            boxes = []
+            cur_y = content_top
+            for line in source_lines:
+                lx = self._line_x(line, self.source_font, width)
+                lw = min(float(width), self.measure_width(line, self.source_font))
+                boxes.append((max(6.0, lx - 10.0), cur_y - 2.0, min(self.width - 12.0, lw + 20.0), source_unit + 4.0))
+                cur_y += source_unit
+            if source_lines:
+                cur_y += gap
+            for row in rows:
+                lx = self._line_x(row["text"], row_font, width)
+                lw = min(float(width), self.measure_width(row["text"], row_font))
+                boxes.append((max(6.0, lx - 10.0), cur_y - 2.0, min(self.width - 12.0, lw + 20.0), text_unit + 4.0))
+                cur_y += text_unit
             if presentation == "lines":
-                line_y = y + source_height + gap
-                for _row in rows:
-                    self._fill_rect(20, line_y - 2, width, text_unit + 4)
-                    line_y += text_unit
-                if source_lines:
-                    self._fill_rect(20, content_top - 2, width,
-                                    source_height + 4)
-            else:
-                self._fill_rect(20, content_top - 6, width,
-                                text_height + source_height + gap + 12)
+                for bx, by, bw, bh in boxes:
+                    self._fill_rect(bx, by, bw, bh)
+            elif boxes:
+                left = max(6.0, min(b[0] for b in boxes) - 6.0)
+                top = max(6.0, min(b[1] for b in boxes) - 4.0)
+                right = min(self.width - 6.0, max(b[0] + b[2] for b in boxes) + 6.0)
+                bottom = min(self.height - 6.0, max(b[1] + b[3] for b in boxes) + 4.0)
+                self._fill_rect(left, top, max(1.0, right - left), max(1.0, bottom - top))
         for line in source_lines:
+            sx = self._line_x(line, self.source_font, width)
             if self.outline_factor > 0:
                 self._fill_widened(line, y, width, source_unit, 0, self.source_size,
-                                   self.black_pen, self.black)
-            self._fill_path(line, y, width, source_unit, 0, self.source_size, self.gray)
+                                   self.black_pen, self.black, x=sx)
+            self._fill_path(line, y, width, source_unit, 0, self.source_size, self.gray, x=sx)
             y += source_unit
         if source_lines:
             y += gap
+        use_fade_layer = self.history_graphics is not None and any(not row["newest"] for row in rows)
+        if use_fade_layer:
+            self.call("GdipGraphicsClear", self.history_graphics, 0)
         for row in rows:
+            if not row["newest"] and self.fade <= 0.0:
+                y += text_unit
+                continue
+            target = self.history_graphics if (not row["newest"] and use_fade_layer) else self.graphics
             if units is not None:
                 self._draw_text_line(row["text"], y, width, active_font,
-                                     text_unit, row["newest"], active_size)
+                                     text_unit, row["newest"], active_size, graphics=target)
             else:
                 self._draw_text_line(row["text"], y, width, self.font,
-                                     text_unit, row["newest"], self.text_size)
+                                     text_unit, row["newest"], self.text_size, graphics=target)
             y += text_unit
+        if use_fade_layer:
+            self.call("GdipFlush", self.history_graphics, 1)
+            self.call("GdipDrawImageRectRectI",
+                      self.graphics, self.history_image,
+                      0, 0, self.width, self.height,
+                      0, 0, self.width, self.height,
+                      2, self.fade_attributes, None, None)
         if units is not None:
             heartbeat = int(units[-1].get("heartbeat") or 0) if units else 0
             if heartbeat > 0:
@@ -461,10 +580,32 @@ class AlphaSurface:
             self.call("GdipDeletePath", path)
 
     def _fill_rect(self, x: float, y: float, width: float, height: float) -> None:
-        if height <= 0:
+        if height <= 0 or width <= 0:
             return
-        self.call("GdipFillRectangle", self.graphics, self.caption_background,
-                  float(x), float(y), float(max(1, width)), float(max(1, height)))
+        w = float(max(1.0, width))
+        h = float(max(1.0, height))
+        if str(self.appearance.get("caption_corners") or "round") == "square":
+            self.call("GdipFillRectangle", self.graphics, self.caption_background,
+                      float(x), float(y), w, h)
+            return
+        diameter = min(24.0, w, h)
+        if diameter <= 1.0:
+            self.call("GdipFillRectangle", self.graphics, self.caption_background,
+                      float(x), float(y), w, h)
+            return
+        left, top = float(x), float(y)
+        right, bottom = left + w, top + h
+        path = C.c_void_p()
+        self.call("GdipCreatePath", 0, C.byref(path))
+        try:
+            self.call("GdipAddPathArc", path, left, top, diameter, diameter, 180.0, 90.0)
+            self.call("GdipAddPathArc", path, right - diameter, top, diameter, diameter, 270.0, 90.0)
+            self.call("GdipAddPathArc", path, right - diameter, bottom - diameter, diameter, diameter, 0.0, 90.0)
+            self.call("GdipAddPathArc", path, left, bottom - diameter, diameter, diameter, 90.0, 90.0)
+            self.call("GdipClosePathFigure", path)
+            self.call("GdipFillPath", self.graphics, self.caption_background, path)
+        finally:
+            self.call("GdipDeletePath", path)
 
     def _line_x(self, line: str, font, width: float) -> float:
         align = str(self.appearance.get("caption_align") or "center")
@@ -476,30 +617,36 @@ class AlphaSurface:
         return 20.0 + max(0.0, (float(width) - measured) / 2.0)
 
     def _draw_text_line(self, line: str, y: float, width: float, font,
-                        text_unit: float, current: bool, size: float) -> None:
+                        text_unit: float, current: bool, size: float,
+                        graphics=None) -> None:
+        target = graphics or self.graphics
         style = 1 if current else 0
         x = self._line_x(line, font, width)
         if self.outline_factor > 0:
             self._fill_widened(line, y, width, text_unit, style, size,
-                               self.shadow_pen, self.shadow, dx=2, dy=3, x=x)
+                               self.shadow_pen, self.shadow, dx=2, dy=3, x=x, graphics=target)
             self._fill_widened(line, y, width, text_unit, style, size,
-                               self.rim_pen, self.rim, x=x)
+                               self.rim_pen, self.rim, x=x, graphics=target)
             if self.has_accent:
                 self._fill_widened(line, y, width, text_unit, style, size,
-                                   self.theme_pen, self.outline, x=x)
+                                   self.theme_pen, self.outline, x=x, graphics=target)
         else:
             self._fill_path(line, y + 3, width, text_unit, style, size,
-                            self.shadow, x=x + 2)
-        if self.mode == "light":
-            fill = self.theme if current else self.history
+                            self.shadow, x=x + 2, graphics=target)
+        use_gradient = self.gradient_mode if current else self.history_gradient
+        if use_gradient:
+            self._fill_gradient(line, y, width, text_unit, style, size, dim=not current, x=x, graphics=target)
+            return
+        if current:
+            if self.caption_ink is not None:
+                fill = self.caption_ink
+            elif self.mode == "light":
+                fill = self.theme
+            else:
+                fill = self.white
         else:
-            fill = self.white if current else self.history
-        if self.caption_ink is not None:
-            fill = self.caption_ink
-        if self.gradient_mode and self.caption_ink is None:
-            self._fill_gradient(line, y, width, text_unit, style, size, x=x)
-        else:
-            self._fill_path(line, y, width, text_unit, style, size, fill, x=x)
+            fill = self.history
+        self._fill_path(line, y, width, text_unit, style, size, fill, x=x, graphics=target)
 
     def present(self, hwnd: int, x: int, y: int):
         blend = Blend(0, 0, 255, 1)  # AC_SRC_ALPHA, not a color key or global opacity fade.
@@ -729,11 +876,14 @@ def _run_macos_alpha_subtitle_window(args, state, stop_event):
                         "heartbeat": hb if (is_newest_block and l_idx == len(blines) - 1) else 0,
                     })
 
-            show_src = bool(settings.get("overlay_show_source", False)) if is_desktop else False
+            show_src = bool(settings.get("overlay_show_source", False))
             source_text = ""
             if show_src and events:
-                latest_ev = events[-1]
-                source_text = str(latest_ev.get("source") or "").strip()
+                originals = [str(e.get("source") or "").strip() for e in events if str(e.get("source") or "").strip()][-2:]
+                source_text = "\n".join(originals)
+
+            if not line_payloads and not source_text:
+                line_payloads = [{"text": "等待声音", "newest": True, "heartbeat": 0}]
 
             signature = (
                 subtitle_view.unit_signature(units),
@@ -789,61 +939,118 @@ def run_alpha_subtitle_window(args, state, stop_event):
         return
     import tkinter as tk
     from live_interpreter import (compose_live_units, load_overlay_geometry,
-                                  save_overlay_geometry, run_subtitle_mainloop,
-                                  widen_overlay_geometry)
+                                  parse_geometry, save_overlay_geometry,
+                                  run_subtitle_mainloop)
 
     path = args.work_dir / "alpha_window.json"
+    configured_path = path.with_name("alpha_configured_geometry.txt")
     appearance_path = (subtitle_appearance.path_from_env()
                        or args.work_dir / subtitle_appearance.FILENAME)
     live_appearance = subtitle_appearance.LiveAppearance(appearance_path)
-    had_saved_geom = path.exists()
-    width, height, x, y = load_overlay_geometry(path, args.overlay_geometry)
-    root = tk.Tk()
-    vroot_x = int(root.winfo_vrootx())
-    vroot_y = int(root.winfo_vrooty())
-    vroot_width = max(1, int(root.winfo_vrootwidth()))
-    vroot_height = max(1, int(root.winfo_vrootheight()))
-    if (x + width < vroot_x or x > vroot_x + vroot_width or
-            y + height < vroot_y or y > vroot_y + vroot_height):
-        x = vroot_x + 20
-        y = vroot_y + vroot_height - height - 40
-    width_marker_v2 = args.work_dir / "alpha_width_25pct_v2"
-    if not width_marker_v2.exists():
-        if had_saved_geom or width < 1350:
-            width, height, x, y = widen_overlay_geometry(
-                width, height, x, y,
-                scale=float(getattr(args, "overlay_width_scale", 1.25)),
-                screen_width=vroot_width, screen_x=vroot_x)
-            save_overlay_geometry(path, (width, height, x, y))
+    initial_settings = live_appearance.refresh()
+    configured_geom = str(initial_settings.get("overlay_geometry") or getattr(args, "overlay_geometry", "") or "").strip()
+    try:
+        old_configured = configured_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        old_configured = ""
+
+    def remember_configured(value: str) -> None:
+        if not value:
+            return
         try:
-            width_marker_v2.write_text("1", encoding="utf-8")
+            configured_path.write_text(value, encoding="utf-8")
         except OSError:
             pass
+
+    if configured_geom and configured_geom != old_configured:
+        try:
+            width, height, x, y = parse_geometry(configured_geom)
+            save_overlay_geometry(path, (width, height, x, y))
+            remember_configured(configured_geom)
+        except (argparse.ArgumentTypeError, ValueError):
+            width, height, x, y = load_overlay_geometry(path, args.overlay_geometry)
+    else:
+        width, height, x, y = load_overlay_geometry(path, args.overlay_geometry)
+        if configured_geom and not old_configured:
+            remember_configured(configured_geom)
+
+    user, _ = native_functions()
+    if hasattr(user, "SetThreadDpiAwarenessContext"):
+        try:
+            user.SetThreadDpiAwarenessContext.argtypes = [C.c_void_p]
+            user.SetThreadDpiAwarenessContext.restype = C.c_void_p
+            user.SetThreadDpiAwarenessContext(C.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+        except Exception:
+            pass
+
+    root = tk.Tk()
+    x, y, width, height = recover_if_offscreen(user, (x, y, max(480, width), max(180, height)))
     root.title("Live Interpreter Subtitles")
     root.overrideredirect(True)
     root.attributes("-topmost", True)
-    root.geometry(f"{width}x{height}{x:+d}{y:+d}")
+    root.geometry(f"{width}x{height}+0+0")
     root.minsize(480, 180)
     hwnd = make_capturable(root)
+
+    user.GetWindowRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
+    user.GetWindowRect.restype = W.BOOL
+    user.IsIconic.argtypes = [W.HWND]
+    user.IsIconic.restype = W.BOOL
+    user.GetAsyncKeyState.argtypes = [C.c_int]
+    user.GetAsyncKeyState.restype = C.c_short
+
+    def position() -> tuple[int, int, int, int]:
+        rect = W.RECT()
+        if not user.GetWindowRect(hwnd, C.byref(rect)):
+            raise C.WinError(C.get_last_error())
+        return (int(rect.left), int(rect.top), max(1, int(rect.right - rect.left)), max(1, int(rect.bottom - rect.top)))
+
+    def move_window(nx: int, ny: int, nw: int, nh: int) -> None:
+        # SWP_NOZORDER (0x04) | SWP_NOACTIVATE (0x10) = 0x14 (20)
+        if not user.SetWindowPos(hwnd, None, int(nx), int(ny), int(nw), int(nh), 20):
+            raise C.WinError(C.get_last_error())
+
+    move_window(x, y, width, height)
     surface, rendered = None, None
     surface_revision = -1
-    drag = {}
+    applied_configured = configured_geom
+    drag: dict = {}
+    drag_grace_until = 0.0
     rows = max(1, int(getattr(args, "overlay_rows", 4)))
     hold_state = {"key": "", "until": 0.0}
 
+    def place(target: tuple[int, int, int, int]) -> None:
+        tx, ty, tw, th = target
+        move_window(tx, ty, tw, th)
+        if surface is not None and (tw, th) == (surface.width, surface.height):
+            surface.present(hwnd, tx, ty)
+
     def close():
-        save_overlay_geometry(path, (root.winfo_width(), root.winfo_height(), root.winfo_x(), root.winfo_y()))
+        try:
+            if not user.IsIconic(hwnd):
+                px, py, pw, ph = position()
+                save_overlay_geometry(path, (pw, ph, px, py))
+        except OSError:
+            pass
         stop_event.set()
         root.destroy()
 
     def refresh():
-        nonlocal surface, rendered, surface_revision
+        nonlocal surface, rendered, surface_revision, applied_configured
         if stop_event.is_set():
             close()
             return
-        snapshot = state.snapshot()
-        now = float(snapshot["monotonic_now"])
-        events = snapshot["events"]
+        if user.IsIconic(hwnd):
+            root.after(200, refresh)
+            return
+        if not drag and time.monotonic() >= drag_grace_until:
+            try:
+                cur_rect = position()
+                recovered = recover_if_offscreen(user, cur_rect)
+                if recovered != cur_rect:
+                    place(recovered)
+            except OSError:
+                pass
         raw_settings = live_appearance.refresh()
         resolved = overlay_style.resolve_overlay_appearance(
             raw_settings,
@@ -856,6 +1063,24 @@ def run_alpha_subtitle_window(args, state, stop_event):
             fallback_show_source=bool(getattr(args, "overlay_show_source", False)),
             default_opacity=0,
         )
+        # Apply live geometry edits from AppearanceView without fighting manual drags.
+        new_geom = str(resolved.get("overlay_geometry") or "").strip()
+        if new_geom and new_geom != applied_configured and not drag:
+            applied_configured = new_geom
+            try:
+                gw, gh, gx, gy = parse_geometry(new_geom)
+                if gw >= 480 and gh >= 180 and all(abs(v) < 100000 for v in (gw, gh, gx, gy)):
+                    gx, gy, gw, gh = recover_if_offscreen(user, (gx, gy, gw, gh))
+                    move_window(gx, gy, gw, gh)
+                    save_overlay_geometry(path, (gw, gh, gx, gy))
+                    remember_configured(new_geom)
+                    rendered = None
+            except (argparse.ArgumentTypeError, ValueError, OSError):
+                pass
+
+        snapshot = state.snapshot()
+        now = float(snapshot["monotonic_now"])
+        events = snapshot["events"]
         units = compose_live_units(
             events, rows, int(resolved["hold_seconds"]), args.overlay_live_max_chars,
             now=now,
@@ -882,12 +1107,21 @@ def run_alpha_subtitle_window(args, state, stop_event):
                 hold_state["until"] = now + hold_ms / 1000.0
         elif hold_state["key"] and now >= hold_state["until"]:
             hold_state["key"] = ""
-        # The 4-row scrolling view intentionally never echoes the Japanese
-        # source: pending sentences simply are not shown until their Chinese
-        # translation exists.  Keeping earlier Chinese lines on screen is less
-        # confusing than a Japanese line that later refreshes into Chinese.
+
         source = ""
-        size = (max(1, root.winfo_width()), max(1, root.winfo_height()))
+        if bool(resolved.get("show_source")) and events:
+            originals = [str(e.get("source") or "").strip() for e in events if str(e.get("source") or "").strip()][-2:]
+            source = "\n".join(originals)
+
+        if not units and not source and not bool(getattr(args, "preview_overlay", False)):
+            units = [{"key": "__waiting__", "text": "等待声音", "final": True}]
+
+        try:
+            px, py, pw, ph = position()
+        except OSError:
+            root.after(100, refresh)
+            return
+        size = (max(1, pw), max(1, ph))
         key = (subtitle_view.unit_signature(units), source, size,
                live_appearance.revision)
         if key != rendered:
@@ -903,12 +1137,64 @@ def run_alpha_subtitle_window(args, state, stop_event):
                                        min_font_size=int(getattr(args, "overlay_min_font_size", 28)),
                                        appearance=resolved)
             surface.draw("", source, units=units)
-            surface.present(hwnd, root.winfo_x(), root.winfo_y())
+            surface.present(hwnd, px, py)
             rendered = key
         root.after(100, refresh)
 
-    root.bind("<ButtonPress-1>", lambda event: drag.update(x=event.x_root - root.winfo_x(), y=event.y_root - root.winfo_y()))
-    root.bind("<B1-Motion>", lambda event: root.geometry(f"{event.x_root-drag['x']:+d}{event.y_root-drag['y']:+d}") if drag else None)
+    def begin(_event):
+        try:
+            cx, cy = cursor_position(user)
+            px, py, pw, ph = position()
+        except OSError:
+            return
+        drag.update(offset=(cx - px, cy - py), size=(pw, ph), last=(px, py, pw, ph))
+        root.after(16, track_drag)
+
+    def motion(_event=None):
+        if not drag:
+            return
+        try:
+            pt = cursor_position(user)
+        except OSError:
+            return
+        target = drag_target(pt, drag["offset"], drag["size"])
+        if target != drag.get("last"):
+            drag["last"] = target
+            try:
+                place(target)
+            except OSError:
+                pass
+
+    def release(_event=None):
+        nonlocal drag_grace_until
+        if not drag:
+            return
+        try:
+            pt = cursor_position(user)
+            target = drag_target(pt, drag["offset"], drag["size"])
+            place(target)
+        except OSError:
+            pass
+        drag.clear()
+        drag_grace_until = time.monotonic() + 0.5
+        try:
+            px, py, pw, ph = position()
+            save_overlay_geometry(path, (pw, ph, px, py))
+        except OSError:
+            pass
+
+    def track_drag():
+        if not drag:
+            return
+        if not (user.GetAsyncKeyState(1) & 0x8000):
+            release()
+            return
+        motion()
+        root.after(16, track_drag)
+
+    root.bind("<ButtonPress-1>", begin)
+    root.bind("<B1-Motion>", motion)
+    root.bind("<ButtonRelease-1>", release)
     def remap(event):
         nonlocal hwnd, rendered
         if event.widget is root:

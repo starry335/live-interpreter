@@ -5,20 +5,51 @@ on:
   pull_request:
 
 jobs:
-  test:
+  test-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - run: python -m pip install -r requirements-cloud.txt
       - run: python -m unittest discover -v
+      - run: python test_overlay_subtitles.py
       - run: node --check edge_extension/service_worker.js
       - run: node --check edge_extension/offscreen.js
+      - run: node --check edge_extension/content.js
+      - name: Build unified desktop frontend
+        working-directory: desktop
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python -m pip install -r requirements-cloud.txt
+      - name: Compile macOS native helpers
+        run: |
+          mkdir -p tools
+          ARCH="$(uname -m)"
+          TARGET="${ARCH}-apple-macosx14.2"
+          SDK_PATH="$(xcrun --show-sdk-path)"
+          swiftc -O -sdk "$SDK_PATH" -target "$TARGET" macos/ProcessAudio.swift \
+            -framework AppKit -framework CoreAudio -framework AudioToolbox -o tools/ProcessAudio
+          swiftc -O -sdk "$SDK_PATH" -target "$TARGET" macos/SubtitleOverlay.swift \
+            -framework AppKit -framework CoreGraphics -framework CoreText -o tools/SubtitleOverlay
+      - run: python -m unittest discover -v
+      - run: python test_overlay_subtitles.py
       - run: node --check edge_extension/content.js
       - name: Build unified desktop frontend
         working-directory: desktop

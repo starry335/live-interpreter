@@ -36,6 +36,7 @@ a = Analysis(
         'runtime_safety',
         'overlay_style',
         'alpha_subtitle_window',
+        'app_icons',
         'subtitle_lines',
         'subtitle_units',
         'subtitle_view',

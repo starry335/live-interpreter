@@ -231,3 +231,30 @@ class SubtitleColorParityContractTests(unittest.TestCase):
         self.assertIn('["underpaint", "accent", "foreground"]', source)
         self.assertIn("2 * (theme + rim) * factor", source)
         self.assertIn("2 * theme * factor", source)
+
+    def test_windows_alpha_supports_freemove_rounded_plates_history_fade_and_waiting_text(self):
+        source = (pathlib.Path(__file__).resolve().parent
+                  / "alpha_subtitle_window.py").read_text(encoding="utf-8")
+        for needle in (
+            "SetThreadDpiAwarenessContext",
+            "recover_if_offscreen",
+            "GetAsyncKeyState",
+            "GdipAddPathArc",
+            "GdipSetImageAttributesColorMatrix",
+            "等待声音",
+        ):
+            self.assertIn(needle, source, needle)
+
+    def test_windows_spec_bundles_app_icons_and_ui_exposes_per_preset_colors_without_edge_tab(self):
+        root = pathlib.Path(__file__).resolve().parent
+        win_spec = (root / "LiveInterpreterBackend.spec").read_text(encoding="utf-8")
+        self.assertIn("'app_icons'", win_spec)
+        appearance_tsx = (root / "desktop/src/components/AppearanceView.tsx").read_text(encoding="utf-8")
+        for needle in ("重置颜色", "history_transparency", "preset_colors", "history_ink"):
+            self.assertIn(needle, appearance_tsx, needle)
+        self.assertNotIn("桌面透明悬浮窗", appearance_tsx)
+        self.assertNotIn("启用桌面透明字幕窗", appearance_tsx)
+        audio_tsx = (root / "desktop/src/components/AudioEngineView.tsx").read_text(encoding="utf-8")
+        self.assertNotIn("audioSources.browser", audio_tsx)
+        picker_tsx = (root / "desktop/src/components/AppPickerModal.tsx").read_text(encoding="utf-8")
+        self.assertIn("app.icon", picker_tsx)

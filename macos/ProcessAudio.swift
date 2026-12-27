@@ -714,6 +714,60 @@ private func runTapCapture(tapDescription: CATapDescription, parentPID: pid_t, d
     return 0
 }
 
+private func pngDataURI(for image: NSImage, size: Int = 32) -> String? {
+    guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: size,
+        pixelsHigh: size,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    ) else {
+        return nil
+    }
+    rep.size = NSSize(width: size, height: size)
+    NSGraphicsContext.saveGraphicsState()
+    if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+        NSGraphicsContext.current = ctx
+        ctx.imageInterpolation = .high
+        image.draw(
+            in: NSRect(x: 0, y: 0, width: size, height: size),
+            from: .zero,
+            operation: .copy,
+            fraction: 1.0
+        )
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    guard let png = rep.representation(using: .png, properties: [:]) else {
+        return nil
+    }
+    return "data:image/png;base64," + png.base64EncodedString()
+}
+
+private func dumpIcons(pidListSpec: String) -> Int32 {
+    let pids = pidListSpec.split(separator: ",").compactMap { pid_t($0.trimmingCharacters(in: .whitespaces)) }
+    let ws = NSWorkspace.shared
+    for pid in pids {
+        var icon: NSImage? = NSRunningApplication(processIdentifier: pid)?.icon
+        if icon == nil {
+            let execPath = processExecutablePath(pid: pid)
+            if let bundle = appBundleRoot(fromExecutablePath: execPath) {
+                icon = ws.icon(forFile: bundle)
+            } else if !execPath.isEmpty {
+                icon = ws.icon(forFile: execPath)
+            }
+        }
+        if let img = icon, let uri = pngDataURI(for: img, size: 32) {
+            print("\(pid)\t\(uri)")
+        }
+    }
+    return 0
+}
+
 // MARK: - Main entry point
 
 signal(SIGINT, handleSignal)
@@ -724,6 +778,10 @@ let args = Array(CommandLine.arguments.dropFirst())
 
 if args.first == "--list" {
     exit(listApplications())
+}
+
+if args.first == "--icons", args.count >= 2 {
+    exit(dumpIcons(pidListSpec: args[1]))
 }
 
 if args.first == "--system" {

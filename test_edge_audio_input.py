@@ -73,12 +73,18 @@ class EdgeAudioInputTest(unittest.TestCase):
         self.assertIn("rim-layer", page)
         self.assertIn("accent-layer", page)
         self.assertIn("fill-layer", page)
+        self.assertIn("line-bg-layer", page)
+        self.assertIn("line-ink-stack", page)
+        self.assertIn("--li-history-opacity", page)
+        self.assertIn("data.units", page)
         self.assertIn("2 * (themeW + rimW)", page)
         self.assertIn("2 * themeW", page)
         self.assertNotIn("translation.style.background=''", page)
         with urllib.request.urlopen(self.base_url + "/overlay-state") as response:
             data = json.load(response)
         self.assertEqual(data["text"], "你好")
+        self.assertEqual(data["units"], ["你好"])
+        self.assertEqual(data["history_transparency"], 0)
         self.assertEqual(data["source"], "")
         self.assertEqual(data["font_size"], 32)
         self.assertEqual(data["color"], "#FFFFFF")
@@ -144,16 +150,21 @@ class EdgeAudioInputTest(unittest.TestCase):
                             self.assertAlmostEqual(payload["accent_stroke_width"], round(2 * theme_w, 2), places=2)
                             self.assertAlmostEqual(payload["outer_stroke_width"], round(2 * (theme_w + rim_w), 2), places=2)
 
-                # Switch live to gradient and verify accent turns off.
+                # Switch live to gradient with custom history_ink and history_transparency.
                 subtitle_appearance.save(app_path, {
                     "overlay_color": "#EE5577",
                     "overlay_style": "gradient",
                     "overlay_font_size": 42,
+                    "history_ink": "#88CCFF",
+                    "history_transparency": 65,
                     "caption_opacity": 0,
                 })
                 with urllib.request.urlopen(base + "/overlay-state") as resp:
                     ov_grad = json.load(resp)
                 self.assertTrue(ov_grad["gradient"])
+                self.assertFalse(ov_grad["history_gradient"])
+                self.assertEqual(ov_grad["history_color"], "#88CCFF")
+                self.assertEqual(ov_grad["history_transparency"], 65)
                 self.assertFalse(ov_grad["has_accent"])
                 self.assertEqual(ov_grad["stroke"], "#08080C")
                 self.assertEqual(ov_grad["accent_stroke_width"], 0.0)

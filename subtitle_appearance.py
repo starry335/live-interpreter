@@ -18,6 +18,8 @@ ENV_PATH = "LIVEINTERPRETER_SUBTITLE_APPEARANCE"
 FILENAME = "subtitle-appearance.json"
 
 DEFAULTS: Dict[str, object] = {
+    "active_preset": "",
+    "preset_colors": {},
     "caption_background": "#1A1A1E",
     "caption_align": "center",
     "caption_opacity": 78,
@@ -26,6 +28,8 @@ DEFAULTS: Dict[str, object] = {
     "caption_corners": "round",
     "caption_presentation": "card",
     "caption_ink": "",
+    "history_ink": "",
+    "history_transparency": 0,
     "outline_color": "",
     "outline_percent": 100,
     "overlay_font_size": 15,
@@ -34,7 +38,24 @@ DEFAULTS: Dict[str, object] = {
     "overlay_color": "",
     "overlay_style": "",
     "overlay_font": "",
+    "overlay_geometry": "",
 }
+
+COLOR_FIELDS: Tuple[str, ...] = (
+    "caption_ink",
+    "history_ink",
+    "outline_color",
+    "caption_background",
+)
+PRESET_IDS: Tuple[str, ...] = (
+    "default",
+    "arale",
+    "miyako",
+    "nonoka",
+    "yuno",
+    "ritsu",
+    "gradient",
+)
 
 _HEX = set("0123456789abcdefABCDEF")
 
@@ -44,6 +65,15 @@ def _hex(value: object) -> str:
     if len(text) == 7 and text.startswith("#") and all(ch in _HEX for ch in text[1:]):
         return text
     return ""
+
+
+def colors_of(data: Optional[Dict[str, object]]) -> Dict[str, str]:
+    """Extract the four per-preset colour fields with safe defaults."""
+    source = data if isinstance(data, dict) else {}
+    return {
+        key: _hex(source.get(key)) or str(DEFAULTS[key])
+        for key in COLOR_FIELDS
+    }
 
 
 def _number(value: object, low: float, high: float, default: float) -> float:
@@ -58,7 +88,7 @@ def _number(value: object, low: float, high: float, default: float) -> float:
 
 def normalize(data: Optional[Dict[str, object]]) -> Dict[str, object]:
     source = data if isinstance(data, dict) else {}
-    result = dict(DEFAULTS)
+    result = {**DEFAULTS, "preset_colors": {}}
     background = _hex(source.get("caption_background"))
     if background:
         result["caption_background"] = background
@@ -71,6 +101,9 @@ def normalize(data: Optional[Dict[str, object]]) -> Dict[str, object]:
     ink = _hex(source.get("caption_ink"))
     if ink:
         result["caption_ink"] = ink
+    history_ink = _hex(source.get("history_ink"))
+    if history_ink:
+        result["history_ink"] = history_ink
     outline = _hex(source.get("outline_color"))
     if outline:
         result["outline_color"] = outline
@@ -94,12 +127,17 @@ def normalize(data: Optional[Dict[str, object]]) -> Dict[str, object]:
     font = str(source.get("overlay_font") or "").strip()
     if font:
         result["overlay_font"] = font
+    geom = str(source.get("overlay_geometry") or "").strip()
+    if geom:
+        result["overlay_geometry"] = geom
     result["caption_opacity"] = int(round(_number(
         source.get("caption_opacity"), 0, 100, float(DEFAULTS["caption_opacity"]))))
     result["caption_spacing"] = int(round(_number(
         source.get("caption_spacing"), -4, 20, float(DEFAULTS["caption_spacing"]))))
     result["caption_width"] = int(round(_number(
         source.get("caption_width"), 50, 180, float(DEFAULTS["caption_width"]))))
+    result["history_transparency"] = int(round(_number(
+        source.get("history_transparency"), 0, 100, float(DEFAULTS["history_transparency"]))))
     result["outline_percent"] = int(round(_number(
         source.get("outline_percent"), 0, 250, float(DEFAULTS["outline_percent"]))))
     result["overlay_font_size"] = int(round(_number(
@@ -107,6 +145,17 @@ def normalize(data: Optional[Dict[str, object]]) -> Dict[str, object]:
     result["overlay_hold_seconds"] = int(round(_number(
         source.get("overlay_hold_seconds"), 2, 30, float(DEFAULTS["overlay_hold_seconds"]))))
     result["overlay_show_source"] = bool(source.get("overlay_show_source", False))
+
+    active = str(source.get("active_preset") or "").strip()
+    if active in PRESET_IDS:
+        result["active_preset"] = active
+    raw_profiles = source.get("preset_colors")
+    profiles: Dict[str, Dict[str, str]] = {}
+    if isinstance(raw_profiles, dict):
+        for key, bank in raw_profiles.items():
+            if key in PRESET_IDS and isinstance(bank, dict):
+                profiles[key] = colors_of(bank)
+    result["preset_colors"] = profiles
     return result
 
 
@@ -117,11 +166,11 @@ def path_from_env() -> Optional[Path]:
 
 def load(path: Optional[Path]) -> Dict[str, object]:
     if path is None:
-        return dict(DEFAULTS)
+        return normalize(None)
     try:
         return normalize(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError):
-        return dict(DEFAULTS)
+        return normalize(None)
 
 
 class LiveAppearance:

@@ -1,6 +1,13 @@
 import type { CSSProperties } from "react";
 import { Palette, RotateCcw, Type } from "lucide-react";
-import type { AppMeta, AppSettings, SubtitleAppearance } from "../types";
+import type { AppMeta, AppSettings, PresetColorBank, SubtitleAppearance } from "../types";
+
+const DEFAULT_COLOR_BANK: PresetColorBank = {
+  caption_ink: "",
+  history_ink: "",
+  outline_color: "",
+  caption_background: "#1A1A1E",
+};
 
 interface AppearanceViewProps {
   meta: AppMeta;
@@ -41,6 +48,7 @@ interface OutlinedPreviewLineProps {
   outlineFactor: number;
   lineBgColor: string;
   lineRadius: number;
+  inkOpacity?: number;
 }
 
 function OutlinedPreviewLine({
@@ -55,6 +63,7 @@ function OutlinedPreviewLine({
   outlineFactor,
   lineBgColor,
   lineRadius,
+  inkOpacity = 1,
 }: OutlinedPreviewLineProps) {
   const themeW = Math.max(1.0, fontSize * 0.0526);
   const rimW = Math.max(0.5, fontSize * 0.0263);
@@ -66,7 +75,7 @@ function OutlinedPreviewLine({
   const sharedInkStyle: CSSProperties = hasLineBg
     ? {
         borderRadius: `${lineRadius}px`,
-        padding: "1px 8px",
+        padding: "2px 10px",
         WebkitBoxDecorationBreak: "clone",
         boxDecorationBreak: "clone",
       }
@@ -77,33 +86,14 @@ function OutlinedPreviewLine({
       className={`grid leading-snug ${isCurrent ? "font-bold" : "font-normal"}`}
       style={{ fontSize: `${fontSize}px` }}
     >
-      {/* Layer 1: Outer dark rim + drop shadow (and per-line pill background in 'lines' mode) */}
-      <div aria-hidden="true" style={{ gridArea: "1 / 1", minWidth: 0 }}>
-        <span
-          style={{
-            ...sharedInkStyle,
-            backgroundColor: lineBgColor,
-            color: "transparent",
-            WebkitTextStroke:
-              outerStrokePx > 0
-                ? `${outerStrokePx.toFixed(2)}px ${outerRimColor}`
-                : "0px transparent",
-            textShadow: "2px 3px 0 rgba(0, 0, 0, 0.33)",
-          }}
-        >
-          {text}
-        </span>
-      </div>
-
-      {/* Layer 2: Member colour outline for normal presets (律 / 藤都子 / 由乃) */}
-      {showAccent && (
+      {/* Independent per-line background plate (unaffected by history text opacity) */}
+      {hasLineBg && (
         <div aria-hidden="true" style={{ gridArea: "1 / 1", minWidth: 0 }}>
           <span
             style={{
               ...sharedInkStyle,
-              backgroundColor: "transparent",
+              backgroundColor: lineBgColor,
               color: "transparent",
-              WebkitTextStroke: `${accentStrokePx.toFixed(2)}px ${accentColor}`,
             }}
           >
             {text}
@@ -111,25 +101,66 @@ function OutlinedPreviewLine({
         </div>
       )}
 
-      {/* Layer 3: Crisp glyph fill (white, light member colour, custom ink, or 4-stop gradient) */}
-      <div style={{ gridArea: "1 / 1", minWidth: 0 }}>
-        <span style={{ ...sharedInkStyle, backgroundColor: "transparent" }}>
+      {/* 3-layer ink stack (outer dark rim -> optional member outline -> crisp fill) */}
+      <div
+        style={{
+          gridArea: "1 / 1",
+          display: "grid",
+          minWidth: 0,
+          opacity: inkOpacity,
+        }}
+      >
+        <div aria-hidden="true" style={{ gridArea: "1 / 1", minWidth: 0 }}>
           <span
-            className={
-              isGradient
-                ? isCurrent
-                  ? "mewtype-gradient-text"
-                  : "mewtype-gradient-text-history"
-                : undefined
-            }
             style={{
-              WebkitTextStroke: "0px transparent",
-              color: isGradient ? "transparent" : fillColor,
+              ...sharedInkStyle,
+              backgroundColor: "transparent",
+              color: "transparent",
+              WebkitTextStroke:
+                outerStrokePx > 0
+                  ? `${outerStrokePx.toFixed(2)}px ${outerRimColor}`
+                  : "0px transparent",
+              textShadow: "2px 3px 0 rgba(0, 0, 0, 0.33)",
             }}
           >
             {text}
           </span>
-        </span>
+        </div>
+
+        {showAccent && (
+          <div aria-hidden="true" style={{ gridArea: "1 / 1", minWidth: 0 }}>
+            <span
+              style={{
+                ...sharedInkStyle,
+                backgroundColor: "transparent",
+                color: "transparent",
+                WebkitTextStroke: `${accentStrokePx.toFixed(2)}px ${accentColor}`,
+              }}
+            >
+              {text}
+            </span>
+          </div>
+        )}
+
+        <div style={{ gridArea: "1 / 1", minWidth: 0 }}>
+          <span style={{ ...sharedInkStyle, backgroundColor: "transparent" }}>
+            <span
+              className={
+                isGradient
+                  ? isCurrent
+                    ? "mewtype-gradient-text"
+                    : "mewtype-gradient-text-history"
+                  : undefined
+              }
+              style={{
+                WebkitTextStroke: "0px transparent",
+                color: isGradient ? "transparent" : fillColor,
+              }}
+            >
+              {text}
+            </span>
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -145,7 +176,30 @@ export function AppearanceView({
 }: AppearanceViewProps) {
   const presets = meta.color_presets;
   const selectedPreset =
-    presets.find((p) => p.label === settings.overlay_color) || presets[0];
+    presets.find((p) => p.id === appearance.active_preset) ||
+    presets.find((p) => p.label === settings.overlay_color) ||
+    presets[0];
+
+  const presetColors = appearance.preset_colors || {};
+
+  const applyPresetBank = (presetId: string, bank: PresetColorBank) => {
+    onPatchAppearance({
+      ...bank,
+      active_preset: presetId,
+      preset_colors: { ...presetColors, [presetId]: bank },
+    });
+  };
+
+  const patchPresetColor = (field: keyof PresetColorBank, value: string) => {
+    const currentBank: PresetColorBank = {
+      caption_ink: appearance.caption_ink || "",
+      history_ink: appearance.history_ink || "",
+      outline_color: appearance.outline_color || "",
+      caption_background: appearance.caption_background || "#1A1A1E",
+      [field]: value,
+    };
+    applyPresetBank(selectedPreset.id, currentBank);
+  };
 
   const previewFontSize = Math.min(
     30,
@@ -153,7 +207,7 @@ export function AppearanceView({
   );
   const bgOpacity = Math.max(0, Math.min(100, appearance.caption_opacity)) / 100;
   const radius = appearance.caption_corners === "square" ? 0 : 12;
-  const lineRadius = appearance.caption_corners === "square" ? 0 : 6;
+  const lineRadius = appearance.caption_corners === "square" ? 0 : 8;
   const widthScale = Math.max(0.5, Math.min(1.8, (appearance.caption_width || 100) / 100));
 
   const alignClass =
@@ -170,26 +224,42 @@ export function AppearanceView({
       : presetHex === "#FFEE55" || presetHex === "#FFBBCC"
         ? "light"
         : "normal";
-  const customInk = /^#[0-9A-F]{6}$/i.test(appearance.caption_ink || "")
-    ? appearance.caption_ink.toUpperCase()
+  const rawInk = appearance.caption_ink || "";
+  const rawHistoryInk = appearance.history_ink || "";
+  const rawOutline = appearance.outline_color || "";
+  const customInk = /^#[0-9A-F]{6}$/i.test(rawInk) ? rawInk.toUpperCase() : "";
+  const customHistoryInk = /^#[0-9A-F]{6}$/i.test(rawHistoryInk)
+    ? rawHistoryInk.toUpperCase()
     : "";
-  const customOutline = /^#[0-9A-F]{6}$/i.test(appearance.outline_color || "")
-    ? appearance.outline_color.toUpperCase()
+  const customOutline = /^#[0-9A-F]{6}$/i.test(rawOutline)
+    ? rawOutline.toUpperCase()
     : "";
-  const isGradient = Boolean(selectedPreset?.gradient) && !customInk;
-  const hasAccent = presetStyle === "normal" && !isGradient && !customOutline;
+  const isGradientCurrent = Boolean(selectedPreset?.gradient) && !customInk;
+  const isGradientHistory = Boolean(selectedPreset?.gradient) && !customHistoryInk;
+  const hasAccent = presetStyle === "normal" && !selectedPreset?.gradient && !customOutline;
   const outerRimColor = customOutline || "#08080C";
+  const displayOutlineColor = customOutline || (hasAccent ? presetHex : "#08080C");
   const outlineFactor = Math.max(
     0,
     Math.min(2.5, (appearance.outline_percent ?? 100) / 100)
   );
+  const historyTransparency = Math.max(
+    0,
+    Math.min(100, Number(appearance.history_transparency ?? 0))
+  );
+  const historyOpacity = 1 - historyTransparency / 100;
+
   const currentFill =
-    customInk || (presetStyle === "light" && !isGradient ? presetHex : "#FFFFFF");
-  const historyFill = customInk
-    ? customInk === "#22212A"
-      ? "#646070"
-      : "#D3D3E2"
-    : dimHex(currentFill, 0.62);
+    customInk || (presetStyle === "light" && !selectedPreset?.gradient ? presetHex : "#FFFFFF");
+  const historyFill = customHistoryInk
+    ? customHistoryInk
+    : customInk
+      ? customInk === "#22212A"
+        ? "#646070"
+        : dimHex(customInk, 0.62)
+      : selectedPreset?.id === "arale"
+        ? "#B8AA2E"
+        : dimHex(currentFill, presetStyle === "light" ? 0.82 : 0.62);
 
   const byLine = appearance.caption_presentation === "lines";
   const bgColor =
@@ -204,6 +274,36 @@ export function AppearanceView({
 
   const selectedFontLabel =
     settings.overlay_font || meta.font_options[0]?.label || "";
+
+  const colorRows: Array<{
+    field: "caption_ink" | "history_ink" | "outline_color";
+    label: string;
+    resolved: string;
+    isCustom: boolean;
+    isGradientPlaceholder: boolean;
+  }> = [
+    {
+      field: "caption_ink",
+      label: "当前句",
+      resolved: currentFill,
+      isCustom: Boolean(customInk),
+      isGradientPlaceholder: isGradientCurrent,
+    },
+    {
+      field: "history_ink",
+      label: "上一句及更早字幕",
+      resolved: historyFill,
+      isCustom: Boolean(customHistoryInk),
+      isGradientPlaceholder: isGradientHistory,
+    },
+    {
+      field: "outline_color",
+      label: "描边",
+      resolved: displayOutlineColor,
+      isCustom: Boolean(customOutline),
+      isGradientPlaceholder: false,
+    },
+  ];
 
   return (
     <div className="h-full overflow-y-auto p-5">
@@ -252,10 +352,11 @@ export function AppearanceView({
               outerRimColor={outerRimColor}
               accentColor={presetHex}
               hasAccent={hasAccent}
-              isGradient={isGradient}
+              isGradient={isGradientHistory}
               outlineFactor={outlineFactor}
               lineBgColor={lineBgColor}
               lineRadius={lineRadius}
+              inkOpacity={historyOpacity}
             />
 
             <OutlinedPreviewLine
@@ -266,15 +367,16 @@ export function AppearanceView({
               outerRimColor={outerRimColor}
               accentColor={presetHex}
               hasAccent={hasAccent}
-              isGradient={isGradient}
+              isGradient={isGradientCurrent}
               outlineFactor={outlineFactor}
               lineBgColor={lineBgColor}
               lineRadius={lineRadius}
+              inkOpacity={1}
             />
           </div>
         </div>
 
-        {/* Member Color Swatches */}
+        {/* Member Color Swatches + Per-Preset Color Overrides */}
         <section
           className="rounded-xl border p-4"
           style={{
@@ -286,25 +388,35 @@ export function AppearanceView({
           <div className="mb-3 flex items-center gap-2 text-[14px] font-semibold">
             <Palette className="h-4 w-4" style={{ color: "var(--accent)" }} />
             主题配色（梦限大成员色 &amp; 团色渐变）
+            <span className="text-[11.5px] font-normal" style={{ color: "var(--text-secondary)" }}>
+              每个预设独立保存文字、描边和背景色
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
             {presets.map((preset) => {
-              const selected =
-                (settings.overlay_color || presets[0]?.label) === preset.label;
+              const selected = preset.id === selectedPreset.id;
+              const savedBank = presetColors[preset.id];
+              const customized =
+                Boolean(savedBank) &&
+                (Boolean(savedBank.caption_ink) ||
+                  Boolean(savedBank.history_ink) ||
+                  Boolean(savedBank.outline_color) ||
+                  savedBank.caption_background !== "#1A1A1E");
               return (
                 <button
                   key={preset.id}
                   type="button"
                   title={`${preset.label} · ${preset.role}`}
-                  onClick={() => onPatchSettings({ overlay_color: preset.label })}
-                  className="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl px-3 py-2 transition-all"
+                  aria-pressed={selected}
+                  onClick={() => applyPresetBank(preset.id, savedBank || DEFAULT_COLOR_BANK)}
+                  className="relative flex cursor-pointer flex-col items-center gap-1.5 rounded-xl px-3 py-2 transition-all"
                   style={{
                     backgroundColor: selected ? "var(--accent-soft)" : "transparent",
                   }}
                 >
                   <span
-                    className="h-7 w-7 rounded-full transition-transform"
+                    className="relative h-7 w-7 rounded-full transition-transform"
                     style={{
                       background: preset.gradient
                         ? "linear-gradient(180deg, #FF7788 0%, #0AAAF0 100%)"
@@ -314,7 +426,15 @@ export function AppearanceView({
                         : "inset 0 0 0 1px rgba(128,128,128,0.35)",
                       transform: selected ? "scale(1.06)" : "scale(1)",
                     }}
-                  />
+                  >
+                    {customized && (
+                      <span
+                        title="此预设已自定义颜色"
+                        className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-white"
+                        style={{ backgroundColor: "var(--accent)" }}
+                      />
+                    )}
+                  </span>
                   <span
                     className="text-[11.5px]"
                     style={{
@@ -329,6 +449,87 @@ export function AppearanceView({
                 </button>
               );
             })}
+          </div>
+
+          <div
+            className="mt-4 grid grid-cols-2 gap-x-8 gap-y-3 border-t pt-3.5"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            {colorRows.map((row) => (
+              <div key={row.field} className="flex items-center gap-2.5 text-[12px]">
+                <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap">
+                  <input
+                    type="color"
+                    aria-label={`${row.label}颜色`}
+                    value={row.resolved}
+                    onChange={(e) =>
+                      patchPresetColor(row.field, e.target.value.toUpperCase())
+                    }
+                    className="h-7 w-9 cursor-pointer rounded-md border bg-transparent p-0.5"
+                    style={{ borderColor: "var(--border-strong)" }}
+                  />
+                  <span style={{ color: "var(--text-secondary)" }}>{row.label}</span>
+                </label>
+                <input
+                  key={`${selectedPreset.id}-${row.field}-${row.resolved}-${row.isGradientPlaceholder}`}
+                  aria-label={`${row.label}色值`}
+                  defaultValue={row.isGradientPlaceholder ? "" : row.resolved}
+                  placeholder="渐变"
+                  maxLength={7}
+                  spellCheck={false}
+                  onChange={(e) => {
+                    const hex = e.target.value.replace(/^#/, "");
+                    if (/^[0-9a-f]{6}$/i.test(hex)) {
+                      patchPresetColor(row.field, `#${hex.toUpperCase()}`);
+                    }
+                  }}
+                  onBlur={(e) => {
+                    e.target.value = row.isGradientPlaceholder ? "" : row.resolved;
+                  }}
+                  className="font-mono-code w-[76px] rounded-md border px-1.5 py-1 text-[11.5px] outline-none focus:border-blue-500"
+                  style={{
+                    backgroundColor: "var(--bg-input)",
+                    borderColor: "var(--border-strong)",
+                    color: "var(--text-primary)",
+                  }}
+                />
+                <button
+                  type="button"
+                  title={`${row.label}恢复当前预设默认色`}
+                  disabled={!row.isCustom}
+                  onClick={() => patchPresetColor(row.field, "")}
+                  className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-opacity enabled:hover:opacity-90 disabled:cursor-default disabled:opacity-40"
+                  style={{
+                    backgroundColor: "var(--bg-subtle)",
+                    borderColor: "var(--border-strong)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  重置颜色
+                </button>
+              </div>
+            ))}
+
+            <label className="flex items-center justify-between gap-3 text-[12px] tabular-nums">
+              <span className="whitespace-nowrap" style={{ color: "var(--text-secondary)" }}>
+                上一句透明度 ({historyTransparency}%)
+              </span>
+              <input
+                aria-label="上一句透明度"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={historyTransparency}
+                onChange={(e) =>
+                  onPatchAppearance({
+                    history_transparency: Number(e.target.value),
+                  })
+                }
+                className="native-slider w-[180px]"
+              />
+            </label>
           </div>
         </section>
 
@@ -348,29 +549,7 @@ export function AppearanceView({
 
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-x-8 gap-y-3.5">
-              {/* Overlay mode & Font */}
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
-                  字幕模式
-                </span>
-                <select
-                  value={settings.overlay_mode}
-                  onChange={(e) => onPatchSettings({ overlay_mode: e.target.value })}
-                  className="w-[220px] rounded-lg border px-2.5 py-1.5 text-[12.5px] outline-none focus:border-blue-500"
-                  style={{
-                    backgroundColor: "var(--bg-input)",
-                    borderColor: "var(--border-strong)",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  {meta.overlay_modes.map((m) => (
-                    <option key={m.value} value={m.label}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
+              {/* Font & Port */}
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
                   字体
@@ -378,7 +557,7 @@ export function AppearanceView({
                 <select
                   value={selectedFontLabel}
                   onChange={(e) => onPatchSettings({ overlay_font: e.target.value })}
-                  className="w-[200px] rounded-lg border px-2.5 py-1.5 text-[12.5px] outline-none focus:border-blue-500"
+                  className="w-[220px] rounded-lg border px-2.5 py-1.5 text-[12.5px] outline-none focus:border-blue-500"
                   style={{
                     backgroundColor: "var(--bg-input)",
                     borderColor: "var(--border-strong)",
@@ -391,6 +570,44 @@ export function AppearanceView({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
+                  窗口位置 (WxH±X±Y)
+                </span>
+                <input
+                  key={settings.overlay_geometry}
+                  type="text"
+                  title="宽×高±X±Y，左屏可用负数（回车或失焦后生效）"
+                  defaultValue={settings.overlay_geometry}
+                  onBlur={(e) => {
+                    const trimmed = e.target.value.trim();
+                    const match = /^(\d+)x(\d+)([+-]\d+)([+-]\d+)$/.exec(trimmed);
+                    if (
+                      match &&
+                      Number(match[1]) >= 480 &&
+                      Number(match[2]) >= 180 &&
+                      match.slice(1).every((part) => Math.abs(Number(part)) < 100000)
+                    ) {
+                      if (trimmed !== settings.overlay_geometry) {
+                        onPatchSettings({ overlay_geometry: trimmed });
+                      }
+                    } else {
+                      e.target.value = settings.overlay_geometry;
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  placeholder="1350x260+45+620"
+                  className="font-mono-code w-[200px] rounded-lg border px-2.5 py-1.5 text-[12px] outline-none focus:border-blue-500"
+                  style={{
+                    backgroundColor: "var(--bg-input)",
+                    borderColor: "var(--border-strong)",
+                    color: "var(--text-primary)",
+                  }}
+                />
               </div>
 
               {/* Font size & Hold seconds */}
@@ -432,8 +649,9 @@ export function AppearanceView({
 
               {/* Opacity & Outline */}
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[12.5px] tabular-nums" style={{ color: "var(--text-secondary)" }}>
+                <span className="whitespace-nowrap text-[12.5px] tabular-nums" style={{ color: "var(--text-secondary)" }}>
                   背景不透明度 ({appearance.caption_opacity}%)
+                  {bgOpacity === 0 && <span className="ml-1 text-[11px] opacity-75">· 调高可见</span>}
                 </span>
                 <input
                   type="range"
@@ -444,7 +662,7 @@ export function AppearanceView({
                   onChange={(e) =>
                     onPatchAppearance({ caption_opacity: Number(e.target.value) })
                   }
-                  className="native-slider w-[220px]"
+                  className="native-slider w-[190px]"
                 />
               </div>
 
@@ -584,41 +802,33 @@ export function AppearanceView({
                     type="color"
                     value={appearance.caption_background || "#1A1A1E"}
                     onChange={(e) =>
-                      onPatchAppearance({
-                        caption_background: e.target.value.toUpperCase(),
-                      })
+                      patchPresetColor("caption_background", e.target.value.toUpperCase())
                     }
                     className="h-7 w-9 cursor-pointer rounded-md border bg-transparent p-0.5"
                     style={{ borderColor: "var(--border-strong)" }}
-                    title="字幕背景色"
+                    title="字幕背景色（按预设保存）"
                   />
+                  <button
+                    type="button"
+                    title="恢复此预设默认背景色"
+                    disabled={(appearance.caption_background || "#1A1A1E").toUpperCase() === "#1A1A1E"}
+                    onClick={() => patchPresetColor("caption_background", "#1A1A1E")}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-opacity enabled:hover:opacity-90 disabled:cursor-default disabled:opacity-40"
+                    style={{
+                      backgroundColor: "var(--bg-subtle)",
+                      borderColor: "var(--border-strong)",
+                    }}
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    重置颜色
+                  </button>
                 </div>
               </div>
 
-              {/* Geometry & Port */}
+              {/* Port */}
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
-                  窗口位置 (WxH+X+Y)
-                </span>
-                <input
-                  type="text"
-                  value={settings.overlay_geometry}
-                  onChange={(e) =>
-                    onPatchSettings({ overlay_geometry: e.target.value })
-                  }
-                  placeholder="1350x260+45+620"
-                  className="font-mono-code w-[220px] rounded-lg border px-2.5 py-1.5 text-[12px] outline-none focus:border-blue-500"
-                  style={{
-                    backgroundColor: "var(--bg-input)",
-                    borderColor: "var(--border-strong)",
-                    color: "var(--text-primary)",
-                  }}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
-                  本地服务端口
+                  本地服务端口（OBS 浏览器源）
                 </span>
                 <input
                   type="text"
@@ -642,25 +852,13 @@ export function AppearanceView({
                 <label className="flex cursor-pointer items-center gap-2 text-[12.5px]">
                   <input
                     type="checkbox"
-                    checked={settings.overlay_enabled}
-                    onChange={(e) =>
-                      onPatchSettings({ overlay_enabled: e.target.checked })
-                    }
-                    className="h-4 w-4 rounded accent-blue-500"
-                  />
-                  启用桌面透明字幕窗
-                </label>
-
-                <label className="flex cursor-pointer items-center gap-2 text-[12.5px]">
-                  <input
-                    type="checkbox"
                     checked={settings.overlay_show_source}
                     onChange={(e) =>
                       onPatchSettings({ overlay_show_source: e.target.checked })
                     }
                     className="h-4 w-4 rounded accent-blue-500"
                   />
-                  同时显示日文原文（桌面模式）
+                  同时显示日文原文
                 </label>
               </div>
 

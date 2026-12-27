@@ -4,9 +4,63 @@ from tkinter import Tk
 import unittest
 
 import overlay_style
-from alpha_subtitle_window import AlphaSurface, make_capturable
+from alpha_subtitle_window import (
+    AlphaSurface,
+    drag_target,
+    fit_monitor,
+    make_capturable,
+    recover_if_offscreen,
+)
 
 THREE_LINES = "第一行旧字幕，中文 123\n第二行旧字幕，日本語テスト\n第三行新字幕，English OK?"
+
+
+class FreeMoveMultiMonitorTests(unittest.TestCase):
+    """Cross-platform tests for FreeMove multi-monitor drag and off-screen recovery."""
+
+    def test_fit_monitor_clamps_detached_window_into_work_area(self):
+        self.assertEqual(fit_monitor((5000, 3000, 600, 200), (0, 0, 1920, 1040)), (1320, 840, 600, 200))
+        self.assertEqual(fit_monitor((-5000, -1000, 600, 200), (-1920, 0, 0, 1040)), (-1920, 0, 600, 200))
+
+    def test_drag_target_supports_negative_secondary_monitor_coordinates(self):
+        self.assertEqual(drag_target((-1200, 500), (100, 50), (1350, 260)), (-1300, 450, 1350, 260))
+
+    def test_recover_if_offscreen_keeps_partial_and_negative_monitor_rects(self):
+        class _FakeMonitorFunc:
+            def __init__(self, visible: bool):
+                self.visible = visible
+                self.argtypes = None
+                self.restype = None
+
+            def __call__(self, _rect_ptr, flags):
+                if flags == 0:
+                    return 1 if self.visible else 0
+                return 2
+
+        class _FakeGetMonitorInfo:
+            def __init__(self):
+                self.argtypes = None
+                self.restype = None
+
+            def __call__(self, _handle, _info_ptr):
+                return 0
+
+        class _FakeUser:
+            def __init__(self, visible: bool):
+                self.MonitorFromRect = _FakeMonitorFunc(visible)
+                self.GetMonitorInfoW = _FakeGetMonitorInfo()
+
+            def GetSystemMetrics(self, idx):
+                return 1920 if idx == 0 else 1080
+
+        # Intersects a left secondary monitor (negative X) or partially off-screen -> untouched.
+        left_rect = (-1400, 600, 1350, 260)
+        self.assertEqual(recover_if_offscreen(_FakeUser(True), left_rect), left_rect)
+
+        # Completely detached from every monitor -> snapped back to nearest visible work area.
+        detached = (9000, 9000, 800, 200)
+        recovered = recover_if_offscreen(_FakeUser(False), detached)
+        self.assertEqual(recovered, (1120, 880, 800, 200))
 
 
 @unittest.skipUnless(os.name == "nt", "Native Windows alpha surface")
@@ -276,6 +330,41 @@ class AlphaSubtitleTests(unittest.TestCase):
             root.destroy()
             if surface:
                 surface.close()
+
+    def test_history_transparency_and_rounded_vs_square_backgrounds(self):
+        # 100% history_transparency hides past line text while keeping newest line visible.
+        surface = AlphaSurface(
+            680, 260, "Microsoft YaHei", 32, "#EE5577", rows=2,
+            appearance={"caption_opacity": 0, "history_transparency": 100},
+        )
+        try:
+            surface.draw("", "", units=[
+                {"key": "old", "text": "隐藏的历史字幕"},
+                {"key": "new", "text": "保留的当前字幕"},
+            ])
+            bands = self._bands(surface.pixels(), surface.width, surface.height)
+            self.assertEqual(len(bands), 1, bands)
+        finally:
+            surface.close()
+
+        # Rounded card vs square card with visible opacity must both render opaque background pixels.
+        for corners, presentation in (("round", "card"), ("square", "lines")):
+            with self.subTest(corners=corners, presentation=presentation):
+                surface = AlphaSurface(
+                    680, 260, "Microsoft YaHei", 32, "#4477CC", rows=2,
+                    appearance={
+                        "caption_opacity": 80,
+                        "caption_background": "#1A1A1E",
+                        "caption_corners": corners,
+                        "caption_presentation": presentation,
+                    },
+                )
+                try:
+                    surface.draw("第一行\n第二行", "")
+                    alpha = surface.pixels()[3::4]
+                    self.assertGreater(sum(1 for v in alpha if v > 150), 2000)
+                finally:
+                    surface.close()
 
 
 if __name__ == "__main__":

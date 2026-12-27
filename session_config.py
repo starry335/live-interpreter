@@ -56,7 +56,6 @@ EDGE_TAB_DEVICE = "__edge_tab_audio__"
 
 OVERLAY_MODE_LABELS: Tuple[Tuple[str, str], ...] = (
     ("直播透明窗口（免抠像）", "alpha"),
-    ("桌面透明悬浮窗", "desktop"),
 )
 
 MIN_END_SILENCE, MAX_END_SILENCE = 200, 6000
@@ -171,7 +170,6 @@ def schema(platform: Optional[str] = None) -> Dict[str, object]:
                      for name, entry in FEATURES.items()},
         "labels": {
             "loopback": loopback_label(platform),
-            "edge_tab": edge_tab_label(platform),
             "overlay_modes": [{"label": label, "value": value}
                               for label, value in OVERLAY_MODE_LABELS],
         },
@@ -321,9 +319,13 @@ def normalize(raw: Dict[str, object], platform: Optional[str] = None) -> Normali
         engine = fallback
 
     device = str(settings["audio_device"] or "")
-    if device == edge_tab_label(platform) and engine not in engine_pairing.CLOUD_TRANSLATING_ENGINES \
-            and engine != "gummy":
-        errors.append("Edge 标签页音频需要云端实时引擎，请选择 Qwen3.1。")
+    if device in (EDGE_TAB_LABEL_WINDOWS, EDGE_TAB_LABEL_MACOS, EDGE_TAB_DEVICE):
+        settings["audio_device"] = loopback_label(platform)
+        notes.append("已移除标签页采集，音频设备改为默认电脑声音。")
+
+    settings["overlay_mode"] = OVERLAY_MODE_LABELS[0][0]
+    settings["overlay_enabled"] = True
+    settings["visual_enabled"] = False
 
     silence = min(MAX_END_SILENCE, max(MIN_END_SILENCE,
                                        _as_int(settings["gummy_max_end_silence"], 500)))
@@ -446,8 +448,8 @@ def audio_device_argument(device: str, platform: Optional[str] = None,
         label, raw = application_device
         if device == label:
             return str(raw)
-    if device in (edge_tab_label("darwin"), edge_tab_label("win32")):
-        return EDGE_TAB_DEVICE
+    if device in (EDGE_TAB_LABEL_WINDOWS, EDGE_TAB_LABEL_MACOS, EDGE_TAB_DEVICE):
+        return LOOPBACK_DEVICE
     if device in (loopback_label("darwin"), loopback_label("win32")):
         return LOOPBACK_DEVICE
     return device
@@ -467,7 +469,7 @@ def build_backend_argv(normalized: Normalized, *,
     engine = str(settings["asr_engine"])
     gradient = str(settings["overlay_color"] or "") == overlay_style.GRADIENT_LABEL
     overlay_mode = dict(OVERLAY_MODE_LABELS).get(
-        str(settings["overlay_mode"] or ""), "desktop")
+        str(settings["overlay_mode"] or ""), "alpha")
 
     argv: List[str] = [
         "--audio-device", audio_arg,
@@ -500,8 +502,7 @@ def build_backend_argv(normalized: Normalized, *,
         "--work-dir", str(settings["work_dir"] or ""),
     ]
 
-    edge_tab_audio = audio_arg == EDGE_TAB_DEVICE
-    if (edge_tab_audio and overlay_mode != "alpha") or not bool(settings["overlay_enabled"]):
+    if not bool(settings["overlay_enabled"]):
         argv.append("--no-overlay")
     argv.append("--overlay-show-source" if settings["overlay_show_source"]
                 else "--overlay-hide-source")

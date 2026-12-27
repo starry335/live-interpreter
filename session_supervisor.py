@@ -44,6 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import app_icons
 import hotwords
 import launcher_settings
 import overlay_style
@@ -250,19 +251,60 @@ def load_plaintext_api_key(path: Optional[Path] = None) -> str:
 
 
 # -- appearance ---------------------------------------------------------------
+def _preset_by_id(preset_id: str) -> Optional[Dict[str, object]]:
+    return next((p for p in MEMBER_COLOR_PRESETS if p["id"] == preset_id), None)
+
+
+def _preset_by_label(label: str) -> Dict[str, object]:
+    return next((p for p in MEMBER_COLOR_PRESETS if p["label"] == label), MEMBER_COLOR_PRESETS[0])
+
+
+def _has_custom_colors(data: Dict[str, object]) -> bool:
+    colors = subtitle_appearance.colors_of(data)
+    return any(colors[key] != subtitle_appearance.DEFAULTS[key] for key in subtitle_appearance.COLOR_FIELDS)
+
+
 def _appearance_from_settings(settings: Dict[str, object],
                               base: Optional[Dict[str, object]] = None) -> Dict[str, object]:
-    data = dict(base or subtitle_appearance.DEFAULTS)
-    color_label = str(settings.get("overlay_color") or "")
-    if color_label == overlay_style.GRADIENT_LABEL:
+    raw_base = dict(base) if isinstance(base, dict) else {}
+    data = subtitle_appearance.normalize(raw_base or subtitle_appearance.DEFAULTS)
+    profiles = dict(data.get("preset_colors") or {})
+
+    color_label = str(settings.get("overlay_color") or "").strip()
+    if color_label:
+        preset = _preset_by_label(color_label)
+    else:
+        preset = _preset_by_id(str(data.get("active_preset") or "")) or MEMBER_COLOR_PRESETS[0]
+    preset_id = str(preset["id"])
+
+    # Upgrade path: migrate legacy top-level custom colours into the active preset bank once.
+    if not profiles and raw_base and _has_custom_colors(raw_base):
+        profiles[preset_id] = subtitle_appearance.colors_of(raw_base)
+
+    prev_preset = str(data.get("active_preset") or "")
+    if prev_preset and prev_preset != preset_id and _has_custom_colors(data):
+        profiles.setdefault(prev_preset, subtitle_appearance.colors_of(data))
+
+    if preset_id in profiles:
+        data.update(subtitle_appearance.colors_of(profiles[preset_id]))
+    elif prev_preset and prev_preset != preset_id:
+        data.update(subtitle_appearance.colors_of(None))
+
+    data["active_preset"] = preset_id
+    data["preset_colors"] = profiles
+    if bool(preset["gradient"]):
         data["overlay_color"] = "#FFFFFF"
         data["overlay_style"] = "gradient"
-    elif color_label:
-        data["overlay_color"] = overlay_style.normalize(color_label)
+    else:
+        data["overlay_color"] = str(preset["hex"])
         data["overlay_style"] = "solid"
+
     font_label = str(settings.get("overlay_font") or "")
     if font_label:
         data["overlay_font"] = overlay_style.resolve_font_for_platform(font_label)
+    geom = str(settings.get("overlay_geometry") or "").strip()
+    if geom:
+        data["overlay_geometry"] = geom
     if settings.get("overlay_font_size"):
         data["overlay_font_size"] = settings["overlay_font_size"]
     if settings.get("overlay_hold_seconds"):
@@ -652,8 +694,6 @@ def audio_sources(platform: Optional[str]) -> Dict[str, object]:
     out: Dict[str, object] = {
         "loopback": {"label": session_config.loopback_label(resolved_platform),
                      "value": session_config.LOOPBACK_DEVICE},
-        "browser": {"label": session_config.edge_tab_label(resolved_platform),
-                    "value": session_config.EDGE_TAB_DEVICE},
         "devices": _list_ffmpeg_audio_devices(resolved_platform),
         "apps": [],
     }
@@ -704,6 +744,10 @@ def audio_sources(platform: Optional[str]) -> Dict[str, object]:
             "playing": ("🔊" in title) or ("正在播放" in title),
         })
     apps.sort(key=lambda item: (not bool(item["playing"]), str(item["name"]).lower()))
+    try:
+        app_icons.populate_app_icons(apps, helper_path=helper)
+    except Exception:
+        pass
     out["apps"] = apps
     return out
 
@@ -914,7 +958,7 @@ class Supervisor:
             self.settings = self._save(normalized.settings)
             if any(k in patch for k in (
                 "overlay_color", "overlay_font", "overlay_font_size",
-                "overlay_hold_seconds", "overlay_show_source",
+                "overlay_hold_seconds", "overlay_show_source", "overlay_geometry",
             )):
                 self.appearance = save_appearance(
                     _appearance_from_settings(self.settings, self.appearance),
@@ -933,14 +977,45 @@ class Supervisor:
         with self._lock:
             merged = dict(self.appearance)
             merged.update(patch)
-            self.appearance = save_appearance(merged, self._appearance_file)
             settings_patch: Dict[str, object] = {}
+
+            if "active_preset" in patch:
+                preset_id = str(patch.get("active_preset") or "").strip()
+                preset = _preset_by_id(preset_id)
+                if preset is None:
+                    raise SupervisorError("未知的字幕配色预设")
+                merged["active_preset"] = preset_id
+                if bool(preset["gradient"]):
+                    merged["overlay_color"] = "#FFFFFF"
+                    merged["overlay_style"] = "gradient"
+                else:
+                    merged["overlay_color"] = str(preset["hex"])
+                    merged["overlay_style"] = "solid"
+                settings_patch["overlay_color"] = str(preset["label"])
+                profiles = dict(merged.get("preset_colors") or {})
+                if not any(k in patch for k in subtitle_appearance.COLOR_FIELDS):
+                    merged.update(subtitle_appearance.colors_of(profiles.get(preset_id)))
+            elif any(k in patch for k in subtitle_appearance.COLOR_FIELDS):
+                preset_id = str(merged.get("active_preset") or "")
+                if not preset_id:
+                    preset_id = str(_preset_by_label(str(self.settings.get("overlay_color") or ""))["id"])
+                    merged["active_preset"] = preset_id
+
+            active_id = str(merged.get("active_preset") or "")
+            if active_id in subtitle_appearance.PRESET_IDS:
+                profiles = dict(merged.get("preset_colors") or {})
+                profiles[active_id] = subtitle_appearance.colors_of(merged)
+                merged["preset_colors"] = profiles
+
+            self.appearance = save_appearance(merged, self._appearance_file)
             if "overlay_font_size" in patch:
                 settings_patch["overlay_font_size"] = str(self.appearance["overlay_font_size"])
             if "overlay_hold_seconds" in patch:
                 settings_patch["overlay_hold_seconds"] = str(self.appearance["overlay_hold_seconds"])
             if "overlay_show_source" in patch:
                 settings_patch["overlay_show_source"] = bool(self.appearance["overlay_show_source"])
+            if "overlay_geometry" in patch and str(self.appearance.get("overlay_geometry") or "").strip():
+                settings_patch["overlay_geometry"] = str(self.appearance["overlay_geometry"])
             if settings_patch:
                 merged_settings = dict(self.settings)
                 merged_settings.update(settings_patch)
@@ -956,15 +1031,21 @@ class Supervisor:
             if resolved_platform == "darwin"
             else overlay_style.OVERLAY_FONT_OPTIONS[0][0]
         )
+        default_geom = str(session_config.SETTINGS["overlay_geometry"].default)
         default_app = dict(subtitle_appearance.DEFAULTS)
         default_app.update({
+            "active_preset": "default",
+            "preset_colors": {},
             "caption_opacity": 0,
+            "history_ink": "",
+            "history_transparency": 0,
             "overlay_font_size": 32,
             "overlay_hold_seconds": 8,
             "overlay_show_source": False,
             "overlay_color": "#FFFFFF",
             "overlay_style": "solid",
             "overlay_font": overlay_style.resolve_font_for_platform(default_font),
+            "overlay_geometry": default_geom,
         })
         with self._lock:
             self.appearance = save_appearance(default_app, self._appearance_file)
@@ -974,7 +1055,7 @@ class Supervisor:
                 "overlay_font": default_font,
                 "overlay_font_size": "32",
                 "overlay_hold_seconds": "8",
-                "overlay_geometry": str(session_config.SETTINGS["overlay_geometry"].default),
+                "overlay_geometry": default_geom,
                 "overlay_show_source": False,
             })
             normalized = session_config.normalize(merged_settings, self.platform)
@@ -1091,7 +1172,7 @@ class Supervisor:
             raise SupervisorError("请先选择音频设备。")
         resolved_platform = self.platform or sys.platform
         if device in (session_config.edge_tab_label("darwin"), session_config.edge_tab_label("win32")):
-            summary = "浏览器标签页模式需通过 Chrome/Edge 扩展注入音频，无法直接本机探测。"
+            summary = "已移除标签页采集，请选择默认电脑声音或单个应用音频。"
             return {"ok": False, "active": None, "summary": summary, "output": summary}
         merged = dict(self.settings)
         merged["audio_device"] = device

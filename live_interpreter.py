@@ -1146,19 +1146,32 @@ def make_handler(
                     default_opacity=0,
                 )
                 snapshot = state.snapshot()
+                now = float(snapshot["monotonic_now"])
                 text, source = compose_live_subtitles(
                     snapshot["events"], getattr(overlay_args, "overlay_live_events", 3),
                     getattr(overlay_args, "overlay_live_max_events", 6),
                     int(resolved["hold_seconds"]),
-                    getattr(overlay_args, "overlay_live_max_chars", 360), now=float(snapshot["monotonic_now"]),
+                    getattr(overlay_args, "overlay_live_max_chars", 360), now=now,
                 )
+                allow_source = str(getattr(overlay_args, "translation_engine", "qwen") or "qwen") == "none"
+                unit_rows = max(1, int(getattr(overlay_args, "overlay_rows", 4)))
+                unit_objs = compose_live_units(
+                    snapshot["events"], unit_rows, int(resolved["hold_seconds"]),
+                    getattr(overlay_args, "overlay_live_max_chars", 360), now=now,
+                    merge_short_chars=int(getattr(overlay_args, "overlay_merge_short_chars", 4)),
+                    pending_dots=False, allow_source=allow_source,
+                )
+                units = [str(u.get("text") or "") for u in unit_objs if str(u.get("text") or "").strip()]
                 body = json.dumps({
                     "text": text,
+                    "units": units,
                     "source": source if bool(resolved["show_source"]) else "",
                     "font": resolved["font"],
                     "font_size": resolved["font_size"],
                     "color": resolved["color"],
                     "history_color": resolved["history_color"],
+                    "history_gradient": resolved["history_gradient"],
+                    "history_transparency": resolved["history_transparency"],
                     "stroke": resolved["stroke"],
                     "outer_rim": resolved["outer_rim"],
                     "style": resolved["style"],
@@ -1211,7 +1224,7 @@ def make_handler(
             self.wfile.write(body)
 
         def do_POST(self) -> None:  # noqa: N802
-            if self.headers.get("X-Live-Interpreter") != "edge-extension":
+            if self.headers.get("X-Live-Interpreter") not in {"edge-extension", "session-supervisor"}:
                 self.respond(403)
                 return
             if self.path == "/audio/start":
@@ -1273,13 +1286,15 @@ TRANSPARENT_OVERLAY_PAGE = r"""<!doctype html>
 <style>
 html,body { margin:0; width:100%; height:100%; overflow:hidden; background:transparent !important; }
 body { color:#FFFFFF; font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Hiragino Sans GB","Segoe UI",sans-serif; }
-main { position:absolute; left:20px; right:20px; bottom:20px; box-sizing:border-box; }
-.subtitles { box-sizing:border-box; text-align:var(--li-align,center); padding:4px 8px; border-radius:var(--li-radius,12px); }
+main { position:absolute; left:16px; right:16px; bottom:16px; box-sizing:border-box; text-align:var(--li-align,center); }
+.subtitles { display:inline-block; vertical-align:bottom; max-width:100%; box-sizing:border-box;
+  text-align:var(--li-align,center); padding:4px 8px; border-radius:var(--li-radius,12px); }
+.subtitles:not(.has-text) { display:none; }
 .subtitles.has-text.has-bg { background-color:var(--li-bg,transparent); padding:10px 18px; }
 .subtitles.by-line.has-text.has-bg { background-color:transparent; padding:4px 8px; }
 .caption-content { font-family:var(--li-font,"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif);
   width:var(--li-layout-width,100%); margin-left:var(--li-layout-left,0%);
-  transform:scaleX(var(--li-scale,1)); transform-origin:center;
+  transform:scaleX(var(--li-scale,1)); transform-origin:var(--li-origin,center);
   letter-spacing:var(--li-spacing,0px); }
 #source { font-size:var(--li-source-size,20px); color:var(--li-source-color,#D0D0D0); line-height:1.38;
   margin-bottom:10px; white-space:pre-wrap; overflow-wrap:anywhere;
@@ -1289,6 +1304,9 @@ main { position:absolute; left:20px; right:20px; bottom:20px; box-sizing:border-
 .line { display:grid; color:var(--li-history,#9E9E9E); font-size:var(--li-font-size,32px);
   font-weight:400; line-height:1.38; white-space:pre-wrap; overflow-wrap:anywhere; }
 .line.current { color:var(--li-color,#FFFFFF); font-weight:700; }
+.line-bg-layer, .line-ink-stack { grid-area:1 / 1; min-width:0; }
+.line-ink-stack { display:grid; }
+.line:not(.current) .line-ink-stack { opacity:var(--li-history-opacity,1); }
 .paint-layer { grid-area:1 / 1; min-width:0; }
 /* 3-layer stack (outer dark rim -> optional member outline -> crisp fill) matches
    native Windows GDI+ and macOS CoreGraphics without depending on paint-order. */
@@ -1296,27 +1314,39 @@ main { position:absolute; left:20px; right:20px; bottom:20px; box-sizing:border-
   text-shadow:var(--li-shadow,2px 3px 0 rgba(0,0,0,.33)); }
 .paint-layer.accent-layer .ink { color:transparent; -webkit-text-stroke:var(--li-accent,0px transparent); }
 .paint-layer.fill-layer .ink { -webkit-text-stroke:0 transparent; }
-.subtitles.by-line.has-bg .paint-layer .ink { border-radius:var(--li-line-radius,6px); padding:1px 8px;
+.subtitles.by-line.has-bg .line-bg-layer .ink,
+.subtitles.by-line.has-bg .paint-layer .ink { border-radius:var(--li-line-radius,8px); padding:2px 10px;
   -webkit-box-decoration-break:clone; box-decoration-break:clone; }
-.subtitles.by-line.has-bg .rim-layer .ink { background:var(--li-bg,transparent); }
-.subtitles.by-line.has-bg .accent-layer .ink,
-.subtitles.by-line.has-bg .fill-layer .ink { background:transparent; }
-.subtitles.square, .subtitles.square .paint-layer .ink { border-radius:0; }
-.subtitles.gradient .line.current .fill-layer .glyph {
+.subtitles.by-line.has-bg .line-bg-layer .ink { background:var(--li-bg,transparent); color:transparent; }
+.subtitles.by-line.has-bg .paint-layer .ink { background:transparent; }
+.subtitles.square, .subtitles.square .line-bg-layer .ink, .subtitles.square .paint-layer .ink { border-radius:0; }
+.line.current.use-gradient .fill-layer .glyph {
   background:linear-gradient(180deg,#FF7788 0%,#FF7788 30%,#BB7DA3 50%,#0AAAF0 100%);
   -webkit-background-clip:text; background-clip:text; color:transparent;
   -webkit-box-decoration-break:clone; box-decoration-break:clone; }
-.subtitles.gradient .line:not(.current) .fill-layer .glyph {
+.line:not(.current).use-gradient .fill-layer .glyph {
   background:linear-gradient(180deg,#9E4A54 0%,#9E4A54 30%,#744D65 50%,#066995 100%);
   -webkit-background-clip:text; background-clip:text; color:transparent;
   -webkit-box-decoration-break:clone; box-decoration-break:clone; }
-</style></head><body><main><div class="subtitles" id="subtitles"><div class="caption-content" id="content"><div id="source"></div><div id="translation"></div></div></div></main>
+</style></head><body><main id="stage"><div class="subtitles" id="subtitles"><div class="caption-content" id="content"><div id="source"></div><div id="translation"></div></div></div></main>
 <script>
-const subtitles=document.getElementById('subtitles'), translation=document.getElementById('translation'), source=document.getElementById('source');
-let lastRenderKey='';
-function buildLine(text, isCurrent, useAccent) {
+const stage=document.getElementById('stage'), subtitles=document.getElementById('subtitles'), translation=document.getElementById('translation'), source=document.getElementById('source');
+let lastFrame='';
+function buildLine(text, isCurrent, useAccent, useGradient, separateBg) {
   const line=document.createElement('div');
-  line.className=isCurrent?'line current':'line';
+  line.className=(isCurrent?'line current':'line')+(useGradient?' use-gradient':'');
+  if (separateBg) {
+    const bgLayer=document.createElement('div');
+    bgLayer.className='line-bg-layer';
+    bgLayer.setAttribute('aria-hidden','true');
+    const bgInk=document.createElement('span');
+    bgInk.className='ink';
+    bgInk.textContent=text;
+    bgLayer.appendChild(bgInk);
+    line.appendChild(bgLayer);
+  }
+  const stack=document.createElement('div');
+  stack.className='line-ink-stack';
   const roles=useAccent?['rim-layer','accent-layer','fill-layer']:['rim-layer','fill-layer'];
   for (const role of roles) {
     const layer=document.createElement('div');
@@ -1333,86 +1363,94 @@ function buildLine(text, isCurrent, useAccent) {
       ink.textContent=text;
     }
     layer.appendChild(ink);
-    line.appendChild(layer);
+    stack.appendChild(layer);
   }
+  line.appendChild(stack);
   return line;
 }
 async function refresh() {
   try {
     const response=await fetch('/overlay-state',{cache:'no-store'});
     if (!response.ok) throw new Error('disconnected');
-    const data=await response.json();
+    const frame=await response.text();
+    if (frame === lastFrame) return;
+    lastFrame=frame;
+    const data=JSON.parse(frame);
     const a=data.appearance || {};
     const fontSize=Math.max(15, Number(data.font_size || a.overlay_font_size || 32));
     const factor=Math.max(0, Math.min(2.5, Number(a.outline_percent ?? 100) / 100));
     const themeW=Math.max(1, fontSize * 0.0526);
     const rimW=Math.max(0.5, fontSize * 0.0263);
-    const gradient=Boolean(data.gradient) && !a.caption_ink;
+    const gradientCurrent=Boolean(data.gradient) && !a.caption_ink;
+    const gradientHistory=typeof data.history_gradient==='boolean' ? data.history_gradient : (Boolean(data.gradient) && !a.history_ink);
     const customOutline=Boolean(data.custom_outline || a.outline_color);
-    const hasAccent=typeof data.has_accent==='boolean' ? data.has_accent : (data.style==='normal' && !gradient && !customOutline);
+    const hasAccent=typeof data.has_accent==='boolean' ? data.has_accent : (data.style==='normal' && !data.gradient && !customOutline);
     const outerRim=data.outer_rim || (customOutline ? (a.outline_color || data.stroke) : '#08080C') || '#08080C';
     const accentColor=data.stroke || a.overlay_color || outerRim;
     const outerStrokePx=typeof data.outer_stroke_width==='number' ? data.outer_stroke_width : (2 * (themeW + rimW) * factor);
     const accentStrokePx=typeof data.accent_stroke_width==='number' ? data.accent_stroke_width : (hasAccent ? 2 * themeW * factor : 0);
     const fillColor=a.caption_ink || data.color || '#FFFFFF';
-    const historyColor=data.history_color || (a.caption_ink ? (a.caption_ink.toUpperCase()==='#22212A'?'#646070':'#D3D3E2') : '#9E9E9E');
+    const historyColor=a.history_ink || data.history_color || '#9E9E9E';
+    const historyOpacity=Math.max(0, Math.min(1, 1 - Number(data.history_transparency ?? a.history_transparency ?? 0) / 100));
     const bgHex=/^#[0-9a-f]{6}$/i.test(a.caption_background||'') ? a.caption_background : '#1A1A1E';
     const opacity=Math.max(0, Math.min(100, Number(a.caption_opacity ?? 0)));
     const bgRgba=opacity>0 ? (bgHex + Math.round(opacity * 2.55).toString(16).padStart(2,'0')) : 'transparent';
     const align=a.caption_align || 'center';
     const corners=a.caption_corners==='square' ? 'square' : 'round';
     const presentation=a.caption_presentation==='lines' ? 'lines' : 'card';
+    const separateBg=opacity > 0 && presentation === 'lines';
     const scale=Math.max(0.5, Math.min(1.8, (Number(a.caption_width) || 100) / 100));
     const spacing=(Number(a.caption_spacing) || 0) / scale;
     const fontName=data.font || a.overlay_font || a.font || '';
-    const rawText=data.text || '';
+    const rawUnits=Array.isArray(data.units) && data.units.length ? data.units.filter(Boolean) : (data.text || '').split(/\r?\n/).filter(Boolean);
     const rawSource=data.source || '';
     const useAccent=hasAccent && accentStrokePx > 0;
-    const renderKey=JSON.stringify([rawText, rawSource, fontSize, fontName, fillColor, historyColor, outerRim, accentColor,
-      outerStrokePx, accentStrokePx, gradient, useAccent, bgRgba, opacity, align, corners, presentation, scale, spacing]);
-    if (renderKey !== lastRenderKey) {
-      lastRenderKey=renderKey;
-      subtitles.style.setProperty('--li-font-size', fontSize+'px');
-      subtitles.style.setProperty('--li-source-size', Math.max(13, Math.round(fontSize*0.65))+'px');
-      subtitles.style.setProperty('--li-align', align);
-      subtitles.style.setProperty('--li-bg', bgRgba);
-      subtitles.style.setProperty('--li-radius', corners==='square'?'0':'12px');
-      subtitles.style.setProperty('--li-line-radius', corners==='square'?'0':'6px');
-      subtitles.style.setProperty('--li-layout-width', (100/scale)+'%');
-      subtitles.style.setProperty('--li-layout-left', ((100 - 100/scale)/2)+'%');
-      subtitles.style.setProperty('--li-scale', String(scale));
-      subtitles.style.setProperty('--li-spacing', spacing.toFixed(2)+'px');
-      subtitles.style.setProperty('--li-color', fillColor);
-      subtitles.style.setProperty('--li-history', historyColor);
-      subtitles.style.setProperty('--li-source-color', a.caption_ink ? historyColor : '#D0D0D0');
-      subtitles.style.setProperty('--li-rim', outerStrokePx > 0 ? (outerStrokePx.toFixed(2)+'px '+outerRim) : '0px transparent');
-      subtitles.style.setProperty('--li-accent', useAccent ? (accentStrokePx.toFixed(2)+'px '+accentColor) : '0px transparent');
-      subtitles.style.setProperty('--li-shadow', '2px 3px 0 rgba(0,0,0,.33)');
-      if (fontName) {
-        subtitles.style.setProperty('--li-font', JSON.stringify(fontName)+',"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif');
-      }
-      subtitles.classList.toggle('square', corners==='square');
-      subtitles.classList.toggle('by-line', presentation==='lines');
-      subtitles.classList.toggle('gradient', gradient);
-      subtitles.classList.toggle('has-bg', opacity > 0);
-      source.textContent=rawSource;
-      const lines=rawText.split(/\r?\n/).filter(Boolean);
-      subtitles.classList.toggle('has-text', lines.length > 0 || Boolean(rawSource));
-      if (!lines.length) {
-        translation.textContent='';
-      } else {
-        const frag=document.createDocumentFragment();
-        lines.forEach((lineText, idx) => frag.appendChild(buildLine(lineText, idx === lines.length - 1, useAccent)));
-        translation.replaceChildren(frag);
-      }
+
+    stage.style.setProperty('--li-align', align);
+    subtitles.style.setProperty('--li-font-size', fontSize+'px');
+    subtitles.style.setProperty('--li-source-size', Math.max(13, Math.round(fontSize*0.65))+'px');
+    subtitles.style.setProperty('--li-align', align);
+    subtitles.style.setProperty('--li-origin', align);
+    subtitles.style.setProperty('--li-bg', bgRgba);
+    subtitles.style.setProperty('--li-radius', corners==='square'?'0':'12px');
+    subtitles.style.setProperty('--li-line-radius', corners==='square'?'0':'8px');
+    subtitles.style.setProperty('--li-layout-width', (100/scale)+'%');
+    subtitles.style.setProperty('--li-layout-left', ((100 - 100/scale)/2)+'%');
+    subtitles.style.setProperty('--li-scale', String(scale));
+    subtitles.style.setProperty('--li-spacing', spacing.toFixed(2)+'px');
+    subtitles.style.setProperty('--li-color', fillColor);
+    subtitles.style.setProperty('--li-history', historyColor);
+    subtitles.style.setProperty('--li-history-opacity', historyOpacity.toFixed(3));
+    subtitles.style.setProperty('--li-source-color', a.caption_ink ? historyColor : '#D0D0D0');
+    subtitles.style.setProperty('--li-rim', outerStrokePx > 0 ? (outerStrokePx.toFixed(2)+'px '+outerRim) : '0px transparent');
+    subtitles.style.setProperty('--li-accent', useAccent ? (accentStrokePx.toFixed(2)+'px '+accentColor) : '0px transparent');
+    subtitles.style.setProperty('--li-shadow', '2px 3px 0 rgba(0,0,0,.33)');
+    if (fontName) {
+      subtitles.style.setProperty('--li-font', JSON.stringify(fontName)+',"PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif');
+    }
+    subtitles.classList.toggle('square', corners==='square');
+    subtitles.classList.toggle('by-line', presentation==='lines');
+    subtitles.classList.toggle('has-bg', opacity > 0);
+    source.textContent=rawSource;
+    subtitles.classList.toggle('has-text', rawUnits.length > 0 || Boolean(rawSource));
+    if (!rawUnits.length) {
+      translation.textContent='';
+    } else {
+      const frag=document.createDocumentFragment();
+      rawUnits.forEach((lineText, idx) => {
+        const isCurrent=idx === rawUnits.length - 1;
+        frag.appendChild(buildLine(lineText, isCurrent, useAccent, isCurrent ? gradientCurrent : gradientHistory, separateBg));
+      });
+      translation.replaceChildren(frag);
     }
   } catch (error) {
-    lastRenderKey='';
+    lastFrame='';
     translation.textContent='';
     source.textContent='';
     subtitles.classList.remove('has-text');
+  } finally {
+    setTimeout(refresh,100);
   }
-  setTimeout(refresh,200);
 }
 refresh();
 </script></body></html>"""

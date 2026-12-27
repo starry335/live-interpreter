@@ -91,6 +91,26 @@ class SubtitleAppearanceTests(unittest.TestCase):
             self.assertFalse(live.loaded)
             self.assertEqual(live.explicit_keys, frozenset())
 
+    def test_per_preset_color_banks_history_ink_and_transparency(self):
+        data = subtitle_appearance.normalize({
+            "active_preset": "yuno",
+            "history_ink": "#abcdef",
+            "history_transparency": 150,
+            "overlay_geometry": "1350x260-1400+620",
+            "preset_colors": {
+                "yuno": {"caption_ink": "#112233", "history_ink": "#445566",
+                         "outline_color": "#778899", "caption_background": "#222222"},
+                "bogus": {"caption_ink": "#FFFFFF"},
+            },
+        })
+        self.assertEqual(data["active_preset"], "yuno")
+        self.assertEqual(data["history_ink"], "#ABCDEF")
+        self.assertEqual(data["history_transparency"], 100)
+        self.assertEqual(data["overlay_geometry"], "1350x260-1400+620")
+        self.assertIn("yuno", data["preset_colors"])
+        self.assertNotIn("bogus", data["preset_colors"])
+        self.assertEqual(data["preset_colors"]["yuno"]["outline_color"], "#778899")
+
 
 if __name__ == "__main__":
     unittest.main()

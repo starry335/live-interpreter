@@ -216,6 +216,18 @@ def outline_color(value: object) -> str:
 
 
 HISTORY_DIM = 0.62
+LIGHT_HISTORY_DIM = 0.82
+ARALE_HISTORY_COLOR = "#B8AA2E"
+
+
+def default_history_color(theme: object, fill: object) -> str:
+    """Default dimmed colour for past lines given the active theme and current fill."""
+    norm_theme = normalize(theme)
+    norm_fill = normalize(fill)
+    if norm_theme == "#FFEE55" and norm_fill == "#FFEE55":
+        return ARALE_HISTORY_COLOR
+    factor = LIGHT_HISTORY_DIM if color_style(norm_theme) == "light" else HISTORY_DIM
+    return dim_color(norm_fill, factor)
 
 
 def fill_color(value: object, history: bool = False) -> str:
@@ -226,7 +238,7 @@ def fill_color(value: object, history: bool = False) -> str:
     """
     colour = normalize(value)
     fill = colour if color_style(colour) == "light" else "#FFFFFF"
-    return dim_color(fill, HISTORY_DIM) if history else fill
+    return default_history_color(colour, fill) if history else fill
 
 
 def _mix(first: str, last: str, ratio: float) -> str:
@@ -372,21 +384,31 @@ def resolve_overlay_appearance(
         outline_percent = 100
     outline_factor = outline_percent / 100.0
 
+    try:
+        history_transparency = max(0, min(100, int(round(float(source.get("history_transparency", 0))))))
+    except (TypeError, ValueError):
+        history_transparency = 0
+
     custom_outline_hex = _normalise_hex(str(source.get("outline_color") or ""))
     custom_outline = bool(custom_outline_hex)
     custom_ink_hex = _normalise_hex(str(source.get("caption_ink") or ""))
+    custom_history_hex = _normalise_hex(str(source.get("history_ink") or ""))
 
     style = color_style(theme)
+    gradient_current = gradient and not bool(custom_ink_hex)
+    history_gradient = gradient and not bool(custom_history_hex)
     has_accent = style == "normal" and not gradient and not custom_outline
     outer_rim = custom_outline_hex if custom_outline_hex else DARK_RIM
     stroke = custom_outline_hex if custom_outline_hex else (theme if has_accent else DARK_RIM)
     fill = custom_ink_hex if custom_ink_hex else (theme if (style == "light" and not gradient) else "#FFFFFF")
-    if custom_ink_hex:
-        history_fill = "#646070" if custom_ink_hex == "#22212A" else "#D3D3E2"
+    if custom_history_hex:
+        history_fill = custom_history_hex
+    elif custom_ink_hex:
+        history_fill = "#646070" if custom_ink_hex == "#22212A" else dim_color(custom_ink_hex, HISTORY_DIM)
     elif gradient:
         history_fill = dim_color("#FFFFFF", HISTORY_DIM)
     else:
-        history_fill = fill_color(theme, history=True)
+        history_fill = default_history_color(theme, fill)
 
     theme_width, rim_width = outline_widths(font_size)
     outer_stroke_width = round(2.0 * (theme_width + rim_width) * outline_factor, 2)
@@ -402,6 +424,8 @@ def resolve_overlay_appearance(
         "caption_corners": str(source.get("caption_corners") or "round"),
         "caption_presentation": str(source.get("caption_presentation") or "card"),
         "caption_ink": custom_ink_hex or "",
+        "history_ink": custom_history_hex or "",
+        "history_transparency": history_transparency,
         "outline_color": custom_outline_hex or "",
         "outline_percent": outline_percent,
         "overlay_font_size": font_size,
@@ -413,7 +437,8 @@ def resolve_overlay_appearance(
         # Resolved visual geometry & colour tokens consumed by web/extension/native renderers.
         "theme": theme,
         "style": style,
-        "gradient": gradient,
+        "gradient": gradient_current,
+        "history_gradient": history_gradient,
         "color": fill,
         "history_color": history_fill,
         "stroke": stroke,

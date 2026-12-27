@@ -79,7 +79,7 @@ export interface SessionSchema {
   features: Record<string, { engines: string[]; label: string }>;
   labels: {
     loopback: string;
-    edge_tab: string;
+    edge_tab?: string;
     overlay_modes: OverlayModeOption[];
   };
   capabilities: {
@@ -122,7 +122,16 @@ export interface AppSettings {
   hotword_family: boolean;
 }
 
+export interface PresetColorBank {
+  caption_ink: string;
+  history_ink: string;
+  outline_color: string;
+  caption_background: string;
+}
+
 export interface SubtitleAppearance {
+  active_preset?: string;
+  preset_colors?: Record<string, PresetColorBank>;
   caption_background: string;
   caption_align: "left" | "center" | "right";
   caption_opacity: number;
@@ -131,6 +140,8 @@ export interface SubtitleAppearance {
   caption_corners: "round" | "square";
   caption_presentation: "card" | "lines";
   caption_ink: string;
+  history_ink?: string;
+  history_transparency?: number;
   outline_color: string;
   outline_percent: number;
   overlay_font_size: number;
@@ -139,6 +150,7 @@ export interface SubtitleAppearance {
   overlay_color: string;
   overlay_style: "" | "solid" | "gradient";
   overlay_font: string;
+  overlay_geometry?: string;
 }
 
 export interface ApiKeyStatus {
@@ -154,11 +166,12 @@ export interface RunningAudioApp {
   name: string;
   title: string;
   playing: boolean;
+  icon?: string;
 }
 
 export interface AudioSources {
   loopback: { label: string; value: string };
-  browser: { label: string; value: string };
+  browser?: { label: string; value: string };
   devices: string[];
   apps: RunningAudioApp[];
   error?: string;
