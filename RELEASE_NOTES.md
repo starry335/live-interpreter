@@ -1,6 +1,6 @@
 # Live Interpreter v0.9.1 — 中日字幕切换开关、可视热词词性与联网标注、字幕样式与稳定性全面升级
 
-本版聚焦实播体验、字幕自定义能力与热词易用性升级，提供 **Windows 便携正式包**（macOS 用户可继续使用 `v0.8.1` 或从本版源码通过 `./build_desktop_mac.sh` 构建）。
+本版聚焦实播体验、字幕自定义能力与热词易用性升级，提供 **Windows (x64) 便携正式包** 与 **macOS (Apple Silicon) 正式安装包**。
 
 ## 核心新增与改进
 
@@ -22,7 +22,9 @@
 
 ## 交付文件
 
-- Windows (x64)：`LiveInterpreter-v0.9.1-desktop-portable.zip`、`SHA256SUMS-v0.9.1.txt`
+- Windows (x64)：`LiveInterpreter-v0.9.1-desktop-portable.zip`
+- macOS (Apple Silicon arm64)：`LiveInterpreter-v0.9.1-desktop-macOS-arm64.dmg`
+- 校验文件：`SHA256SUMS-v0.9.1.txt`
 
 ---
 

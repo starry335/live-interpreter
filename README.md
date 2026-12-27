@@ -13,7 +13,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/starry335/live-interpreter/releases/tag/v0.8.1"><img src="https://img.shields.io/badge/macOS-v0.8.1_(Apple_Silicon)-0AAAF0?style=flat-square&logo=apple&logoColor=white" alt="macOS v0.8.1" /></a>
+  <a href="https://github.com/starry335/live-interpreter/releases/tag/v0.9.1"><img src="https://img.shields.io/badge/macOS-v0.9.1_(Apple_Silicon)-0AAAF0?style=flat-square&logo=apple&logoColor=white" alt="macOS v0.9.1" /></a>
   <a href="https://github.com/starry335/live-interpreter/releases/tag/v0.9.1"><img src="https://img.shields.io/badge/Windows-v0.9.1_(x64)-FF7788?style=flat-square" alt="Windows v0.9.1" /></a>
   <a href="https://github.com/starry335/live-interpreter/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/starry335/live-interpreter/tests.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
 </p>
@@ -38,7 +38,7 @@
 
 | 平台 | 最新版本 | 直接下载 | 系统要求 |
 |---|---|---|---|
-| **macOS** | [v0.8.1](https://github.com/starry335/live-interpreter/releases/tag/v0.8.1) | [LiveInterpreter-v0.8.1-desktop-macOS-arm64.dmg](https://github.com/starry335/live-interpreter/releases/download/v0.8.1/LiveInterpreter-v0.8.1-desktop-macOS-arm64.dmg)（13.5 MB） | macOS 14.2+（Apple Silicon） |
+| **macOS** | [v0.9.1](https://github.com/starry335/live-interpreter/releases/tag/v0.9.1) | [LiveInterpreter-v0.9.1-desktop-macOS-arm64.dmg](https://github.com/starry335/live-interpreter/releases/download/v0.9.1/LiveInterpreter-v0.9.1-desktop-macOS-arm64.dmg)（13.6 MB） | macOS 14.2+（Apple Silicon） |
 | **Windows** | [v0.9.1](https://github.com/starry335/live-interpreter/releases/tag/v0.9.1) | [LiveInterpreter-v0.9.1-desktop-portable.zip](https://github.com/starry335/live-interpreter/releases/download/v0.9.1/LiveInterpreter-v0.9.1-desktop-portable.zip)（约 15.7 MB，解压即用） | Windows 10 / 11（64 位） |
 
 > 个人配置、加密保存的 API Key 与已下载的本地模型存放在系统应用数据目录中，覆盖升级不会丢失。各版本变更见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
