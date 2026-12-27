@@ -3,7 +3,7 @@
   Build the unified Tauri v2 + Python Sidecar Windows portable package.
 #>
 param(
-    [string]$Version = "0.8.1",
+    [string]$Version = "0.9.1",
     [string]$OutputDir = "",
     [string]$PythonExe = "",
     [switch]$SkipBackendBuild
@@ -74,7 +74,7 @@ $ShaFile = Join-Path $OutputDir "SHA256SUMS-v$Version.txt"
 
 if (Test-Path $PkgDir) { Remove-Item $PkgDir -Recurse -Force }
 if (Test-Path $PkgZip) { Remove-Item $PkgZip -Force }
-New-Item -ItemType Directory -Force -Path $PkgDir, "$PkgDir\backend", "$PkgDir\tools", "$PkgDir\edge_extension", "$PkgDir\hotwords" | Out-Null
+New-Item -ItemType Directory -Force -Path $PkgDir, "$PkgDir\backend", "$PkgDir\tools", "$PkgDir\edge_extension", "$PkgDir\hotwords", "$PkgDir\docs" | Out-Null
 
 Copy-Item $TauriExe (Join-Path $PkgDir "LiveInterpreter.exe") -Force
 
@@ -100,6 +100,18 @@ Copy-Item (Join-Path $Root "hotwords\yumemita_bangdream_strict.txt") (Join-Path 
 Copy-Item (Join-Path $Root "hotwords\yumemita_bangdream.txt") (Join-Path $PkgDir "hotwords") -Force
 Copy-Item (Join-Path $Root "hotwords\yumemita_background.md") (Join-Path $PkgDir "hotwords") -Force
 Copy-Item (Join-Path $Root "README.md") $PkgDir -Force
+if (Test-Path (Join-Path $Root "RELEASE_NOTES.md")) {
+    Copy-Item (Join-Path $Root "RELEASE_NOTES.md") $PkgDir -Force
+}
+if (Test-Path (Join-Path $Root "docs")) {
+    Copy-Item (Join-Path $Root "docs\*") (Join-Path $PkgDir "docs") -Recurse -Force
+}
+$SkillSrc = Join-Path $Root ".agents\skills\hotword-onboarding"
+if (Test-Path $SkillSrc) {
+    $SkillDst = Join-Path $PkgDir ".agents\skills\hotword-onboarding"
+    New-Item -ItemType Directory -Force -Path $SkillDst | Out-Null
+    Copy-Item (Join-Path $SkillSrc "*") $SkillDst -Recurse -Force
+}
 
 & $PythonExe -c "
 import os, time, zipfile

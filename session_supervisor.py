@@ -53,7 +53,7 @@ import overlay_style
 import session_config
 import subtitle_appearance
 
-APP_VERSION = "0.8.1"
+APP_VERSION = "0.9.1"
 LOOPBACK = "127.0.0.1"
 DEFAULT_PORT = 8791
 TOKEN_FILENAME = "supervisor.token"

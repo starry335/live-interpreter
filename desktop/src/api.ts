@@ -44,7 +44,7 @@ export async function connectSupervisor(): Promise<SupervisorConnection> {
     url,
     token,
     platform: navigator.userAgent.toLowerCase().includes("mac") ? "darwin" : "win32",
-    app_version: "0.8.1",
+    app_version: "0.9.1",
   };
   return cachedConnection;
 }
