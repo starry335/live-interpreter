@@ -208,3 +208,15 @@ $env:FUNASR_ROOT = "C:\path\to\FunAsr"
 ```
 
 输出文件生成在 `outputs\subtitle.aligned.srt`，对齐模型缓存在 `models\whisperx`（日语对齐模型预置在 `align-ja-ivy`）。
+
+## 导出转写日志与隐私自查（用于问题排查与效果评测）
+
+软件运行期间会自动在运行目录（默认 Windows 为 `%LOCALAPPDATA%\LiveInterpreter\runtime\logs\YYYY-MM-DD\events_YYYYMMDD.jsonl`）按天记录结构化事件（不含任何 API Key）。如需将实际运行的**UTC 时间、日文原文、中文译文、Decision 判定明细与热词命中**分享给开发者排查或评测：
+
+1. **软件内一键导出（`v0.9.2+`，推荐）**：
+   - 在 **「直播控制」** 或 **「运行日志」** 页面点击 **「导出转写日志」**；
+   - 选择导出格式（默认 Markdown `.md`，可切纯文本 `.txt`）与时间范围（全部记录 / 今天 / 最近 7 天），点击 **「一键导出到桌面」**；
+   - 导出内容已自动脱敏本机用户名路径（`<USER>`）与 Workspace ID，不含任何 API Key；点击 **「用记事本打开检查隐私」** 快速核查（如有误录到的私人对话可直接删行并保存），确认无误后点击 **「打开文件位置」** 将该文件发给开发者即可。
+2. **Windows 零 Python 双击导出脚本（兼容 `v0.8.x` / `v0.9.1` 历史版本）**：
+   - 直接双击便携包内的 `tools\export_transcript_logs.bat`（基于 Windows 原生 PowerShell，无需安装 Python），会自动读取本机历史日志、换算 UTC 时间、完成脱敏后在桌面生成可读 `.md` 文件并用记事本自动打开供检查。
+   - 如自定义过工作目录，可直接将工作目录文件夹拖到 `export_transcript_logs.bat` 图标上运行；支持命令行参数 `-Format txt` / `-Days 7`。

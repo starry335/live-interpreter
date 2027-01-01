@@ -75,8 +75,17 @@ MODEL_FILENAME = "haas-ja-ternary.safetensors"
 _EMIT_LOCK = threading.Lock()
 
 
+try:
+    import runtime_safety as _runtime_safety
+except Exception:  # pragma: no cover - optional standalone invocation
+    _runtime_safety = None
+
+
 def emit(payload: Dict[str, object]) -> None:
-    """Write one JSONL event (ASCII-safe, thread-safe, like every other worker)."""
+    """Write one JSONL event (ASCII-safe, thread-safe, and persisted to daily logs)."""
+    if _runtime_safety is not None:
+        _runtime_safety.write_json(payload)
+        return
     try:
         line = json.dumps(payload, ensure_ascii=True) + "\n"
         with _EMIT_LOCK:

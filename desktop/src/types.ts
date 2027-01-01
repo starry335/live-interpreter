@@ -216,6 +216,28 @@ export interface LogEntry {
   level: "info" | "warning" | "error";
 }
 
+export interface TranscriptDatesPayload {
+  dates: string[];
+  daily_files: number;
+  fallback_files: number;
+  has_logs: boolean;
+  work_dir: string;
+}
+
+export interface TranscriptExportResult {
+  ok: boolean;
+  path: string;
+  filename: string;
+  format: "md" | "txt";
+  scope: string;
+  sessions: number;
+  utterances: number;
+  decisions: number;
+  dates: string[];
+  size_bytes: number;
+  preview: string;
+}
+
 export interface HotwordSections {
   hotwords: string;
   aliases: string;

@@ -3,7 +3,7 @@
   Build the unified Tauri v2 + Python Sidecar Windows portable package.
 #>
 param(
-    [string]$Version = "0.9.1",
+    [string]$Version = "0.9.2",
     [string]$OutputDir = "",
     [string]$PythonExe = "",
     [switch]$SkipBackendBuild
@@ -94,6 +94,9 @@ if (Test-Path $directWv2) {
 Copy-Item (Join-Path $Root "dist\LiveInterpreterBackend\*") (Join-Path $PkgDir "backend") -Recurse -Force
 if (Test-Path (Join-Path $Root "tools\ProcessAudio.exe")) {
     Copy-Item (Join-Path $Root "tools\ProcessAudio.exe") (Join-Path $PkgDir "tools") -Force
+}
+if (Test-Path (Join-Path $Root "tools\export_transcript_logs.bat")) {
+    Copy-Item (Join-Path $Root "tools\export_transcript_logs.bat") (Join-Path $PkgDir "tools") -Force
 }
 Copy-Item (Join-Path $Root "edge_extension\*") (Join-Path $PkgDir "edge_extension") -Recurse -Force
 Copy-Item (Join-Path $Root "hotwords\yumemita_bangdream_strict.txt") (Join-Path $PkgDir "hotwords") -Force

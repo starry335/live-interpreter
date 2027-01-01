@@ -63,7 +63,11 @@ def emit(payload: Dict[str, object]) -> None:
     if payload.get("event") != "heartbeat" and (
         payload.get("event") != "result" or payload.get("source_final") or payload.get("translation_final")
     ):
-        LOGGER.info(json.dumps({"time": dt.datetime.now().isoformat(timespec="milliseconds"), **payload}, ensure_ascii=True))
+        LOGGER.info(json.dumps({
+            "time": dt.datetime.now().isoformat(timespec="milliseconds"),
+            "ts_utc": runtime_safety.utc_now_iso(),
+            **payload,
+        }, ensure_ascii=True))
 
 
 def _safe_float(value: object, default: float = 0.0) -> float:
@@ -943,6 +947,9 @@ class QwenASRStreamConnection(GummyConnection):
                 self._publish_term_verdicts(sentence_id, info)
                 emit({"event": "core_name_decision", "sentence_id": sentence_id,
                       "source": text[:160], "actions": [], "drops": [],
+                      "term_blocked": info["term_blocked"],
+                      "term_confirmed": info["term_confirmed"],
+                      "term_forced_surfaces": [],
                       "memory_hit": len(remembered), "latency_ms": 0.0})
                 if len(self.core_decision_cache) > 256:
                     self.core_decision_cache.clear()
@@ -981,6 +988,9 @@ class QwenASRStreamConnection(GummyConnection):
                 self._publish_term_verdicts(sentence_id, info)
                 emit({"event": "core_name_decision", "sentence_id": sentence_id,
                       "source": text[:160], "actions": [], "drops": [],
+                      "term_blocked": info["term_blocked"],
+                      "term_confirmed": info["term_confirmed"],
+                      "term_forced_surfaces": info["term_forced_surfaces"],
                       "shortcut": True, "latency_ms": 0.0,
                       "reading": info["reading_evidence"]})
                 if len(self.core_decision_cache) > 256:
@@ -1091,7 +1101,11 @@ class QwenASRStreamConnection(GummyConnection):
             self.core_decision_drops += len(drop_spans)
         emit({"event": "core_name_decision", "sentence_id": sentence_id,
               "source": text[:160], "actions": decision.actions,
-              "drops": info["drops"], "latency_ms": info["latency_ms"]})
+              "drops": info["drops"],
+              "term_blocked": info["term_blocked"],
+              "term_confirmed": info["term_confirmed"],
+              "term_forced_surfaces": info["term_forced_surfaces"],
+              "latency_ms": info["latency_ms"]})
         if len(self.core_decision_cache) > 256:
             self.core_decision_cache.clear()
         self.core_decision_cache[key] = (new_text, info)

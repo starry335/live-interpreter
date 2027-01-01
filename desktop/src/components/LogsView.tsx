@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, FolderCog, FolderOpen, Search, Trash2 } from "lucide-react";
+import { Copy, Download, FolderCog, FolderOpen, Search, Trash2 } from "lucide-react";
 import type { LogEntry } from "../types";
 
 interface LogsViewProps {
@@ -7,6 +7,7 @@ interface LogsViewProps {
   workDir: string;
   onChooseWorkDir: () => void;
   onOpenWorkDir: () => void;
+  onExportTranscript: () => void;
   onCopyAll: () => void;
   onClearLogs: () => void;
 }
@@ -16,6 +17,7 @@ export function LogsView({
   workDir,
   onChooseWorkDir,
   onOpenWorkDir,
+  onExportTranscript,
   onCopyAll,
   onClearLogs,
 }: LogsViewProps) {
@@ -58,6 +60,16 @@ export function LogsView({
         </div>
 
         <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onExportTranscript}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium text-white shadow-sm transition-opacity hover:opacity-95"
+            style={{ backgroundColor: "var(--accent)" }}
+            title="将全部转写日志（含 UTC 时间、中日文、Decision 判定）脱敏导出为可读 .md / .txt 文件并可打开自查隐私"
+          >
+            <Download className="h-3.5 w-3.5" />
+            导出转写日志
+          </button>
           <button
             type="button"
             onClick={onChooseWorkDir}

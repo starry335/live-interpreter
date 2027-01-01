@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import {
   AudioLines,
   Captions,
+  Download,
   ExternalLink,
   KeyRound,
   MessageSquareText,
@@ -20,6 +21,7 @@ interface LiveDashboardViewProps {
   apiKeyConfigured: boolean;
   onOpenAppPicker: () => void;
   onOpenWebSubtitles: () => void;
+  onOpenExportTranscript: () => void;
   onGoToAudioTab: () => void;
   onToggleShowSource: (enabled: boolean) => void;
 }
@@ -33,6 +35,7 @@ export function LiveDashboardView({
   apiKeyConfigured,
   onOpenAppPicker,
   onOpenWebSubtitles,
+  onOpenExportTranscript,
   onGoToAudioTab,
   onToggleShowSource,
 }: LiveDashboardViewProps) {
@@ -183,6 +186,21 @@ export function LiveDashboardView({
                   }}
                 />
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenExportTranscript}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors hover:opacity-90"
+              style={{
+                backgroundColor: "var(--bg-card)",
+                borderColor: "var(--border-strong)",
+                color: "var(--text-primary)",
+              }}
+              title="将转写日志（UTC、日文、中文、Decision）导出为 .md/.txt 并在记事本中检查隐私"
+            >
+              <Download className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+              导出转写日志
             </button>
 
             <button

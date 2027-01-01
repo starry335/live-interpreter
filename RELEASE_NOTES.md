@@ -1,3 +1,26 @@
+# Live Interpreter v0.9.2 — 一键导出脱敏转写日志（UTC / 中日文 / Decision）与隐私自查
+
+本版新增面向用户的**一键转写日志导出**与**隐私自查**能力，提供 **Windows (x64) 便携正式包**（macOS 用户可继续使用 `v0.9.1` 或从本版源码通过 `./build_desktop_mac.sh` 构建）。
+
+## 核心新增与改进
+
+- **界面内一键导出可读转写日志（`.md` / `.txt`，可打开自查隐私）**：
+  - 在「直播控制」与「运行日志」页新增 **「导出转写日志」** 入口，支持选择导出格式（默认 Markdown `.md`，可切纯文本 `.txt`）与时间范围（全部记录 / 今天 / 最近 7 天），一键导出至桌面。
+  - 每条转写清晰记录：**UTC 时间**、**日文原文**、**中文译文**、**Decision 判定明细**（命中词、keep/drop、identity/kind、误报概率、读音直通/记忆命中、确认与拦截列表及耗时）、热词命中与会话模型配置，并自动过滤心跳与中间识别残片。
+  - 导出内容**自动脱敏本机用户名路径与 Workspace ID，绝不包含任何 API Key**；导出完成后弹窗提供内联预览及 **「用记事本打开检查隐私」** / **「打开文件位置」** 按钮，方便用户删掉不想分享的片段并保存后再发送。
+- **底层日志完整度与 UTC 时间戳补齐**：
+  - `runtime_safety.py`、`qwen_asr_stream_worker.py` 与 `paraformer_mt_worker.py` 每日事件流（`runtime/logs/YYYY-MM-DD/events_*.jsonl`）统一写入毫秒级标准 ISO-8601 UTC 时间戳 `ts_utc`，并补全 `core_name_decision` 的 `term_confirmed` / `term_blocked` / `term_forced_surfaces` 字段；导出器同时向下兼容历史老日志（通过本机时区与 5 秒 UTC 心跳自动还原 UTC 时间）。
+  - `haas_local_worker.py`（本地识别引擎）接入每日事件落盘，离线识别同样可导出完整转写日志。
+- **随包附带 Windows 零 Python 双击导出脚本**：
+  - 仓库与 Windows 便携包内同步附带 `tools/export_transcript_logs.bat`（基于 Windows 原生 PowerShell，无需安装 Python），已安装 `v0.8.x` / `v0.9.1` 的用户无需升级软件，双击脚本即可把历史日志脱敏导出到桌面并用记事本打开检查。
+
+## 交付文件
+
+- Windows (x64)：`LiveInterpreter-v0.9.2-desktop-portable.zip`、`SHA256SUMS-v0.9.2.txt`
+- 独立零依赖导出脚本：`tools/export_transcript_logs.bat`
+
+---
+
 # Live Interpreter v0.9.1 — 中日字幕切换开关、可视热词词性与联网标注、字幕样式与稳定性全面升级
 
 本版聚焦实播体验、字幕自定义能力与热词易用性升级，提供 **Windows (x64) 便携正式包** 与 **macOS (Apple Silicon) 正式安装包**。
