@@ -69,6 +69,17 @@ class SafeStream:
         return getattr(self._stream, name)
 
 
+def _default_work_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        if sys.platform == "win32":
+            base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+            return base / "LiveInterpreter" / "runtime"
+        if sys.platform == "darwin":
+            return Path.home() / "Library" / "Application Support" / "LiveInterpreter" / "runtime"
+        return Path.home() / ".local" / "share" / "LiveInterpreter" / "runtime"
+    return Path(__file__).resolve().parent / "runtime"
+
+
 def log_dir(work_dir: str | Path | None = None) -> Path:
     """Daily, append-only log directory (never rotated over by the 2 MB dump)."""
     global _LOG_DIR
@@ -77,7 +88,7 @@ def log_dir(work_dir: str | Path | None = None) -> Path:
     base = Path(
         os.environ.get("LIVE_INTERPRETER_WORK_DIR", "")
         or work_dir
-        or (Path(__file__).resolve().parent / "runtime")
+        or _default_work_dir()
     )
     _LOG_DIR = base / "logs" / _dt.date.today().isoformat()
     try:
@@ -99,14 +110,26 @@ def append_daily(kind: str, text: str, work_dir: str | Path | None = None) -> No
         pass
 
 
+def utc_now_iso() -> str:
+    """Return current UTC timestamp in ISO-8601 millisecond Z format."""
+    return (
+        _dt.datetime.now(_dt.timezone.utc)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z")
+    )
+
+
 def write_daily_event(payload: dict) -> None:
-    """Append the full event stream to today's events_*.jsonl."""
+    """Append the full event stream to today's events_*.jsonl with UTC timestamp."""
     try:
         directory = log_dir()
         path = directory / f"events_{_dt.date.today().strftime('%Y%m%d')}.jsonl"
+        record = dict(payload)
+        if not record.get("ts_utc"):
+            record["ts_utc"] = utc_now_iso()
         with _DAILY_LOCK:
             with path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(payload, ensure_ascii=True) + "\n")
+                handle.write(json.dumps(record, ensure_ascii=True) + "\n")
     except Exception:
         pass
 
@@ -132,7 +155,7 @@ def crash_log_path(work_dir: str | Path | None = None) -> Path:
     base = Path(
         os.environ.get("LIVE_INTERPRETER_WORK_DIR", "")
         or work_dir
-        or (Path(__file__).resolve().parent / "runtime")
+        or _default_work_dir()
     )
     return base / "crash.log"
 

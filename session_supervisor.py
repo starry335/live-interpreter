@@ -52,8 +52,9 @@ import launcher_settings
 import overlay_style
 import session_config
 import subtitle_appearance
+import transcript_export
 
-APP_VERSION = "0.9.1"
+APP_VERSION = "0.9.2"
 LOOPBACK = "127.0.0.1"
 DEFAULT_PORT = 8791
 TOKEN_FILENAME = "supervisor.token"
@@ -1007,6 +1008,44 @@ class Supervisor:
             self._log_entries.clear()
             return {"ok": True, "next": self._log_seq}
 
+    def transcript_dates(self) -> Dict[str, object]:
+        return transcript_export.available_dates(self.active_work_dir())
+
+    def export_transcript_logs(
+        self,
+        *,
+        fmt: str = "md",
+        scope: str = "all",
+        days: int = 0,
+        dates: Optional[List[str]] = None,
+    ) -> Dict[str, object]:
+        result = transcript_export.export_transcripts(
+            self.active_work_dir(),
+            fmt=fmt,
+            scope=scope,
+            days=days,
+            dates=dates,
+        )
+        self.append_log(
+            f"已导出转写日志：{result['filename']}（{result['sessions']} 场会话 / "
+            f"{result['utterances']} 条转写 / {result['decisions']} 条 Decision 判定，已自动脱敏路径与 Workspace ID）",
+            level="info",
+        )
+        return result
+
+    def open_exported_transcript(
+        self,
+        path_str: str,
+        action: str = "editor",
+    ) -> Dict[str, object]:
+        raw = str(path_str or "").strip()
+        if not raw:
+            raise ValueError("缺少导出文件路径")
+        target = Path(raw)
+        if not transcript_export.is_allowed_export_file(target, self.active_work_dir()):
+            raise ValueError("仅允许打开位于桌面或运行目录内已导出的 .md / .txt 转写日志文件")
+        return transcript_export.open_exported_file(target, action=action)
+
     # -- metadata & state ----------------------------------------------------
     def active_work_dir(self) -> Path:
         raw = str(self.settings.get("work_dir") or "").strip()
@@ -1925,6 +1964,9 @@ def make_handler(supervisor: Supervisor, token: str):
             if path == "/api/prepare-local-engine":
                 self._send(405, {"error": "use POST"})
                 return
+            if path == "/api/logs/transcript-dates":
+                self._send(200, supervisor.transcript_dates())
+                return
             if path == "/api/logs":
                 since = 0
                 for part in query.split("&"):
@@ -2004,6 +2046,28 @@ def make_handler(supervisor: Supervisor, token: str):
                 return
             if path == "/api/logs/clear":
                 self._mutate(supervisor.clear_logs)
+                return
+            if path == "/api/logs/export-transcript":
+                body = self._body()
+                raw_dates = body.get("dates")
+                dates_list = [str(d) for d in raw_dates] if isinstance(raw_dates, list) else None
+                try:
+                    days_val = int(body.get("days") or 0)
+                except (TypeError, ValueError):
+                    days_val = 0
+                self._mutate(lambda: supervisor.export_transcript_logs(
+                    fmt=str(body.get("format") or "md"),
+                    scope=str(body.get("scope") or "all"),
+                    days=days_val,
+                    dates=dates_list,
+                ))
+                return
+            if path == "/api/logs/open-file":
+                body = self._body()
+                self._mutate(lambda: supervisor.open_exported_transcript(
+                    str(body.get("path") or ""),
+                    action=str(body.get("action") or "editor"),
+                ))
                 return
             if path == "/api/shutdown":
                 if not self._authorised():

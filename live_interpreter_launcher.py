@@ -30,7 +30,7 @@ import runtime_safety
 import subtitle_appearance
 
 
-APP_VERSION = "0.9.1"
+APP_VERSION = "0.9.2"
 APP_TITLE = f"Live Interpreter v{APP_VERSION}"
 
 # The hotword editor groups entries by the same sections the file format uses.

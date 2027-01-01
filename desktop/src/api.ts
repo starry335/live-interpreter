@@ -15,6 +15,8 @@ import type {
   SubtitleAppearance,
   SupervisorConnection,
   SupervisorStatus,
+  TranscriptDatesPayload,
+  TranscriptExportResult,
 } from "./types";
 
 declare global {
@@ -44,7 +46,7 @@ export async function connectSupervisor(): Promise<SupervisorConnection> {
     url,
     token,
     platform: navigator.userAgent.toLowerCase().includes("mac") ? "darwin" : "win32",
-    app_version: "0.9.1",
+    app_version: "0.9.2",
   };
   return cachedConnection;
 }
@@ -160,6 +162,23 @@ export const supervisorApi = {
       `/api/logs?since=${since}`
     ),
   clearLogs: () => request<{ ok: boolean; next: number }>("POST", "/api/logs/clear", {}),
+  transcriptDates: () =>
+    request<TranscriptDatesPayload>("GET", "/api/logs/transcript-dates"),
+  exportTranscriptLogs: (payload: {
+    format: "md" | "txt";
+    scope: "all" | "today" | "7d";
+  }) =>
+    request<TranscriptExportResult>(
+      "POST",
+      "/api/logs/export-transcript",
+      payload
+    ),
+  openExportedFile: (path: string, action: "editor" | "reveal") =>
+    request<{ ok: boolean; path: string; action: string }>(
+      "POST",
+      "/api/logs/open-file",
+      { path, action }
+    ),
   start: (patch?: Partial<AppSettings>) =>
     request<SupervisorStatus>("POST", "/api/start", patch ?? {}),
   stop: () => request<SupervisorStatus>("POST", "/api/stop", {}),

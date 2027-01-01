@@ -35,6 +35,7 @@ a = Analysis(
         'hotword_candidates',
         'hotword_tagger',
         'runtime_safety',
+        'transcript_export',
         'overlay_style',
         'alpha_subtitle_window',
         'app_icons',

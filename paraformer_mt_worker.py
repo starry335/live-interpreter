@@ -42,7 +42,11 @@ def emit(payload: Dict[str, object]) -> None:
     if payload.get("event") != "heartbeat" and (
         payload.get("event") != "result" or payload.get("source_final") or payload.get("translation_final")
     ):
-        LOGGER.info(json.dumps({"time": dt.datetime.now().isoformat(timespec="milliseconds"), **payload}, ensure_ascii=True))
+        LOGGER.info(json.dumps({
+            "time": dt.datetime.now().isoformat(timespec="milliseconds"),
+            "ts_utc": runtime_safety.utc_now_iso(),
+            **payload,
+        }, ensure_ascii=True))
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:

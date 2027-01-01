@@ -11,6 +11,7 @@ import { LogsView } from "./components/LogsView";
 import { PricingModal } from "./components/PricingModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopStatusBar } from "./components/TopStatusBar";
+import { TranscriptExportModal } from "./components/TranscriptExportModal";
 import type {
   AnalyzedHotwordItem,
   ApiKeyStatus,
@@ -106,6 +107,7 @@ export default function App() {
 
   const [showAppPicker, setShowAppPicker] = useState(false);
   const [showPricing, setShowPricing] = useState(false);
+  const [showExportTranscript, setShowExportTranscript] = useState(false);
   const [localModalMode, setLocalModalMode] = useState<"notice" | "install" | null>(
     null
   );
@@ -802,6 +804,7 @@ export default function App() {
                 const port = Number(settings.port) || 8765;
                 void nativeBridge.openUrl(`http://127.0.0.1:${port}`);
               }}
+              onOpenExportTranscript={() => setShowExportTranscript(true)}
               onGoToAudioTab={() => setSelectedTab("audio")}
               onToggleShowSource={(enabled) => {
                 void patchSettings({ overlay_show_source: enabled }, true);
@@ -881,6 +884,7 @@ export default function App() {
               onOpenWorkDir={() =>
                 void nativeBridge.openPath(settings.work_dir || meta.work_dir)
               }
+              onExportTranscript={() => setShowExportTranscript(true)}
               onCopyAll={() => void handleCopyAllLogs()}
               onClearLogs={() => void handleClearLogs()}
             />
@@ -919,6 +923,13 @@ export default function App() {
         mode={localModalMode ?? "notice"}
         onConfirmInstall={() => void handleStartLocalInstall()}
         onClose={() => setLocalModalMode(null)}
+      />
+
+      <TranscriptExportModal
+        open={showExportTranscript}
+        platform={meta.platform}
+        onClose={() => setShowExportTranscript(false)}
+        onNotify={(msg, kind) => showToast(msg, kind)}
       />
 
       {/* Toast Notification */}
